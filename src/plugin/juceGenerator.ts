@@ -30,7 +30,7 @@ jobs:
         include:
           - name: macOS Universal (VST3 + AU + App)
             os: macos-14
-            cmake_args: '-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"'
+            cmake_args: ''
             artifact_name: ${safeTarget}-macOS-VST3-AU-Standalone
           - name: Windows x64 (VST3 + Standalone)
             os: windows-2022

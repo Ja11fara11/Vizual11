@@ -18,7 +18,7 @@ jobs:
         include:
           - name: macOS Universal (VST3 + AU + App)
             os: macos-14
-            cmake_args: '-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"'
+            cmake_args: ''
             artifact_name: Vizual11-macOS-VST3-AU-Standalone
           - name: Windows x64 (VST3 + Standalone)
             os: windows-2022
@@ -51,18 +51,18 @@ jobs:
             libxrender-dev
 
       - name: Configure CMake (JUCE 8)
-        run: |
-          cmake -S native-plugin -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_args }}
+        run: cmake -S native-plugin -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_args }}
 
       - name: Build VST3 / AU / Standalone
-        run: |
-          cmake --build build --config Release --parallel
+        run: cmake --build build --config Release --parallel
 
       - name: Collect built binaries
         shell: bash
         run: |
           mkdir -p artifacts
-          find build/Vizual11_artefacts -maxdepth 3 \( -name "*.vst3" -o -name "*.component" -o -name "*.app" -o -name "*.exe" \) -exec cp -R {} artifacts/ \; || true
+          if [ -d "build/Vizual11_artefacts" ]; then
+            find build/Vizual11_artefacts -maxdepth 3 \( -name "*.vst3" -o -name "*.component" -o -name "*.app" -o -name "*.exe" \) -exec cp -R {} artifacts/ \; || true
+          fi
           if [ -f "build/Vizual11_artefacts/Release/Standalone/Vizual11" ]; then
             cp "build/Vizual11_artefacts/Release/Standalone/Vizual11" artifacts/
           fi
