@@ -57,6 +57,22 @@ function detectPlatform(): PlatformId {
   return 'macos';
 }
 
+const RELEASE_ASSETS: Record<PlatformId, string> = {
+  windows: 'Vizual11-Setup-1.0.0.exe',
+  macos: 'Vizual11-macOS-VST3-AU-Standalone.zip',
+  linux: 'Vizual11-Linux-VST3-Standalone.zip',
+};
+
+function getGitHubReleaseUrl(platform: PlatformId): string | null {
+  if (typeof window === 'undefined') return null;
+  const hostMatch = window.location.hostname.match(/^([^.]+)\.github\.io$/i);
+  if (!hostMatch) return null;
+  const owner = hostMatch[1];
+  const segments = window.location.pathname.split('/').filter(Boolean);
+  const repo = segments[0] || owner;
+  return `https://github.com/${owner}/${repo}/releases/latest/download/${RELEASE_ASSETS[platform]}`;
+}
+
 export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenStudio,
 }) => {
@@ -183,6 +199,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   const handleDownload = async (platform: PlatformId) => {
     setMenuOpen(false);
+    const releaseUrl = getGitHubReleaseUrl(platform);
+    if (releaseUrl) {
+      const a = document.createElement('a');
+      a.href = releaseUrl;
+      a.download = RELEASE_ASSETS[platform];
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setLastDownloaded(platform);
+      return;
+    }
     setDownloading(platform);
     try {
       await downloadPlatformBundle(platform);
@@ -403,7 +431,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <p className="text-xs text-[#696861] mt-6 leading-relaxed max-w-[68ch]">
-            These archives contain the build kit (<span className="font-mono">Vizual11.iss</span> / install script + JUCE 8 project), not precompiled binaries. Run the included GitHub Actions workflow or build locally with CMake to generate <span className="font-mono">.vst3</span>, <span className="font-mono">.component</span>, and <span className="font-mono">Vizual11-Setup-1.0.0.exe</span>.
+            When served from GitHub Pages, each button downloads the compiled release directly (<span className="font-mono">Vizual11-Setup-1.0.0.exe</span> for Windows, plus macOS and Linux bundles from GitHub Releases). Inside this preview it downloads the build kit ZIP.
           </p>
         </section>
 

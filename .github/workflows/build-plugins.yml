@@ -8,6 +8,9 @@ on:
       - '.github/workflows/build-plugins.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-plugins:
     name: Build (${{ matrix.name }})
@@ -101,6 +104,10 @@ jobs:
 
           $buildDir = (Resolve-Path "build").Path
           & $iscc "/DBuildDir=$buildDir" "native-plugin\installer\Vizual11.iss"
+          if (-not (Test-Path "native-plugin\installer\output\Vizual11-Setup-1.0.0.exe")) {
+            throw "Expected installer Vizual11-Setup-1.0.0.exe was not created."
+          }
+          Get-Item "native-plugin\installer\output\Vizual11-Setup-1.0.0.exe" | Select-Object Name, Length
 
       - name: Collect built binaries
         shell: bash
@@ -128,3 +135,47 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: artifacts/
           retention-days: 30
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-plugins
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded
+
+      - name: Prepare release assets
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          if [ -f "downloaded/Vizual11-Windows-x64-Installer/Vizual11-Setup-1.0.0.exe" ]; then
+            cp "downloaded/Vizual11-Windows-x64-Installer/Vizual11-Setup-1.0.0.exe" release-assets/
+          fi
+          if [ -d "downloaded/Vizual11-Windows-x64-Installer" ]; then
+            (cd downloaded/Vizual11-Windows-x64-Installer && zip -r ../../release-assets/Vizual11-Windows-x64-Installer.zip .)
+          fi
+          if [ -d "downloaded/Vizual11-macOS-VST3-AU-Standalone" ]; then
+            (cd downloaded/Vizual11-macOS-VST3-AU-Standalone && zip -r ../../release-assets/Vizual11-macOS-VST3-AU-Standalone.zip .)
+          fi
+          if [ -d "downloaded/Vizual11-Linux-VST3-Standalone" ]; then
+            (cd downloaded/Vizual11-Linux-VST3-Standalone && zip -r ../../release-assets/Vizual11-Linux-VST3-Standalone.zip .)
+          fi
+          ls -lh release-assets
+
+      - name: Upload to GitHub Release (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Vizual11 v1.0.0
+          make_latest: true
+          generate_release_notes: false
+          body: |
+            Direct downloads for Vizual11 v1.0.0 (VST3, AU & Standalone):
+            - **Windows x64 Installer:** `Vizual11-Setup-1.0.0.exe` (includes VST3 + Standalone)
+            - **macOS Universal:** `Vizual11-macOS-VST3-AU-Standalone.zip` (arm64 + x86_64)
+            - **Linux x64:** `Vizual11-Linux-VST3-Standalone.zip`
+          files: release-assets/*
