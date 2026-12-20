@@ -3,6 +3,7 @@ import { AudioEngine } from './audio/audioEngine';
 import { BUILTIN_LOGOS } from './assets/defaultLogos';
 import { ExportView } from './components/ExportView';
 import { InspectorPanel } from './components/InspectorPanel';
+import { LandingPage } from './components/LandingPage';
 import { PluginView } from './components/PluginView';
 import { PresetsView } from './components/PresetsView';
 import { TransportBar } from './components/TransportBar';
@@ -49,7 +50,7 @@ function readCustomPresets(): VisualizerPreset[] {
 }
 
 export default function App() {
-  const [view, setView] = useState<AppView>('visualizer');
+  const [view, setView] = useState<AppView>('home');
   const [customPresets, setCustomPresets] = useState<VisualizerPreset[]>(() => readCustomPresets());
   const allPresets = useMemo(() => [...BUILTIN_PRESETS, ...customPresets], [customPresets]);
   const [activePresetId, setActivePresetId] = useState<string>(BUILTIN_PRESETS[0].id);
@@ -605,19 +606,29 @@ export default function App() {
   }, [audioParams, currentTime, exportSettings.aspectRatio, exportSettings.resolution, logo, showToast, visual]);
 
   const navItems: { id: AppView; label: string }[] = [
+    { id: 'home', label: 'Website' },
     { id: 'visualizer', label: 'Visualizer' },
     { id: 'presets', label: 'Presets' },
     { id: 'export', label: 'Export' },
     { id: 'plugin', label: 'VST3 / AU' },
   ];
 
+  if (view === 'home') {
+    return (
+      <LandingPage
+        onOpenStudio={() => setView('visualizer')}
+        onOpenPluginSource={() => setView('plugin')}
+      />
+    );
+  }
+
   return (
     <div className="h-screen w-full flex flex-col bg-[#09090b] text-[#f4f4f5] overflow-hidden">
-      {/* Top Bar Contract: Zone 1 Brand Wordmark — Zone 2 4 Nav Links — Zone 3 Primary Action */}
+      {/* Top Bar Contract: Zone 1 Brand Wordmark — Zone 2 5 Nav Links — Zone 3 Primary Action */}
       <header className="h-14 shrink-0 px-6 flex items-center justify-between gap-8 bg-[#111114] border-b border-[#26262d]">
         <button
           type="button"
-          onClick={() => setView('visualizer')}
+          onClick={() => setView('home')}
           className="font-[var(--font-display)] text-lg font-semibold tracking-tight text-[#f4f4f5] whitespace-nowrap shrink-0 cursor-pointer"
         >
           Vizual11

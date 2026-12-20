@@ -835,3 +835,98 @@ export async function downloadJuceProjectZip(cfg: PluginBuildConfig): Promise<vo
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
+
+export type PlatformId = 'macos' | 'windows' | 'linux';
+
+export async function downloadPlatformBundle(platform: PlatformId): Promise<void> {
+  const defaultConfig: PluginBuildConfig = {
+    pluginName: 'Vizual11',
+    manufacturer: 'Vizual11 Audio',
+    manufacturerCode: 'Vz11',
+    pluginCode: 'Vzvl',
+    bundleId: 'com.vizual11.visualizer',
+    version: '1.0.0',
+    formats: platform === 'macos' ? ['VST3', 'AU', 'Standalone'] : ['VST3', 'Standalone'],
+    defaultMode: 'halftone',
+    fftOrder: 11,
+    targetFps: 60,
+    includeFfmpegExporter: true,
+    includeSvgRasterizer: true,
+  };
+
+  const zip = new JSZip();
+  const root = zip.folder(`Vizual11-${platform}`)!;
+  const files = generateJuceProjectFiles(defaultConfig);
+  for (const f of files) {
+    root.file(f.path, f.content);
+  }
+  root.file('.github/workflows/build-plugins.yml', generateBuildWorkflowYaml('Vizual11'));
+
+  if (platform === 'macos') {
+    root.file(
+      'install-macos.sh',
+      `#!/usr/bin/env bash
+set -euo pipefail
+echo "Building Vizual11 (VST3, AU, Standalone) for macOS..."
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+cmake --build build --config Release --parallel
+
+mkdir -p "$HOME/Library/Audio/Plug-Ins/VST3" "$HOME/Library/Audio/Plug-Ins/Components"
+cp -R build/Vizual11_artefacts/Release/VST3/Vizual11.vst3 "$HOME/Library/Audio/Plug-Ins/VST3/"
+cp -R build/Vizual11_artefacts/Release/AU/Vizual11.component "$HOME/Library/Audio/Plug-Ins/Components/"
+cp -R build/Vizual11_artefacts/Release/Standalone/Vizual11.app /Applications/
+
+echo "Installed VST3, AU, and Standalone app."
+`
+    );
+  } else if (platform === 'windows') {
+    root.file(
+      'install-windows.ps1',
+      `$ErrorActionPreference = "Stop"
+Write-Host "Building Vizual11 (VST3, Standalone) for Windows x64..."
+cmake -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+
+$vstDir = "$env:CommonProgramFiles\\VST3"
+New-Item -ItemType Directory -Force -Path $vstDir | Out-Null
+Copy-Item -Recurse -Force "build\\Vizual11_artefacts\\Release\\VST3\\Vizual11.vst3" $vstDir
+Write-Host "Installed Vizual11.vst3 to $vstDir"
+Write-Host "Standalone executable: build\\Vizual11_artefacts\\Release\\Standalone\\Vizual11.exe"
+`
+    );
+  } else {
+    root.file(
+      'install-linux.sh',
+      `#!/usr/bin/env bash
+set -euo pipefail
+echo "Building Vizual11 (VST3, Standalone) for Linux x64..."
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+
+mkdir -p "$HOME/.vst3" "$HOME/.local/bin"
+cp -R build/Vizual11_artefacts/Release/VST3/Vizual11.vst3 "$HOME/.vst3/"
+cp build/Vizual11_artefacts/Release/Standalone/Vizual11 "$HOME/.local/bin/"
+
+echo "Installed VST3 to ~/.vst3 and Standalone binary to ~/.local/bin/Vizual11"
+`
+    );
+  }
+
+  const label =
+    platform === 'macos'
+      ? 'Vizual11-macOS-Universal-Installer.zip'
+      : platform === 'windows'
+      ? 'Vizual11-Windows-x64-Installer.zip'
+      : 'Vizual11-Linux-x64-Installer.zip';
+
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = label;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
