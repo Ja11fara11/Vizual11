@@ -1,0 +1,6 @@
+{
+  "name": "Vizual11",
+  "description": "Audio-reactive logo visualizer studio, MP4 video exporter, and VST3/AU/Standalone plugin blueprint.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

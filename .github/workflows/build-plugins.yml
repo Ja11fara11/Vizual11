@@ -1,0 +1,76 @@
+name: Build VST3 / AU / Standalone
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'native-plugin/**'
+      - '.github/workflows/build-plugins.yml'
+  workflow_dispatch:
+
+jobs:
+  build-plugins:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Universal (VST3 + AU + App)
+            os: macos-14
+            cmake_args: '-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"'
+            artifact_name: Vizual11-macOS-VST3-AU-Standalone
+          - name: Windows x64 (VST3 + Standalone)
+            os: windows-2022
+            cmake_args: '-A x64'
+            artifact_name: Vizual11-Windows-VST3-Standalone
+          - name: Linux x64 (VST3 + Standalone)
+            os: ubuntu-22.04
+            cmake_args: ''
+            artifact_name: Vizual11-Linux-VST3-Standalone
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux audio & OpenGL dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libgl1-mesa-dev \
+            libx11-dev \
+            libxcomposite-dev \
+            libxcursor-dev \
+            libxext-dev \
+            libxinerama-dev \
+            libxrandr-dev \
+            libxrender-dev
+
+      - name: Configure CMake (JUCE 8)
+        run: |
+          cmake -S native-plugin -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.cmake_args }}
+
+      - name: Build VST3 / AU / Standalone
+        run: |
+          cmake --build build --config Release --parallel
+
+      - name: Collect built binaries
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          find build/Vizual11_artefacts -maxdepth 3 \( -name "*.vst3" -o -name "*.component" -o -name "*.app" -o -name "*.exe" \) -exec cp -R {} artifacts/ \; || true
+          if [ -f "build/Vizual11_artefacts/Release/Standalone/Vizual11" ]; then
+            cp "build/Vizual11_artefacts/Release/Standalone/Vizual11" artifacts/
+          fi
+          ls -la artifacts
+
+      - name: Upload plugin artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: artifacts/
+          retention-days: 30
