@@ -4,7 +4,6 @@ import { BUILTIN_LOGOS } from './assets/defaultLogos';
 import { ExportView } from './components/ExportView';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LandingPage } from './components/LandingPage';
-import { PluginView } from './components/PluginView';
 import { PresetsView } from './components/PresetsView';
 import { TransportBar } from './components/TransportBar';
 import { exportSnapshotPng, exportVideoWithAudio } from './export/videoExporter';
@@ -610,14 +609,12 @@ export default function App() {
     { id: 'visualizer', label: 'Visualizer' },
     { id: 'presets', label: 'Presets' },
     { id: 'export', label: 'Export' },
-    { id: 'plugin', label: 'VST3 / AU' },
   ];
 
   if (view === 'home') {
     return (
       <LandingPage
         onOpenStudio={() => setView('visualizer')}
-        onOpenPluginSource={() => setView('plugin')}
       />
     );
   }
@@ -771,8 +768,6 @@ export default function App() {
           onSnapshotPng={handleSnapshotPng}
         />
       )}
-
-      {view === 'plugin' && <PluginView activeMode={visual.mode} />}
     </div>
   );
 }

@@ -17,7 +17,7 @@ export type BlendModeOption =
 
 export type AudioSourceKind = 'demo' | 'file' | 'mic';
 
-export type AppView = 'home' | 'visualizer' | 'presets' | 'export' | 'plugin';
+export type AppView = 'home' | 'visualizer' | 'presets' | 'export';
 
 export interface LogoTransform {
   id: string;

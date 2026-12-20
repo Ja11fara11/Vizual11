@@ -7,7 +7,6 @@ import { VisualizerEngine } from '../visual/visualizerEngine';
 
 interface LandingPageProps {
   onOpenStudio: () => void;
-  onOpenPluginSource: () => void;
 }
 
 interface PlatformOption {
@@ -60,7 +59,6 @@ function detectPlatform(): PlatformId {
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenStudio,
-  onOpenPluginSource,
 }) => {
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformId>(() => detectPlatform());
   const [menuOpen, setMenuOpen] = useState(false);
@@ -220,13 +218,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             >
               Web Studio
             </button>
-            <button
-              type="button"
-              onClick={onOpenPluginSource}
-              className="hover:text-[#141414] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Source
-            </button>
           </nav>
 
           <a
@@ -346,7 +337,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Installers
             </h2>
             <p className="text-xs text-[#696861]">
-              Each archive includes the JUCE 8 source project and an automated install script for your OS.
+              Each archive includes the native project and installer script for your OS.
             </p>
           </div>
 
@@ -412,7 +403,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <p className="text-xs text-[#696861] mt-6 leading-relaxed max-w-[68ch]">
-            Prebuilt <span className="font-mono">.vst3</span>, <span className="font-mono">.component</span>, and standalone executables are also compiled automatically by GitHub Actions on every push under your repository&apos;s Actions tab.
+            These archives contain the build kit (<span className="font-mono">Vizual11.iss</span> / install script + JUCE 8 project), not precompiled binaries. Run the included GitHub Actions workflow or build locally with CMake to generate <span className="font-mono">.vst3</span>, <span className="font-mono">.component</span>, and <span className="font-mono">Vizual11-Setup-1.0.0.exe</span>.
           </p>
         </section>
 
@@ -456,13 +447,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               className="hover:text-[#141414] transition-colors cursor-pointer"
             >
               Web Studio
-            </button>
-            <button
-              type="button"
-              onClick={onOpenPluginSource}
-              className="hover:text-[#141414] transition-colors cursor-pointer"
-            >
-              Plugin Source
             </button>
             <a
               href="#download"
