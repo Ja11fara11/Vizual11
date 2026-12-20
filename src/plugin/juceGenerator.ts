@@ -32,10 +32,10 @@ jobs:
             os: macos-15
             cmake_args: ''
             artifact_name: ${safeTarget}-macOS-VST3-AU-Standalone
-          - name: Windows x64 (VST3 + Standalone)
+          - name: Windows x64 (EXE Installer + VST3 + Standalone)
             os: windows-latest
             cmake_args: '-A x64'
-            artifact_name: ${safeTarget}-Windows-VST3-Standalone
+            artifact_name: ${safeTarget}-Windows-x64-Installer
           - name: Linux x64 (VST3 + Standalone)
             os: ubuntu-latest
             cmake_args: ''
@@ -50,10 +50,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \\
+            build-essential \\
+            cmake \\
+            ninja-build \\
+            pkg-config \\
             libasound2-dev \\
+            libjack-jackd2-dev \\
             libfontconfig1-dev \\
-            libfreetype6-dev \\
-            libgl1-mesa-dev \\
+            libfreetype-dev \\
+            libgl-dev \\
+            libglu1-mesa-dev \\
+            libcurl4-openssl-dev \\
             libx11-dev \\
             libxcomposite-dev \\
             libxcursor-dev \\
@@ -63,22 +70,69 @@ jobs:
             libxrender-dev
 
       - name: Configure CMake (JUCE 8)
-        run: |
-          cmake -S native-plugin -B build -DCMAKE_BUILD_TYPE=Release \${{ matrix.cmake_args }}
+        run: cmake -S native-plugin -B build -DCMAKE_BUILD_TYPE=Release \${{ matrix.cmake_args }}
 
       - name: Build VST3 / AU / Standalone
+        run: cmake --build build --config Release --parallel
+
+      - name: Build Windows EXE Installer (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          cmake --build build --config Release --parallel
+          \$ErrorActionPreference = "Stop"
+          if (-not (Test-Path "build\\${safeTarget}_artefacts\\Release\\VST3\\${safeTarget}.vst3") -or -not (Test-Path "build\\${safeTarget}_artefacts\\Release\\Standalone\\${safeTarget}.exe")) {
+            Write-Host "Expected built plugin artifacts were not found. Contents of build/:"
+            Get-ChildItem -Recurse -Depth 4 build | Select-Object -ExpandProperty FullName
+            throw "Missing Release VST3 or Standalone build output for installer."
+          }
+
+          \$candidates = @(
+            "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe",
+            "C:\\Program Files\\Inno Setup 6\\ISCC.exe"
+          )
+          \$iscc = \$candidates | Where-Object { Test-Path \$_ } | Select-Object -First 1
+          if (-not \$iscc) {
+            \$cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if (\$cmd) { \$iscc = \$cmd.Source }
+          }
+
+          if (-not \$iscc) {
+            choco install innosetup -y --no-progress
+          } else {
+            choco upgrade innosetup -y --no-progress
+          }
+
+          \$iscc = \$candidates | Where-Object { Test-Path \$_ } | Select-Object -First 1
+          if (-not \$iscc) {
+            \$cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if (\$cmd) { \$iscc = \$cmd.Source }
+          }
+          if (-not \$iscc) {
+            throw "Inno Setup compiler (ISCC.exe) not found after install/upgrade."
+          }
+
+          \$buildDir = (Resolve-Path "build").Path
+          & \$iscc "/DBuildDir=\$buildDir" "native-plugin\\installer\\${safeTarget}.iss"
 
       - name: Collect built binaries
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p artifacts
-          find build -maxdepth 5 \\( -name "*.vst3" -o -name "*.component" -o -name "*.app" -o -name "*.exe" \\) -exec cp -R {} artifacts/ \\; || true
-          if [ -d "build/${safeTarget}_artefacts/Release/Standalone" ]; then
-            cp -R "build/${safeTarget}_artefacts/Release/Standalone/"* artifacts/ || true
+          if [ -d "native-plugin/installer/output" ]; then
+            cp native-plugin/installer/output/*.exe artifacts/ || true
+          fi
+          if [ -d "build/${safeTarget}_artefacts" ]; then
+            find build/${safeTarget}_artefacts -maxdepth 4 \\( -name "*.vst3" -o -name "*.component" -o -name "*.app" -o -name "*.exe" \\) -exec cp -R {} artifacts/ \\; || true
+          fi
+          if [ -f "build/${safeTarget}_artefacts/Release/Standalone/${safeTarget}" ]; then
+            cp "build/${safeTarget}_artefacts/Release/Standalone/${safeTarget}" artifacts/
           fi
           ls -la artifacts
+          if [ -z "\$(ls -A artifacts)" ]; then
+            echo "Error: No build artifacts were collected."
+            exit 1
+          fi
 
       - name: Upload plugin artifacts
         uses: actions/upload-artifact@v4
@@ -94,22 +148,23 @@ export function generateJuceProjectFiles(cfg: PluginBuildConfig): GeneratedFile[
   const formatsStr = cfg.formats.join(' ');
 
   const cmake = `cmake_minimum_required(VERSION 3.22)
-project(${safeTarget} VERSION ${cfg.version} LANGUAGES C CXX)
-
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build universal macOS binary")
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 endif()
 
+project(${safeTarget} VERSION ${cfg.version} LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
 include(FetchContent)
 FetchContent_Declare(
     JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.4
+    GIT_TAG 8.0.12
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(JUCE)
@@ -240,6 +295,9 @@ private:
 #include "PluginEditor.h"
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <memory>
+#include <vector>
 
 ${safeTarget}AudioProcessor::${safeTarget}AudioProcessor()
     : AudioProcessor (BusesProperties()

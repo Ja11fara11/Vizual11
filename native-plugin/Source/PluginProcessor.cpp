@@ -2,6 +2,9 @@
 #include "PluginEditor.h"
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <memory>
+#include <vector>
 
 Vizual11AudioProcessor::Vizual11AudioProcessor()
     : AudioProcessor (BusesProperties()
