@@ -60,6 +60,8 @@ void Vizual11AudioProcessorEditor::timerCallback()
 
 void Vizual11AudioProcessorEditor::newOpenGLContextCreated()
 {
+    using namespace juce::gl;
+
     shader = std::make_unique<juce::OpenGLShaderProgram> (glContext);
     if (! shader->addVertexShader (Shaders::vertex) || ! shader->addFragmentShader (Shaders::fragmentLogoReactive) || ! shader->link())
     {
@@ -73,26 +75,28 @@ void Vizual11AudioProcessorEditor::newOpenGLContextCreated()
          1.f,  1.f
     };
 
-    glContext.extensions.glGenVertexArrays (1, &quadVao);
-    glContext.extensions.glBindVertexArray (quadVao);
-    glContext.extensions.glGenBuffers (1, &quadVbo);
-    glContext.extensions.glBindBuffer (juce::gl::GL_ARRAY_BUFFER, quadVbo);
-    glContext.extensions.glBufferData (juce::gl::GL_ARRAY_BUFFER, sizeof (quadVerts), quadVerts, juce::gl::GL_STATIC_DRAW);
-    glContext.extensions.glEnableVertexAttribArray (0);
-    glContext.extensions.glVertexAttribPointer (0, 2, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, 2 * sizeof (float), nullptr);
-    glContext.extensions.glBindVertexArray (0);
+    glGenVertexArrays (1, &quadVao);
+    glBindVertexArray (quadVao);
+    glGenBuffers (1, &quadVbo);
+    glBindBuffer (GL_ARRAY_BUFFER, quadVbo);
+    glBufferData (GL_ARRAY_BUFFER, sizeof (quadVerts), quadVerts, GL_STATIC_DRAW);
+    glEnableVertexAttribArray (0);
+    glVertexAttribPointer (0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof (float), nullptr);
+    glBindVertexArray (0);
 
     uploadDefaultLogoTexture();
 }
 
 void Vizual11AudioProcessorEditor::renderOpenGL()
 {
+    using namespace juce::gl;
+
     if (needsTextureUpload.exchange (false) && pendingLogoFile.existsAsFile())
         uploadLogoTexture (pendingLogoFile);
 
     const float scale = static_cast<float> (glContext.getRenderingScale());
-    juce::gl::glViewport (0, 0, static_cast<juce::gl::GLsizei> (getWidth() * scale),
-                          static_cast<juce::gl::GLsizei> (getHeight() * scale));
+    glViewport (0, 0, static_cast<GLsizei> (getWidth() * scale),
+                static_cast<GLsizei> (getHeight() * scale));
     juce::OpenGLHelpers::clear (juce::Colour::fromRGB (9, 9, 11));
 
     if (! shader)
@@ -106,31 +110,33 @@ void Vizual11AudioProcessorEditor::renderOpenGL()
     shader->setUniform ("u_high", frame.high);
     shader->setUniform ("u_transient", frame.transient);
     shader->setUniform ("u_resolution", static_cast<float> (getWidth()) * scale, static_cast<float> (getHeight()) * scale);
-    shader->setUniform ("u_mode", static_cast<int> (processor.apvts.getRawParameterValue ("mode")->load()));
+    shader->setUniform ("u_mode", static_cast<GLint> (processor.apvts.getRawParameterValue ("mode")->load()));
     shader->setUniform ("u_distortion", processor.apvts.getRawParameterValue ("distortion")->load());
     shader->setUniform ("u_chromatic", processor.apvts.getRawParameterValue ("chromatic")->load());
     shader->setUniform ("u_scale", processor.apvts.getRawParameterValue ("logoScale")->load());
 
-    glContext.extensions.glActiveTexture (juce::gl::GL_TEXTURE0);
+    glActiveTexture (GL_TEXTURE0);
     logoTexture.bind();
     shader->setUniform ("u_logoTex", 0);
 
-    glContext.extensions.glBindVertexArray (quadVao);
-    juce::gl::glDrawArrays (juce::gl::GL_TRIANGLE_STRIP, 0, 4);
-    glContext.extensions.glBindVertexArray (0);
+    glBindVertexArray (quadVao);
+    glDrawArrays (GL_TRIANGLE_STRIP, 0, 4);
+    glBindVertexArray (0);
 }
 
 void Vizual11AudioProcessorEditor::openGLContextClosing()
 {
+    using namespace juce::gl;
+
     logoTexture.release();
     if (quadVbo != 0)
     {
-        glContext.extensions.glDeleteBuffers (1, &quadVbo);
+        glDeleteBuffers (1, &quadVbo);
         quadVbo = 0;
     }
     if (quadVao != 0)
     {
-        glContext.extensions.glDeleteVertexArrays (1, &quadVao);
+        glDeleteVertexArrays (1, &quadVao);
         quadVao = 0;
     }
     shader.reset();

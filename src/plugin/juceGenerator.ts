@@ -29,15 +29,15 @@ jobs:
       matrix:
         include:
           - name: macOS Universal (VST3 + AU + App)
-            os: macos-14
+            os: macos-15
             cmake_args: ''
             artifact_name: ${safeTarget}-macOS-VST3-AU-Standalone
           - name: Windows x64 (VST3 + Standalone)
-            os: windows-2022
+            os: windows-latest
             cmake_args: '-A x64'
             artifact_name: ${safeTarget}-Windows-VST3-Standalone
           - name: Linux x64 (VST3 + Standalone)
-            os: ubuntu-22.04
+            os: ubuntu-latest
             cmake_args: ''
             artifact_name: ${safeTarget}-Linux-VST3-Standalone
 
@@ -94,10 +94,11 @@ export function generateJuceProjectFiles(cfg: PluginBuildConfig): GeneratedFile[
   const formatsStr = cfg.formats.join(' ');
 
   const cmake = `cmake_minimum_required(VERSION 3.22)
-project(${safeTarget} VERSION ${cfg.version})
+project(${safeTarget} VERSION ${cfg.version} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build universal macOS binary")
@@ -147,7 +148,6 @@ target_compile_definitions(${safeTarget} PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0
     VIZUAL11_FFT_ORDER=${cfg.fftOrder}
     VIZUAL11_TARGET_FPS=${cfg.targetFps}
     VIZUAL11_HAS_FFMPEG=${cfg.includeFfmpegExporter ? 1 : 0}
@@ -161,7 +161,6 @@ target_link_libraries(${safeTarget} PRIVATE
     juce::juce_gui_extra
     PUBLIC
     juce::juce_recommended_config_flags
-    juce::juce_recommended_lto_flags
 )
 `;
 
@@ -426,8 +425,8 @@ private:
     juce::OpenGLContext glContext;
     juce::OpenGLTexture logoTexture;
     std::unique_ptr<juce::OpenGLShaderProgram> shader;
-    unsigned int quadVao = 0;
-    unsigned int quadVbo = 0;
+    juce::gl::GLuint quadVao = 0;
+    juce::gl::GLuint quadVbo = 0;
 
     ${safeTarget}AudioProcessor::SpectralFrame frame;
     float elapsedTime = 0.f;
@@ -507,6 +506,8 @@ void ${safeTarget}AudioProcessorEditor::timerCallback()
 
 void ${safeTarget}AudioProcessorEditor::newOpenGLContextCreated()
 {
+    using namespace juce::gl;
+
     shader = std::make_unique<juce::OpenGLShaderProgram> (glContext);
     if (! shader->addVertexShader (Shaders::vertex) || ! shader->addFragmentShader (Shaders::fragmentLogoReactive) || ! shader->link())
     {
@@ -520,26 +521,28 @@ void ${safeTarget}AudioProcessorEditor::newOpenGLContextCreated()
          1.f,  1.f
     };
 
-    glContext.extensions.glGenVertexArrays (1, &quadVao);
-    glContext.extensions.glBindVertexArray (quadVao);
-    glContext.extensions.glGenBuffers (1, &quadVbo);
-    glContext.extensions.glBindBuffer (juce::gl::GL_ARRAY_BUFFER, quadVbo);
-    glContext.extensions.glBufferData (juce::gl::GL_ARRAY_BUFFER, sizeof (quadVerts), quadVerts, juce::gl::GL_STATIC_DRAW);
-    glContext.extensions.glEnableVertexAttribArray (0);
-    glContext.extensions.glVertexAttribPointer (0, 2, juce::gl::GL_FLOAT, juce::gl::GL_FALSE, 2 * sizeof (float), nullptr);
-    glContext.extensions.glBindVertexArray (0);
+    glGenVertexArrays (1, &quadVao);
+    glBindVertexArray (quadVao);
+    glGenBuffers (1, &quadVbo);
+    glBindBuffer (GL_ARRAY_BUFFER, quadVbo);
+    glBufferData (GL_ARRAY_BUFFER, sizeof (quadVerts), quadVerts, GL_STATIC_DRAW);
+    glEnableVertexAttribArray (0);
+    glVertexAttribPointer (0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof (float), nullptr);
+    glBindVertexArray (0);
 
     uploadDefaultLogoTexture();
 }
 
 void ${safeTarget}AudioProcessorEditor::renderOpenGL()
 {
+    using namespace juce::gl;
+
     if (needsTextureUpload.exchange (false) && pendingLogoFile.existsAsFile())
         uploadLogoTexture (pendingLogoFile);
 
     const float scale = static_cast<float> (glContext.getRenderingScale());
-    juce::gl::glViewport (0, 0, static_cast<juce::gl::GLsizei> (getWidth() * scale),
-                          static_cast<juce::gl::GLsizei> (getHeight() * scale));
+    glViewport (0, 0, static_cast<GLsizei> (getWidth() * scale),
+                static_cast<GLsizei> (getHeight() * scale));
     juce::OpenGLHelpers::clear (juce::Colour::fromRGB (9, 9, 11));
 
     if (! shader)
@@ -553,31 +556,33 @@ void ${safeTarget}AudioProcessorEditor::renderOpenGL()
     shader->setUniform ("u_high", frame.high);
     shader->setUniform ("u_transient", frame.transient);
     shader->setUniform ("u_resolution", static_cast<float> (getWidth()) * scale, static_cast<float> (getHeight()) * scale);
-    shader->setUniform ("u_mode", static_cast<int> (processor.apvts.getRawParameterValue ("mode")->load()));
+    shader->setUniform ("u_mode", static_cast<GLint> (processor.apvts.getRawParameterValue ("mode")->load()));
     shader->setUniform ("u_distortion", processor.apvts.getRawParameterValue ("distortion")->load());
     shader->setUniform ("u_chromatic", processor.apvts.getRawParameterValue ("chromatic")->load());
     shader->setUniform ("u_scale", processor.apvts.getRawParameterValue ("logoScale")->load());
 
-    glContext.extensions.glActiveTexture (juce::gl::GL_TEXTURE0);
+    glActiveTexture (GL_TEXTURE0);
     logoTexture.bind();
     shader->setUniform ("u_logoTex", 0);
 
-    glContext.extensions.glBindVertexArray (quadVao);
-    juce::gl::glDrawArrays (juce::gl::GL_TRIANGLE_STRIP, 0, 4);
-    glContext.extensions.glBindVertexArray (0);
+    glBindVertexArray (quadVao);
+    glDrawArrays (GL_TRIANGLE_STRIP, 0, 4);
+    glBindVertexArray (0);
 }
 
 void ${safeTarget}AudioProcessorEditor::openGLContextClosing()
 {
+    using namespace juce::gl;
+
     logoTexture.release();
     if (quadVbo != 0)
     {
-        glContext.extensions.glDeleteBuffers (1, &quadVbo);
+        glDeleteBuffers (1, &quadVbo);
         quadVbo = 0;
     }
     if (quadVao != 0)
     {
-        glContext.extensions.glDeleteVertexArrays (1, &quadVao);
+        glDeleteVertexArrays (1, &quadVao);
         quadVao = 0;
     }
     shader.reset();

@@ -31,8 +31,8 @@ private:
     juce::OpenGLContext glContext;
     juce::OpenGLTexture logoTexture;
     std::unique_ptr<juce::OpenGLShaderProgram> shader;
-    unsigned int quadVao = 0;
-    unsigned int quadVbo = 0;
+    juce::gl::GLuint quadVao = 0;
+    juce::gl::GLuint quadVbo = 0;
 
     Vizual11AudioProcessor::SpectralFrame frame;
     float elapsedTime = 0.f;

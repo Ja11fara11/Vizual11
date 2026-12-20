@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
-project(Vizual11 VERSION 1.0.0)
+project(Vizual11 VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(APPLE)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build universal macOS binary")
@@ -52,7 +53,6 @@ target_compile_definitions(Vizual11 PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0
     VIZUAL11_FFT_ORDER=11
     VIZUAL11_TARGET_FPS=60
 )
@@ -64,5 +64,4 @@ target_link_libraries(Vizual11 PRIVATE
     juce::juce_gui_extra
     PUBLIC
     juce::juce_recommended_config_flags
-    juce::juce_recommended_lto_flags
 )

@@ -17,15 +17,15 @@ jobs:
       matrix:
         include:
           - name: macOS Universal (VST3 + AU + App)
-            os: macos-14
+            os: macos-15
             cmake_args: ''
             artifact_name: Vizual11-macOS-VST3-AU-Standalone
           - name: Windows x64 (EXE Installer + VST3 + Standalone)
-            os: windows-2022
+            os: windows-latest
             cmake_args: '-A x64'
             artifact_name: Vizual11-Windows-x64-Installer
           - name: Linux x64 (VST3 + Standalone)
-            os: ubuntu-22.04
+            os: ubuntu-latest
             cmake_args: ''
             artifact_name: Vizual11-Linux-VST3-Standalone
 
@@ -38,6 +38,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            cmake \
+            pkg-config \
             libasound2-dev \
             libfontconfig1-dev \
             libfreetype6-dev \
@@ -60,8 +62,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          choco install innosetup -y --no-progress
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup compiler (ISCC.exe) not found."
+          }
           $buildDir = (Resolve-Path "build").Path
           & $iscc "/DBuildDir=$buildDir" "native-plugin\installer\Vizual11.iss"
 
