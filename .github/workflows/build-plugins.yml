@@ -20,10 +20,10 @@ jobs:
             os: macos-14
             cmake_args: ''
             artifact_name: Vizual11-macOS-VST3-AU-Standalone
-          - name: Windows x64 (VST3 + Standalone)
+          - name: Windows x64 (EXE Installer + VST3 + Standalone)
             os: windows-2022
             cmake_args: '-A x64'
-            artifact_name: Vizual11-Windows-VST3-Standalone
+            artifact_name: Vizual11-Windows-x64-Installer
           - name: Linux x64 (VST3 + Standalone)
             os: ubuntu-22.04
             cmake_args: ''
@@ -56,10 +56,22 @@ jobs:
       - name: Build VST3 / AU / Standalone
         run: cmake --build build --config Release --parallel
 
+      - name: Build Windows EXE Installer (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          $buildDir = (Resolve-Path "build").Path
+          & $iscc "/DBuildDir=$buildDir" "native-plugin\installer\Vizual11.iss"
+
       - name: Collect built binaries
         shell: bash
         run: |
           mkdir -p artifacts
+          if [ -d "native-plugin/installer/output" ]; then
+            cp native-plugin/installer/output/*.exe artifacts/ || true
+          fi
           if [ -d "build/Vizual11_artefacts" ]; then
             find build/Vizual11_artefacts -maxdepth 3 \( -name "*.vst3" -o -name "*.component" -o -name "*.app" -o -name "*.exe" \) -exec cp -R {} artifacts/ \; || true
           fi

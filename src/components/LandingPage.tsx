@@ -34,10 +34,10 @@ const PLATFORMS: PlatformOption[] = [
     id: 'windows',
     label: 'Windows',
     arch: '64-bit (x64)',
-    formats: 'VST3 · Standalone',
+    formats: 'VST3 · Standalone (.exe)',
     packageName: 'Vizual11-Windows-x64-Installer.zip',
-    scriptName: 'install-windows.ps1',
-    note: 'Windows 10 / 11',
+    scriptName: 'Vizual11.iss + install-windows.ps1',
+    note: 'Windows 10 / 11 · Inno Setup EXE',
   },
   {
     id: 'linux',

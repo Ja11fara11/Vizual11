@@ -881,17 +881,82 @@ echo "Installed VST3, AU, and Standalone app."
     );
   } else if (platform === 'windows') {
     root.file(
+      'installer/Vizual11.iss',
+      `; Vizual11 Windows x64 Installer (Inno Setup 6)
+#define MyAppName "Vizual11"
+#define MyAppVersion "1.0.0"
+#define MyAppPublisher "Vizual11 Audio"
+#define MyAppExeName "Vizual11.exe"
+
+[Setup]
+AppId={{8D6B4A2E-1B9C-4E7A-9F3D-2C5E7B11A011}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+DefaultDirName={autopf}\\{#MyAppName}
+DefaultGroupName={#MyAppName}
+DisableProgramGroupPage=yes
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=admin
+OutputDir=output
+OutputBaseFilename=Vizual11-Setup-{#MyAppVersion}
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayIcon={app}\\{#MyAppExeName}
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Types]
+Name: "full"; Description: "Full installation (VST3 + Standalone)"
+Name: "vst3"; Description: "VST3 plugin only"
+Name: "standalone"; Description: "Standalone desktop app only"
+Name: "custom"; Description: "Custom installation"; Flags: iscustom
+
+[Components]
+Name: "vst3"; Description: "VST3 Plugin (64-bit) for DAWs"; Types: full vst3 custom
+Name: "standalone"; Description: "Standalone Desktop App"; Types: full standalone custom
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut for Vizual11"; GroupDescription: "Additional shortcuts:"; Components: standalone; Flags: unchecked
+
+#ifndef BuildDir
+  #define BuildDir "..\\build"
+#endif
+
+[Files]
+Source: "{#BuildDir}\\Vizual11_artefacts\\Release\\VST3\\Vizual11.vst3\\*"; DestDir: "{commoncf}\\VST3\\Vizual11.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BuildDir}\\Vizual11_artefacts\\Release\\Standalone\\Vizual11.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\\{#MyAppName}"; Filename: "{app}\\{#MyAppExeName}"; Components: standalone
+Name: "{autodesktop}\\{#MyAppName}"; Filename: "{app}\\{#MyAppExeName}"; Tasks: desktopicon; Components: standalone
+
+[Run]
+Filename: "{app}\\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Components: standalone; Flags: nowait postinstall skipifsilent
+`
+    );
+    root.file(
       'install-windows.ps1',
       `$ErrorActionPreference = "Stop"
 Write-Host "Building Vizual11 (VST3, Standalone) for Windows x64..."
 cmake -B build -A x64 -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 
-$vstDir = "$env:CommonProgramFiles\\VST3"
-New-Item -ItemType Directory -Force -Path $vstDir | Out-Null
-Copy-Item -Recurse -Force "build\\Vizual11_artefacts\\Release\\VST3\\Vizual11.vst3" $vstDir
-Write-Host "Installed Vizual11.vst3 to $vstDir"
-Write-Host "Standalone executable: build\\Vizual11_artefacts\\Release\\Standalone\\Vizual11.exe"
+$iscc = "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe"
+if (Test-Path $iscc) {
+  $buildDir = (Resolve-Path "build").Path
+  & $iscc "/DBuildDir=$buildDir" "installer\\Vizual11.iss"
+  Write-Host "Created installer: installer\\output\\Vizual11-Setup-1.0.0.exe"
+} else {
+  $vstDir = "$env:CommonProgramFiles\\VST3"
+  New-Item -ItemType Directory -Force -Path $vstDir | Out-Null
+  Copy-Item -Recurse -Force "build\\Vizual11_artefacts\\Release\\VST3\\Vizual11.vst3" $vstDir
+  Write-Host "Installed Vizual11.vst3 to $vstDir"
+  Write-Host "Standalone executable: build\\Vizual11_artefacts\\Release\\Standalone\\Vizual11.exe"
+}
 `
     );
   } else {
