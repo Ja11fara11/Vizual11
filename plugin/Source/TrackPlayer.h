@@ -1,0 +1,40 @@
+#pragma once
+#include <juce_audio_devices/juce_audio_devices.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+
+/** Standalone only: plays a loaded song through the visualizer, and hands the exporter a
+    version of it that JUCE can decode. */
+class TrackPlayer
+{
+public:
+    TrackPlayer();
+    ~TrackPlayer();
+
+    void prepare (int blockSize, double sampleRate);
+    void addTo (juce::AudioBuffer<float>&);     // audio thread
+
+    /** Decoding happens in the background; onChange follows on the message thread. */
+    void load (const juce::File&, const juce::File& ffmpegOverride);
+    void togglePlay();
+    void stop() { transport.stop(); }
+
+    juce::var toVar() const;
+    bool isLoaded() const { return source != nullptr; }
+    juce::File getOriginal() const { return original; }
+    juce::File getDecoded() const { return decoded; }
+    std::function<void()> onChange;
+
+private:
+    void finishLoading (const juce::File& originalFile, const juce::File& decodedFile, const juce::String& problem);
+
+    juce::AudioFormatManager formats;
+    juce::TimeSliceThread readAhead { "Vizual11 track" };
+    std::unique_ptr<juce::AudioFormatReaderSource> source;
+    juce::AudioTransportSource transport;
+    juce::AudioBuffer<float> scratch;
+    juce::File original, decoded, tempDir;
+    juce::String error;
+    bool loading = false;
+    juce::ThreadPool pool { 1 };
+    JUCE_DECLARE_WEAK_REFERENCEABLE (TrackPlayer)
+};

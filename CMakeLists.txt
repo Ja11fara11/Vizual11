@@ -1,0 +1,98 @@
+cmake_minimum_required(VERSION 3.25)
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
+project(Vizual11 VERSION 2.0.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+# Static CRT: the plugin must load on machines without the VC++ redistributable.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+if(MSVC)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/MP>)
+endif()
+option(VIZUAL11_COPY_PLUGIN "Copy plugins to the system plugin folders after building" OFF)
+option(VIZUAL11_TESTS "Build the engine tests" ON)
+
+include(cmake/Dependencies.cmake)
+include(cmake/WebUI.cmake)
+
+if(APPLE)
+    set(formats VST3 AU Standalone)
+else()
+    set(formats VST3 Standalone)
+endif()
+
+juce_add_plugin(Vizual11
+    COMPANY_NAME "Vizual11"
+    BUNDLE_ID "com.vizual11.visualizer"
+    PLUGIN_MANUFACTURER_CODE Vz11
+    PLUGIN_CODE Vzl1
+    FORMATS ${formats}
+    PRODUCT_NAME "Vizual11"
+    ICON_BIG "${CMAKE_SOURCE_DIR}/assets/icon.png"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    VST3_CATEGORIES Fx Analyzer
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Vizual11 reacts to the audio input you choose."
+    # The UI is served from 127.0.0.1, which App Transport Security must be told about.
+    PLIST_TO_MERGE "<plist><dict><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict></dict></plist>"
+    NEEDS_WEBVIEW2 TRUE
+    COPY_PLUGIN_AFTER_BUILD ${VIZUAL11_COPY_PLUGIN})
+
+set(engine_sources
+    plugin/Source/AudioAnalyzer.cpp
+    plugin/Source/FFmpeg.cpp
+    plugin/Source/VideoExporter.cpp)
+
+target_sources(Vizual11 PRIVATE
+    ${engine_sources}
+    plugin/Source/LocalServer.cpp
+    plugin/Source/TrackPlayer.cpp
+    plugin/Source/PluginProcessor.cpp
+    plugin/Source/PluginEditor.cpp
+    plugin/Source/VisualView.cpp
+    plugin/Source/OutputWindow.cpp)
+
+target_compile_definitions(Vizual11 PUBLIC
+    JUCE_WEB_BROWSER=1
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
+    VIZUAL11_VERSION="${PROJECT_VERSION}")
+
+target_link_libraries(Vizual11
+    PRIVATE
+        Vizual11Assets
+        juce::juce_audio_utils
+        juce::juce_audio_formats
+        juce::juce_dsp
+        juce::juce_gui_extra
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+if(VIZUAL11_TESTS)
+    enable_testing()
+    juce_add_console_app(Vizual11Tests PRODUCT_NAME "Vizual11Tests")
+    target_sources(Vizual11Tests PRIVATE tests/EngineTests.cpp ${engine_sources})
+    target_include_directories(Vizual11Tests PRIVATE plugin/Source)
+    target_compile_definitions(Vizual11Tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(Vizual11Tests PRIVATE
+        juce::juce_audio_formats juce::juce_dsp juce::juce_events
+        juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    add_test(NAME engine COMMAND Vizual11Tests)
+
+    juce_add_console_app(Vizual11HostTest PRODUCT_NAME "Vizual11HostTest")
+    target_sources(Vizual11HostTest PRIVATE tests/PluginHostTest.cpp)
+    target_compile_definitions(Vizual11HostTest PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(Vizual11HostTest PRIVATE
+        juce::juce_audio_processors juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    get_target_property(vst3_bundle Vizual11_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
+    add_test(NAME plugin_host COMMAND Vizual11HostTest "${vst3_bundle}")
+endif()

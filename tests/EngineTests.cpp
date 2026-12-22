@@ -1,0 +1,233 @@
+#include "VideoExporter.h"
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_events/juce_events.h>
+
+using namespace juce;
+
+static std::vector<float> kickTrack (double sr, double seconds, double bpm, float sustainedBass)
+{
+    std::vector<float> out ((size_t) (sr * seconds));
+    Random random (1);
+    for (size_t i = 0; i < out.size(); ++i)
+    {
+        const double t = (double) i / sr, beat = std::fmod (t, 60.0 / bpm);
+        const double kick = std::sin (MathConstants<double>::twoPi * (50.0 * beat + 6.0 * (1.0 - std::exp (-beat * 30.0)))) * std::exp (-beat * 14.0);
+        out[i] = (float) (0.7 * kick + sustainedBass * std::sin (MathConstants<double>::twoPi * 55.0 * t)) + 0.02f * (random.nextFloat() - 0.5f);
+    }
+    return out;
+}
+
+struct AnalyzerTests : UnitTest
+{
+    AnalyzerTests() : UnitTest ("Analyzer") {}
+
+    static int countKicks (double sr, const std::vector<float>& x)
+    {
+        AudioAnalyzer a;
+        a.prepare (sr);
+        a.process (x.data(), x.data(), (int) x.size());
+        return a.getFrame().kickCount;
+    }
+
+    void runTest() override
+    {
+        beginTest ("Counts kicks at common tempos and sample rates");
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (double bpm : { 90.0, 128.0, 174.0 })
+            {
+                const int expected = (int) std::ceil (8.0 * bpm / 60.0);
+                expectWithinAbsoluteError (countKicks (sr, kickTrack (sr, 8, bpm, 0)), expected, 1, String (sr) + " Hz, " + String (bpm) + " bpm");
+                expectWithinAbsoluteError (countKicks (sr, kickTrack (sr, 8, bpm, 0.15f)), expected, 1, "over bass, " + String (bpm) + " bpm");
+            }
+
+        beginTest ("A steady bass note is one onset, not a stream of kicks");
+        std::vector<float> sine (48000 * 5);
+        for (size_t i = 0; i < sine.size(); ++i) sine[i] = 0.5f * std::sin (MathConstants<float>::twoPi * 50.0f * (float) i / 48000.0f);
+        expect (countKicks (48000, sine) <= 1);
+
+        beginTest ("Tones land in the right band, and stereo and level readings are correct");
+        const float tones[] { 60, 300, 2000, 9000 };
+        for (size_t band = 0; band < 4; ++band)
+        {
+            std::vector<float> l (48000), r (48000);
+            for (size_t i = 0; i < l.size(); ++i) { l[i] = 0.5f * std::sin (MathConstants<float>::twoPi * tones[band] * (float) i / 48000.0f); r[i] = -l[i]; }
+            AudioAnalyzer mono, inverted;
+            mono.process (l.data(), l.data(), 48000);
+            inverted.process (l.data(), r.data(), 48000);
+            const auto& f = mono.getFrame();
+            for (size_t b = 0; b < 4; ++b) expect (b == band ? f.bands[b] > 0.8f : f.bands[b] < 0.3f, "tone " + String (tones[band]) + " band " + String (b) + " = " + String (f.bands[b]));
+            expectWithinAbsoluteError (f.peak, 0.5f, 0.02f);
+            expectWithinAbsoluteError (f.correlation, 1.0f, 0.02f);
+            expect (f.width < 0.02f);
+            expect (inverted.getFrame().correlation < 0.02f && inverted.getFrame().width > 0.98f);
+        }
+
+        beginTest ("Input EQ removes what is outside its range");
+        AnalyzerSettings s;
+        s.lowCutHz = 1000;
+        AudioAnalyzer a;
+        a.setSettings (s);
+        const auto kicks = kickTrack (48000, 4, 120, 0);
+        a.process (kicks.data(), kicks.data(), (int) kicks.size());
+        expectEquals (a.getFrame().kickCount, 0);
+
+        beginTest ("Output is deterministic, in range, and survives silence and NaN");
+        AudioAnalyzer x, y;
+        auto dirty = kicks;
+        dirty[5000] = std::numeric_limits<float>::quiet_NaN();
+        x.process (dirty.data(), dirty.data(), (int) dirty.size());
+        for (size_t i = 0; i < dirty.size(); i += 100) y.process (dirty.data() + i, dirty.data() + i, (int) jmin ((size_t) 100, dirty.size() - i));
+        std::vector<float> fx (AnalysisFrame::numFloats), fy (AnalysisFrame::numFloats);
+        x.getFrame().writeTo (fx.data());
+        y.getFrame().writeTo (fy.data());
+        expect (fx == fy, "block size must not matter");
+        for (size_t i = 0; i < fx.size(); ++i) expect (i == 5 || (fx[i] >= 0.0f && fx[i] <= 1.0f));
+        const std::vector<float> silence (96000);
+        x.process (silence.data(), silence.data(), 96000);
+        expect (x.getFrame().rms < 0.01f && x.getFrame().bands[0] < 0.01f);
+    }
+};
+
+struct FifoTests : UnitTest
+{
+    FifoTests() : UnitTest ("Fifo") {}
+    void runTest() override
+    {
+        beginTest ("Keeps order across threads");
+        StereoFifo fifo;
+        fifo.resize (1000);
+        constexpr int total = 300000;
+        std::thread producer ([&]
+        {
+            std::array<float, 64> l, r;
+            for (int i = 0; i < total;)
+            {
+                const int n = jmin (64, total - i);
+                for (int k = 0; k < n; ++k) { l[(size_t) k] = (float) (i + k); r[(size_t) k] = -(float) (i + k); }
+                i += fifo.push (l.data(), r.data(), n);
+            }
+        });
+        std::array<float, 100> l, r;
+        bool ok = true;
+        for (int i = 0; i < total;)
+        {
+            const int n = fifo.pop (l.data(), r.data(), 100);
+            for (int k = 0; k < n; ++k) ok = ok && exactlyEqual (l[(size_t) k], (float) (i + k)) && exactlyEqual (r[(size_t) k], -(float) (i + k));
+            i += n;
+        }
+        producer.join();
+        expect (ok);
+    }
+};
+
+struct ExportTests : UnitTest
+{
+    ExportTests() : UnitTest ("Export") {}
+
+    static std::vector<char> frame (int w, int h, char luma)
+    {
+        std::vector<char> f ((size_t) (w * h * 3 / 2), (char) -128);   // 0x80, neutral chroma
+        std::fill_n (f.begin(), w * h, luma);
+        return f;
+    }
+
+    /** Decodes the result again, so the checks do not rely on container metadata. */
+    void check (const File& mp4, int w, int h, int fps, double seconds)
+    {
+        const auto exe = ffmpeg::locate();
+        TemporaryFile raw (".raw"), wav (".wav");
+        String error;
+        expect (ffmpeg::run (exe, { "-i", mp4.getFullPathName(), "-map", "0:v:0", "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", raw.getFile().getFullPathName(),
+                                    "-map", "0:a:0", wav.getFile().getFullPathName() }, error), error);
+        const auto frames = raw.getFile().getSize() / (w * h);
+        expect (std::abs ((double) frames - seconds * fps) <= 1.0, "frames: " + String (frames));
+        std::unique_ptr<AudioFormatReader> r (WavAudioFormat().createReaderFor (new FileInputStream (wav.getFile()), true));
+        expect (r != nullptr);
+        if (r != nullptr) expectWithinAbsoluteError ((double) r->lengthInSamples / r->sampleRate, seconds, 0.06);
+    }
+
+    void runTest() override
+    {
+        if (ffmpeg::locate() == File()) { logMessage ("FFmpeg not found: export tests skipped"); return; }
+        const auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile (String::fromUTF8 ("Vizual11 t\xc3\xa9st ") + Uuid().toString());
+        ExportSettings s;
+        s.width = 640; s.height = 360; s.fps = 30; s.outputDir = dir;
+
+        beginTest ("Live: video length follows the audio clock even when frames go missing");
+        {
+            VideoExporter e;
+            e.prepare (44100);
+            expect (e.startLive (s));
+            while (e.getStatus().state == VideoExporter::State::preparing) Thread::sleep (5);
+            logMessage ("auto encoder: " + e.getStatus().encoder);
+            const int session = e.getStatus().session;
+            std::vector<float> audio (441);
+            for (int block = 0; block < 200; ++block)       // two seconds
+            {
+                e.pushAudio (audio.data(), audio.data(), 441);
+                const int index = e.pollLiveFrame();
+                if (index >= 0 && (index < 20 || index > 35)) expect (e.pushFrame (session, index, frame (640, 360, (char) 100)));
+                Thread::sleep (9);
+            }
+            expect (! e.pushFrame (session + 1, 0, frame (640, 360, 0)), "stale sessions are refused");
+            e.stopLive();
+            expect (e.waitUntilIdle (30000));
+            expect (e.getStatus().error.isEmpty(), e.getStatus().error);
+            check (e.getStatus().output, 640, 360, 30, 2.0);
+        }
+
+        beginTest ("Live: reports an error when no audio arrives");
+        {
+            VideoExporter e;
+            e.startLive (s);
+            while (e.getStatus().state == VideoExporter::State::preparing) Thread::sleep (5);
+            e.stopLive();
+            expect (e.waitUntilIdle (30000));
+            expect (e.getStatus().error.contains ("No audio"));
+        }
+
+        beginTest ("Offline: exact frame count, software encoder, then cancel");
+        {
+            const auto track = dir.getChildFile ("song.wav");
+            {
+                auto kicks = kickTrack (48000, 3, 120, 0);
+                std::unique_ptr<OutputStream> stream (track.createOutputStream());
+                auto w = WavAudioFormat().createWriterFor (stream, AudioFormatWriterOptions().withSampleRate (48000).withNumChannels (1).withBitsPerSample (16));
+                const float* channels[] { kicks.data() };
+                w->writeFromFloatArrays (channels, 1, (int) kicks.size());
+            }
+            VideoExporter e;
+            s.encoder = "libx264";
+            expect (e.startOffline (s, track, track, {}));
+            while (e.getStatus().state == VideoExporter::State::preparing) Thread::sleep (5);
+            const auto status = e.getStatus();
+            expectEquals (status.totalFrames, 90);
+            const auto features = e.getFeatures();
+            expect (features != nullptr && features->size() == (size_t) (90 * AnalysisFrame::numFloats));
+            for (int i = 0; i < status.totalFrames; ++i) expect (e.pushFrame (status.session, i, frame (640, 360, (char) i)));
+            expect (e.waitUntilIdle (30000));
+            expect (e.getStatus().error.isEmpty(), e.getStatus().error);
+            check (e.getStatus().output, 640, 360, 30, 3.0);
+
+            expect (e.startOffline (s, track, track, {}));
+            while (e.getStatus().state == VideoExporter::State::preparing) Thread::sleep (5);
+            e.cancel();
+            expect (e.waitUntilIdle (5000));
+            expectEquals (dir.findChildFiles (File::findFiles, false, "*.part.mp4").size(), 0);
+        }
+        dir.deleteRecursively();
+    }
+};
+
+static AnalyzerTests analyzerTests;
+static FifoTests fifoTests;
+static ExportTests exportTests;
+
+int main()
+{
+    struct Runner : UnitTestRunner { void logMessage (const String& m) override { std::cout << m << std::endl; } } runner;
+    runner.runAllTests();
+    int failures = 0;
+    for (int i = 0; i < runner.getNumResults(); ++i) failures += runner.getResult (i)->failures;
+    return failures == 0 ? 0 : 1;
+}

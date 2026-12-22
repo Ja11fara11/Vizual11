@@ -1,0 +1,38 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, preset: windows }
+          - { os: macos-15, preset: macos }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      - if: runner.os == 'Windows'
+        run: choco install ffmpeg innosetup -y --no-progress
+      - run: cmake --preset ${{ matrix.preset }}
+      - run: cmake --build --preset ${{ matrix.preset }} --parallel
+      - run: ctest --preset ${{ matrix.preset }}
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: installer/build.ps1
+      - if: runner.os == 'macOS'
+        run: ditto -c -k --sequesterRsrc build/Vizual11_artefacts/Release Vizual11-macOS-untested.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vizual11-${{ matrix.preset }}
+          path: |
+            installer/output/*.exe
+            Vizual11-macOS-untested.zip

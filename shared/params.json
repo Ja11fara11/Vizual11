@@ -1,0 +1,26 @@
+[
+  { "id": "scene", "name": "Scene", "type": "choice", "options": ["Kaleidoscope", "Extrusion Tunnel", "Glitch Echo", "Minimal Emblem"], "default": 0 },
+
+  { "id": "reactivity", "name": "Reactivity", "type": "float", "min": 0, "max": 2, "default": 1, "group": "Response", "mod": true },
+  { "id": "intensity", "name": "Intensity", "type": "float", "min": 0, "max": 1, "default": 0.6, "group": "Look", "mod": true },
+  { "id": "attack", "name": "Attack", "type": "float", "min": 1, "max": 200, "default": 5, "centre": 25, "unit": "ms", "group": "Response" },
+  { "id": "release", "name": "Release", "type": "float", "min": 20, "max": 2000, "default": 220, "centre": 300, "unit": "ms", "group": "Response" },
+  { "id": "kickSens", "name": "Kick Sensitivity", "type": "float", "min": 0, "max": 1, "default": 0.5, "group": "Response" },
+
+  { "id": "eqLow", "name": "EQ Low Cut", "type": "float", "min": 20, "max": 2000, "default": 20, "centre": 200, "unit": "Hz", "group": "Listens to" },
+  { "id": "eqHigh", "name": "EQ High Cut", "type": "float", "min": 100, "max": 20000, "default": 20000, "centre": 2000, "unit": "Hz", "group": "Listens to" },
+  { "id": "gainSub", "name": "Sub Gain", "type": "float", "min": 0, "max": 2, "default": 1, "group": "Listens to" },
+  { "id": "gainLowMid", "name": "Low-Mid Gain", "type": "float", "min": 0, "max": 2, "default": 1, "group": "Listens to" },
+  { "id": "gainHighMid", "name": "High-Mid Gain", "type": "float", "min": 0, "max": 2, "default": 1, "group": "Listens to" },
+  { "id": "gainHigh", "name": "Highs Gain", "type": "float", "min": 0, "max": 2, "default": 1, "group": "Listens to" },
+
+  { "id": "logoScale", "name": "Logo Scale", "type": "float", "min": 0.2, "max": 2.5, "default": 1, "group": "Logo", "mod": true },
+  { "id": "logoRotation", "name": "Logo Rotation", "type": "float", "min": -180, "max": 180, "default": 0, "unit": "°", "group": "Logo", "mod": true },
+  { "id": "logoSpin", "name": "Logo Spin", "type": "float", "min": -1, "max": 1, "default": 0, "group": "Logo", "mod": true },
+
+  { "id": "bloom", "name": "Bloom", "type": "float", "min": 0, "max": 2, "default": 0.6, "group": "Look", "mod": true },
+  { "id": "symmetry", "name": "Symmetry", "type": "int", "min": 2, "max": 16, "default": 6, "group": "Look", "mod": true },
+  { "id": "hue", "name": "Hue Shift", "type": "float", "min": -180, "max": 180, "default": 0, "unit": "°", "group": "Look", "mod": true },
+  { "id": "camera", "name": "Camera Motion", "type": "float", "min": 0, "max": 2, "default": 0.6, "group": "Look", "mod": true },
+  { "id": "speed", "name": "Speed", "type": "float", "min": 0, "max": 2, "default": 1, "group": "Look", "mod": true }
+]

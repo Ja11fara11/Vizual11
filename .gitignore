@@ -1,8 +1,7 @@
-node_modules/
 build/
-dist/
-coverage/
+node_modules/
+ui/dist/
 .DS_Store
-*.log
-.env*
-!.env.example
+.vs/
+CMakeUserPresets.json
+installer/output/
