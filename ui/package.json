@@ -5,12 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "site": "vite --config vite.site.config.js",
+    "build:site": "vite build --config vite.site.config.js"
   },
   "dependencies": {
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
     "vite": "^8.4.5"
   }
 }

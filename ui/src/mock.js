@@ -1,4 +1,4 @@
-// Development stand-in for the C++ side, used only by `npm run dev`.
+// Stand-in for the C++ side: a synthetic beat, used by `npm run dev` and by the website.
 export function createMock(dispatch) {
   let doc = 'null', count = 0, lastBeat = -1;
   const t0 = performance.now();

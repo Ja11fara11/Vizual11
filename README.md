@@ -1,5 +1,7 @@
 # Vizual11
 
+[Website and live demo](https://ja11fara11.github.io/Vizual11/)
+
 An audio-reactive logo visualizer: VST3 / AU effect and Standalone app. It passes audio through untouched, turns a PNG or SVG logo into visuals, and saves them as MP4 with the sound.
 
 ![Vizual11](assets/screenshot.png)
@@ -29,6 +31,8 @@ CMake downloads JUCE 8.0.15 and the WebView2 SDK, and bundles `ui/` with Vite. O
 To build the installer: `winget install JRSoftware.InnoSetup`, then `installer/build.ps1`.
 
 To work on visuals without a DAW: `cd ui && npm install && npm run dev`. A synthetic beat replaces the plugin.
+
+The website is in `ui/site` and runs the same engine: `npm run site` to work on it, `npm run build:site` to build it. Pushing to main publishes it.
 
 ## Use
 
@@ -68,6 +72,7 @@ ui/src/
   params.js               Values and "Move with" modulation
   presets.js, ratio.js    Factory presets; video shapes and pixel sizes
   capture.js, main.js     NV12 readback, record and render loops
+ui/site/                  The website, with a live demo
 installer/                Inno Setup script
 tests/                    Engine and export tests; a host test that loads the built VST3
 ```

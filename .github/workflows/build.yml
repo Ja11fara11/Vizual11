@@ -2,6 +2,7 @@ name: build
 on:
   push:
     branches: [main]
+    paths-ignore: ['ui/site/**', 'ui/vite.site.config.js', '.github/workflows/site.yml', '**.md']
   pull_request:
 permissions:
   contents: read
