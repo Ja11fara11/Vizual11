@@ -11,94 +11,79 @@
   <meta property="og:url" content="https://ja11fara11.github.io/Vizual11/">
   <meta property="og:image" content="https://ja11fara11.github.io/Vizual11/share.jpg">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#0f0f10">
-  <link rel="icon" href="./icon.png">
+  <meta name="theme-color" content="#141413">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon.png">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <header>
-  <a class="mark" href="#top">Vizual11</a>
-  <nav aria-label="Page"><a href="#scenes">Scenes</a><a href="#video">Video</a><a href="#download">Download</a><a href="%REPO%">GitHub</a></nav>
+  <a class="brand" href="#top">%MARK%Vizual11</a>
+  <nav aria-label="Page"><a href="#app">The app</a><a href="#download">Download</a><a href="%REPO%">GitHub</a></nav>
 </header>
 
 <main id="top">
-  <section id="stage" aria-label="Live demo">
-    <canvas id="view" role="img" aria-label="The Vizual11 logo inside a moving kaleidoscope of its own colours"></canvas>
-    <p id="drop" hidden>Drop to load</p>
-  </section>
-  <div id="controls" class="wrap" hidden>
-    <div class="group"><button id="prev" type="button" aria-label="Previous preset">‹</button><select id="preset" aria-label="Preset"></select><button id="next" type="button" aria-label="Next preset">›</button></div>
-    <button id="logo" type="button">Use your logo</button>
-    <button id="song" type="button">Play your song</button>
-    <button id="pause" type="button">Pause</button>
-    <select id="shape" aria-label="Video shape"><option value="">Fill the page</option></select>
-    <p id="status" role="status">This is the app’s own engine, moving to a silent test beat. Your files stay on this device.</p>
-    <input id="logofile" type="file" accept=".png,.svg,.jpg,.jpeg,.webp" aria-label="Logo file" hidden>
-    <input id="songfile" type="file" accept="audio/*" aria-label="Song file" hidden>
-  </div>
-
-  <section class="lead">
-    <div class="wrap two">
+  <section class="hero">
+    <div class="words">
       <h1>Your logo, moving to your music</h1>
       <div>
-        <p>Drop in a PNG or SVG. Vizual11 takes its colours, builds a scene around it and moves it with your track. Then it saves the video with the sound.</p>
+        <p>Drop in a PNG or SVG and play a song. Vizual11 builds a scene from the logo and its colours, then saves the video with the sound.</p>
         <a class="button" href="%INSTALLER%">Download for Windows</a>
-        <p class="small">Version %VERSION%, 6 MB, 64-bit. Free and open source.</p>
+        <p class="small">Free and open source. Version %VERSION%.</p>
       </div>
     </div>
-  </section>
-
-  <section id="scenes" class="wrap">
-    <h2>Four scenes, sixteen presets</h2>
-    <p class="intro">Pick one to see it at the top of the page. In the app you can adjust each one, and the main sliders can move with the kick or the loudness.</p>
-    <div class="scenes">
-      <article><img src="./img/scene0.webp" width="800" height="600" loading="lazy" alt="Kaleidoscope: the logo mirrored into a pattern of coloured glass"><h3>Kaleidoscope</h3><div class="presets" data-scene="0"></div></article>
-      <article><img src="./img/scene1.webp" width="800" height="600" loading="lazy" alt="Extrusion Tunnel: a flight through solid copies of the logo"><h3>Extrusion Tunnel</h3><div class="presets" data-scene="1"></div></article>
-      <article><img src="./img/scene2.webp" width="800" height="600" loading="lazy" alt="Glitch Echo: the logo torn into trails and slices"><h3>Glitch Echo</h3><div class="presets" data-scene="2"></div></article>
-      <article><img src="./img/scene3.webp" width="800" height="600" loading="lazy" alt="Minimal Emblem: the logo alone, with light around it"><h3>Minimal Emblem</h3><div class="presets" data-scene="3"></div></article>
+    <div id="stage" role="group" aria-label="Live demo">
+      <canvas id="view" role="img" aria-label="The Vizual11 logo in a moving scene"></canvas>
+      <div id="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <p id="drop" hidden>Drop to load</p>
+    </div>
+    <div id="faders" hidden>
+      <label><span class="track"><input id="intensity" type="range" min="0" max="1" step="0.01"></span>Intensity</label>
+      <label class="red"><span class="track"><input id="bloom" type="range" min="0" max="2" step="0.01"></span>Bloom</label>
+    </div>
+    <div id="controls" hidden>
+      <div class="stepper"><button id="prev" type="button" aria-label="Previous preset"><b></b></button><select id="preset" aria-label="Preset"></select><button id="next" type="button" aria-label="Next preset"><b></b></button></div>
+      <div id="shapes" role="group" aria-label="Video shape"></div>
+      <div class="files"><button id="logo" type="button">Your logo</button><button id="song" type="button">Your song</button><button id="pause" type="button">Pause</button></div>
+      <p id="status" role="status">Moving to a silent test beat. Files you open stay on this device.</p>
+      <input id="logofile" type="file" accept=".png,.svg,.jpg,.jpeg,.webp" aria-label="Logo file" hidden>
+      <input id="songfile" type="file" accept="audio/*" aria-label="Song file" hidden>
     </div>
   </section>
 
-  <section class="raised">
-    <div class="wrap two wide">
-      <img src="./img/app.webp" width="1760" height="1088" loading="lazy" alt="The Vizual11 window: the picture on the left, a panel with presets and sliders on the right">
-      <div>
-        <h2>A plugin, or an app on its own</h2>
-        <p>Put the VST3 on a track or on your master. The sound passes through unchanged and with no delay. Without a DAW, open the app and drop a song on it.</p>
-        <p>For a show or a stream, Output opens a second window with only the picture in it.</p>
-        <dl><div><dt>Shift G</dt><dd>Hide the panel</dd></div><div><dt>Shift R</dt><dd>Record</dd></div><div><dt>Shift O</dt><dd>Open the output window</dd></div></dl>
-      </div>
-    </div>
+  <section class="scenes" aria-label="Scenes">
+    <button type="button" data-preset="0"><img src="./img/scene0.webp" width="800" height="600" loading="lazy" alt="">Kaleidoscope</button>
+    <button type="button" data-preset="4"><img src="./img/scene1.webp" width="800" height="600" loading="lazy" alt="">Extrusion Tunnel</button>
+    <button type="button" data-preset="9"><img src="./img/scene2.webp" width="800" height="600" loading="lazy" alt="">Glitch Echo</button>
+    <button type="button" data-preset="12"><img src="./img/scene3.webp" width="800" height="600" loading="lazy" alt="">Minimal Emblem</button>
   </section>
 
-  <section id="video" class="wrap">
-    <h2>One look, any video shape</h2>
-    <p class="intro">Choose a shape below, or type any ratio up to 4:1 in the app. Save at 720p to 4K, in 24, 30 or 60 frames a second. The long side stops at 4096 pixels.</p>
-    <div id="shapes"></div>
-    <div class="two ways">
-      <div><h3>Record</h3><p>Captures the picture live while you play and move the sliders. Works in the plugin and the app.</p></div>
-      <div><h3>Render song</h3><p>Draws every frame of the whole song, however long it takes, so slower computers can still make 4K. App only.</p></div>
-    </div>
+  <section id="app">
+    <h2>In your DAW, or on its own</h2>
+    <img src="./img/app.webp" width="1760" height="1088" loading="lazy" alt="The Vizual11 window: the picture on the left, a panel with presets and sliders on the right">
+    <dl>
+      <div><dt>Plugin and app</dt><dd>Put the VST3 on any track. The sound passes through unchanged. Or open the app and drop a song on it.</dd></div>
+      <div><dt>Presets and sliders</dt><dd>Start from one of sixteen presets. The main sliders can move with the kick or the loudness.</dd></div>
+      <div><dt>Video in any shape</dt><dd>720p to 4K, at 24, 30 or 60 frames a second. Record live, or let the app render the whole song.</dd></div>
+      <div><dt>A clean second window</dt><dd>Output shows only the picture, ready for a projector or a stream.</dd></div>
+    </dl>
   </section>
 
-  <section id="download" class="lead">
-    <div class="wrap two">
-      <div>
-        <h2>Download Vizual11</h2>
-        <p>One installer for the app, the plugin or both.</p>
-        <a class="button" href="%INSTALLER%">Download for Windows</a>
-        <p class="small">Version %VERSION%, 6 MB, 64-bit</p>
-      </div>
-      <dl class="facts">
-        <div><dt>Windows asks if you trust it</dt><dd>The installer isn’t signed. Choose More info, then Run anyway.</dd></div>
-        <div><dt>Saving videos needs FFmpeg</dt><dd>It’s a free tool. Tick its box in the installer to get it too.</dd></div>
-        <div><dt>Mac and Linux</dt><dd>Version 2 has no build for them yet. <a href="%REPO%/releases/tag/v1.0.0">Version 1.0.0</a>, an older and different app, is still there.</dd></div>
-        <div><dt>Coming from version 1</dt><dd>Version 2 is a new plugin. Add it again in projects that used the old one.</dd></div>
-      </dl>
+  <section id="download">
+    <div>
+      <h2>Download</h2>
+      <a class="button" href="%INSTALLER%">Download for Windows</a>
+      <p class="small">Version %VERSION%, 6 MB, 64-bit. App, plugin or both.</p>
     </div>
+    <dl>
+      <div><dt>Windows asks if you trust it</dt><dd>The installer isn’t signed. Choose More info, then Run anyway.</dd></div>
+      <div><dt>Saving videos needs FFmpeg</dt><dd>It’s a free tool. Tick its box in the installer to get it too.</dd></div>
+      <div><dt>Mac and Linux</dt><dd>There is no build of version 2 yet. <a href="%REPO%/releases/tag/v1.0.0">Version 1.0.0</a>, an older and different app, is still there.</dd></div>
+      <div><dt>Coming from version 1</dt><dd>Version 2 is a new plugin. Add it again in projects that used the old one.</dd></div>
+    </dl>
   </section>
 </main>
-<footer class="wrap"><span>Vizual11 is free software under the AGPLv3.</span><nav aria-label="Project"><a href="%REPO%">Source code</a><a href="%REPO%/releases">All versions</a><a href="%REPO%/issues">Report a problem</a></nav></footer>
+<footer><span>Free software under the AGPLv3</span><nav aria-label="Project"><a href="%REPO%">Source code</a><a href="%REPO%/releases">All versions</a><a href="%REPO%/issues">Report a problem</a></nav></footer>
 <script type="module" src="./main.js"></script>
 </body>
 </html>

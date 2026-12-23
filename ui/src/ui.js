@@ -1,3 +1,4 @@
+import MARK from '../../assets/mark.svg?raw';
 import { PRESETS } from './presets.js';
 import { RATIOS, SIZES } from './ratio.js';
 import { SCENES, defaultMod, defs, format, fromUnit, toUnit, values } from './params.js';
@@ -193,7 +194,7 @@ export function createPanel(root, app, actions, audio) {
     dock = h('footer');
 
     root.replaceChildren(
-      h('header', {}, h('h1', {}, 'Vizual11'), h('div.meters', { 'aria-hidden': true }, kickLight, ...meterBars),
+      h('header', {}, h('h1', {}, h('span.mark', { 'aria-hidden': true, innerHTML: MARK.replace('0 0 120 120', '20 20 80 80') }), 'Vizual11'), h('div.meters', { 'aria-hidden': true }, kickLight, ...meterBars),
         h('button.link', { type: 'button', onclick: actions.togglePanel, title: 'Shift+G' }, 'Hide')),
       h('nav', { role: 'group', 'aria-label': 'Sections' }, ...Object.keys(tabs).map((name) =>
         h('button', { type: 'button', 'aria-pressed': name === tab, onclick() { app.doc.tab = name; actions.save(); refresh(); } }, name))),

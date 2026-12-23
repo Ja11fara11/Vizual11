@@ -1,7 +1,7 @@
 {
   "name": "vizual11-ui",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
-    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource-variable/geist": "^5.3.1",
     "vite": "^8.4.5"
   }
 }

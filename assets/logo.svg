@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <rect width="120" height="120" fill="#141413"/>
+  <g fill="none" stroke="#F2F2EE" stroke-width="3" stroke-linecap="square" stroke-linejoin="miter">
+    <!-- Outer brackets -->
+    <path d="M22 36 V22 H36"/>
+    <path d="M84 22 H98 V36"/>
+    <path d="M98 84 V98 H84"/>
+    <path d="M36 98 H22 V84"/>
+    <!-- Grid-aligned V notch -->
+    <path d="M52 22 L60 31.5 L68 22" stroke-linecap="butt"/>
+    <!-- Fader tracks aligned to V edges -->
+    <line x1="52" y1="45" x2="52" y2="85" stroke-width="2.5"/>
+    <line x1="68" y1="45" x2="68" y2="85" stroke-width="2.5"/>
+  </g>
+  <rect x="46.5" y="52" width="11" height="4.5" fill="#F2F2EE"/>
+  <rect x="62.5" y="69" width="11" height="4.5" fill="#E03E1A"/>
+</svg>

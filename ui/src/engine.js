@@ -140,7 +140,8 @@ export class Engine {
     this.scenes[live.scene].render(this.renderer, this.hdr, { dt, hit, time: this.time, u });
 
     if (live.bloom > 0.001) {
-      this.bloom.strength = live.bloom * (0.55 + 0.5 * u.uKick.value);
+      // White gives bloom far more light than any colour does, so white logos get less of it.
+      this.bloom.strength = live.bloom * (1 - 0.6 * this.logo.lightness ** 2) * (0.55 + 0.5 * u.uKick.value);
       this.bloom.render(this.renderer, null, this.hdr, dt, false);
     }
     const g = this.gradePass.material.uniforms;

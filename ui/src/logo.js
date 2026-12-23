@@ -1,12 +1,9 @@
 import * as THREE from 'three';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
+import DEFAULT_SVG from '../../assets/mark.svg?raw';
 
 export const SIZE = 2048;          // square texture; the logo is centred inside it
 const FILL = 0.86;                 // longest side, leaving a transparent margin for clamped lookups
-
-const DEFAULT_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
-<path fill="#ff5a36" d="M20 34h38l42 88 42-88h38L112 172H88z"/><path fill="#ffc24b" d="M76 34h48l-24 50z"/>
-<path fill="#3ec7c2" d="M20 172l24-50 20 42-4 8zM180 172l-24-50-20 42 4 8z"/></svg>`;
 
 const loadImage = (src) => new Promise((resolve, reject) => {
   const i = new Image();
@@ -84,10 +81,10 @@ export async function buildLogo(source, ink = 'auto') {
   const small = canvasOf(96, 96), sctx = small.getContext('2d', { willReadFrequently: true });
   sctx.drawImage(canvas, 0, 0, 96, 96);
   const pixels = sctx.getImageData(0, 0, 96, 96).data;
-  const palette = extractPalette(pixels);
+  const palette = extractPalette(pixels), inked = ink === 'light' || (ink === 'auto' && isBlack(pixels));
 
   // Scenes are dark, so a black logo would vanish.
-  if (ink === 'light' || (ink === 'auto' && isBlack(pixels))) {
+  if (inked) {
     ctx.globalCompositeOperation = 'source-in';
     ctx.fillStyle = '#f4f2ee';
     ctx.fillRect(0, 0, SIZE, SIZE);
@@ -100,7 +97,7 @@ export async function buildLogo(source, ink = 'auto') {
 
   let shapes = null;
   return {
-    name: s.name, texture, palette,
+    name: s.name, texture, palette, lightness: inked ? 1 : lightness(pixels),
     /** Outlines in the texture's own space, -1..1. Built on demand: only the 3D scene needs them. */
     getShapes() {
       return (shapes ??= (svg && svgShapes(svg, (x, y) => [
@@ -206,6 +203,13 @@ function simplify(points, tolerance) {       // Douglas-Peucker, iterative
   return points.filter((_, i) => keep[i]);
 }
 
+/** Average brightness of the visible pixels, 0..1. */
+function lightness(px) {
+  let sum = 0, n = 0;
+  for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 128) { sum += Math.min(px[i], px[i + 1], px[i + 2]); n++; }
+  return n ? sum / n / 255 : 0;
+}
+
 function isBlack(px) {
   let sum = 0, n = 0;
   for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 128) { sum += Math.max(px[i], px[i + 1], px[i + 2]); n++; }
@@ -250,6 +254,11 @@ export function extractPalette(px) {
     // Nothing to work with in a black or white logo, so add accents that flatter it.
     const light = '#f4f2ee', accents = ['#ff5a36', '#3ec7c2', '#ffc24b', '#7a5cff'];
     return [light, ...accents];
+  }
+  // One colour among black, white or grey is a deliberate choice: add only darker shades, never a new hue.
+  const neutral = (c) => Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b) < 0.12;
+  if (colours.some(neutral)) {
+    for (let i = 0; colours.length < 5; i++) colours.push(colours[i].clone().multiplyScalar(neutral(colours[i]) ? 0.3 : 0.45));
   }
   for (let i = 0; colours.length < 5; i++) {  // too few colours: derive neighbours of the ones there are
     const base = colours[i].getHSL({});

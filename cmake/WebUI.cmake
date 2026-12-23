@@ -17,7 +17,7 @@ add_custom_command(
     OUTPUT ${ui_files}
     COMMAND "${NPM_EXECUTABLE}" run build -- --outDir "${ui_out}" --emptyOutDir
     DEPENDS ${ui_sources} "${ui_dir}/index.html" "${ui_dir}/vite.config.js"
-            "${CMAKE_SOURCE_DIR}/shared/params.json" "${ui_dir}/node_modules/.package-lock.json"
+            "${CMAKE_SOURCE_DIR}/shared/params.json" "${CMAKE_SOURCE_DIR}/assets/mark.svg" "${ui_dir}/node_modules/.package-lock.json"
     WORKING_DIRECTORY "${ui_dir}"
     COMMENT "Bundling the Three.js UI" VERBATIM)
 

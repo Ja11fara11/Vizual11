@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" width="96" alt="">
+
 # Vizual11
 
 [Website and live demo](https://ja11fara11.github.io/Vizual11/)
@@ -56,6 +58,7 @@ The panel has four tabs. **Look** has 16 presets, the scenes and their sliders; 
 ## Layout
 
 ```
+assets/logo.svg           The logo; mark.svg is the same without its tile
 shared/params.json        The one parameter table, read by both C++ and JS
 plugin/Source/
   AudioAnalyzer           FFT, bands, kick detector, levels, stereo image; plus its thread
