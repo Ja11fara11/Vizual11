@@ -63,6 +63,18 @@ public:
     int pollLiveFrame();
     bool waitUntilIdle (int timeoutMs) { return waitForThreadToExit (timeoutMs); }
 
+    /** Marks a take as still being made. On macOS an InterProcessLock does not keep out other plugin instances
+        in the same DAW, because POSIX locks belong to the whole process, so those are tracked separately. */
+    struct TakeLock
+    {
+        explicit TakeLock (const juce::File& work);
+        ~TakeLock();
+        const juce::String name;
+        juce::InterProcessLock elsewhere;
+        bool held = false;
+        JUCE_DECLARE_NON_COPYABLE (TakeLock)
+    };
+
     /** Finishes live takes that a crash or power cut left behind. Slow; call it on a background thread. */
     static juce::Array<juce::File> recoverTakes (const juce::File& ffmpegExe, const std::function<bool()>& cancelled);
     static juce::File workFolder() { return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Vizual11"); }

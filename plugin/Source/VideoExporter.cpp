@@ -170,7 +170,23 @@ static StringArray audioArgs (double sampleRate)
     return a;
 }
 
-static String takeLockName (const File& work) { return "Vizual11 take " + work.getFileName(); }
+static std::mutex takesMutex;
+static StringArray takesHere;
+
+VideoExporter::TakeLock::TakeLock (const File& work) : name (work.getFileName()), elsewhere ("Vizual11 take " + name)
+{
+    const std::scoped_lock lock (takesMutex);
+    held = ! takesHere.contains (name) && elsewhere.enter (0);
+    if (held) takesHere.add (name);
+}
+
+VideoExporter::TakeLock::~TakeLock()
+{
+    if (! held) return;
+    const std::scoped_lock lock (takesMutex);
+    elsewhere.exit();
+    takesHere.removeString (name);
+}
 
 /** Joins a finished picture and its sound without encoding the picture again. */
 static bool mux (const File& exe, const File& video, const File& wav, double sampleRate, const StringArray& extra, const File& target, String& error, const std::function<bool()>& cancelled)
@@ -191,8 +207,8 @@ Array<File> VideoExporter::recoverTakes (const File& exe, const std::function<bo
         const auto note = work.getChildFile ("take.json");
         if (cancelled()) break;
         if (! note.existsAsFile()) continue;
-        InterProcessLock inUse (takeLockName (work));
-        if (! inUse.enter (0)) continue;                    // another instance is recording it right now
+        const TakeLock mine (work);
+        if (! mine.held) continue;                          // another instance is recording it right now
         const auto take = JSON::parse (note);
         const File wanted (take["target"].toString());
         const auto target = wanted.getParentDirectory().getNonexistentChildFile (wanted.getFileNameWithoutExtension() + " recovered", ".mp4");
@@ -217,8 +233,7 @@ void VideoExporter::run()
     String error;
     File target;
     const auto work = workFolder().getChildFile (Uuid().toString());
-    InterProcessLock inUse (takeLockName (work));       // tells other instances that this take is still being made
-    inUse.enter (0);
+    const TakeLock mine (work);                         // tells other instances that this take is still being made
     const auto exe = ffmpeg::locate (settings.ffmpegOverride);
 
     if (exe == File())

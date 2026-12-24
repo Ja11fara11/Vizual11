@@ -215,7 +215,7 @@ struct ExportTests : UnitTest
             work.getChildFile ("take.json").replaceWithText (JSON::toString (var (take)));
             {
                 WaitableEvent held, done;                        // still recording elsewhere: hands off
-                std::thread other ([&] { InterProcessLock busy ("Vizual11 take " + work.getFileName()); busy.enter(); held.signal(); done.wait(); busy.exit(); });
+                std::thread other ([&] { const VideoExporter::TakeLock busy (work); expect (busy.held); held.signal(); done.wait(); });
                 held.wait();
                 expectEquals (VideoExporter::recoverTakes (exe, [] { return false; }).size(), 0);
                 done.signal();
