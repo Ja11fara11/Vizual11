@@ -36,13 +36,16 @@ static WebBrowserComponent::Options browserOptions (std::function<void (const va
    #endif
 
     using O = WebBrowserComponent::Options;
-    return O().withBackend (O::Backend::webview2)
-        .withKeepPageLoadedWhenBrowserIsHidden()
-        .withNativeIntegrationEnabled()
+    return O()
+       #if JUCE_WINDOWS
+        .withBackend (O::Backend::webview2)
         .withWinWebView2Options (O::WinWebView2()
             .withUserDataFolder (File::getSpecialLocation (File::windowsLocalAppData).getChildFile ("Vizual11/WebView2"))
             .withStatusBarDisabled()
             .withBackgroundColour (Colours::black))
+       #endif
+        .withKeepPageLoadedWhenBrowserIsHidden()
+        .withNativeIntegrationEnabled()
         .withEventListener ("ui", [onMessage] (const var& v) { onMessage (v); });
 }
 
