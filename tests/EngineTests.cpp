@@ -176,6 +176,61 @@ struct ExportTests : UnitTest
             check (e.getStatus().output, 640, 360, 30, 2.0);
         }
 
+        beginTest ("Live: starts and stops with the DAW");
+        {
+            VideoExporter e;
+            e.prepare (44100);
+            expect (e.startLive (s, true));
+            while (e.getStatus().state == VideoExporter::State::preparing) Thread::sleep (5);
+            const int session = e.getStatus().session;
+            std::vector<float> audio (441);
+            for (int block = 0; block < 250; ++block)       // half a second stopped, one playing, then stopped again
+            {
+                e.pushAudio (audio.data(), audio.data(), 441, block >= 50 && block < 150);
+                if (block == 40) expect (e.isWaitingForHost());
+                const int index = e.pollLiveFrame();
+                if (index >= 0) e.pushFrame (session, index, frame (640, 360, (char) 100));
+                Thread::sleep (9);
+            }
+            expect (e.waitUntilIdle (30000), "ends by itself");
+            expect (e.getStatus().error.isEmpty(), e.getStatus().error);
+            check (e.getStatus().output, 640, 360, 30, 1.0);
+        }
+
+        beginTest ("Live: a take left behind by a crash is finished later");
+        {
+            // What a crash leaves: the pieces and the note, but nobody holding the lock.
+            const auto work = VideoExporter::workFolder().getChildFile (Uuid().toString()), exe = ffmpeg::locate();
+            work.createDirectory();
+            String error;
+            const auto cut = work.getChildFile ("whole.mp4"), video = work.getChildFile ("video.mp4");
+            expect (ffmpeg::run (exe, { "-f", "lavfi", "-i", "testsrc=s=640x360:r=30:d=4", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-movflags", "+frag_keyframe+empty_moov+default_base_moof",
+                                        "-frag_duration", "1000000", cut.getFullPathName(), "-f", "lavfi", "-i", "sine=d=4:r=44100", "-map", "1:a", "-ac", "2", work.getChildFile ("audio.wav").getFullPathName() }, error), error);
+            MemoryBlock data;
+            cut.loadFileAsData (data);
+            video.replaceWithData (data.getData(), data.getSize() * 7 / 10);         // stopped in the middle of a write
+            auto* take = new DynamicObject();
+            take->setProperty ("target", dir.getChildFile ("Lost.mp4").getFullPathName());
+            take->setProperty ("rate", 44100.0);
+            work.getChildFile ("take.json").replaceWithText (JSON::toString (var (take)));
+            {
+                WaitableEvent held, done;                        // still recording elsewhere: hands off
+                std::thread other ([&] { InterProcessLock busy ("Vizual11 take " + work.getFileName()); busy.enter(); held.signal(); done.wait(); busy.exit(); });
+                held.wait();
+                expectEquals (VideoExporter::recoverTakes (exe, [] { return false; }).size(), 0);
+                done.signal();
+                other.join();
+            }
+            const auto files = VideoExporter::recoverTakes (exe, [] { return false; });
+            expectEquals (files.size(), 1);
+            expect (! work.exists());
+            if (! files.isEmpty())
+            {
+                expectEquals (files[0].getFileName(), String ("Lost recovered.mp4"));
+                expect (ffmpeg::run (exe, { "-v", "error", "-ss", "1", "-i", files[0].getFullPathName(), "-frames:v", "1", "-f", "null", "-" }, error), error);
+            }
+        }
+
         beginTest ("Live: reports an error when no audio arrives");
         {
             VideoExporter e;
@@ -208,6 +263,17 @@ struct ExportTests : UnitTest
             expect (e.waitUntilIdle (30000));
             expect (e.getStatus().error.isEmpty(), e.getStatus().error);
             check (e.getStatus().output, 640, 360, 30, 3.0);
+
+            auto part = s;                                   // a stretch from the middle
+            part.start = 1.0; part.length = 1.5;
+            expect (e.startOffline (part, track, track, {}));
+            while (e.getStatus().state == VideoExporter::State::preparing) Thread::sleep (5);
+            const auto partStatus = e.getStatus();
+            expectEquals (partStatus.totalFrames, 45);
+            for (int i = 0; i < partStatus.totalFrames; ++i) expect (e.pushFrame (partStatus.session, i, frame (640, 360, (char) i)));
+            expect (e.waitUntilIdle (30000));
+            expect (e.getStatus().error.isEmpty(), e.getStatus().error);
+            check (e.getStatus().output, 640, 360, 30, 1.5);
 
             expect (e.startOffline (s, track, track, {}));
             while (e.getStatus().state == VideoExporter::State::preparing) Thread::sleep (5);

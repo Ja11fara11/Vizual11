@@ -29,7 +29,7 @@
       <div>
         <p>Drop in a PNG or SVG and play a song. Vizual11 builds a scene from the logo and its colours, then saves the video with the sound.</p>
         <a class="button" href="%INSTALLER%">Download for Windows</a>
-        <p class="small">Free and open source. Version %VERSION%.</p>
+        <p class="small">Free and open source.</p>
       </div>
     </div>
     <div id="stage" role="group" aria-label="Live demo">
@@ -51,11 +51,16 @@
     </div>
   </section>
 
-  <section class="scenes" aria-label="Scenes">
-    <button type="button" data-preset="0"><img src="./img/scene0.webp" width="800" height="600" loading="lazy" alt="">Kaleidoscope</button>
-    <button type="button" data-preset="4"><img src="./img/scene1.webp" width="800" height="600" loading="lazy" alt="">Extrusion Tunnel</button>
-    <button type="button" data-preset="9"><img src="./img/scene2.webp" width="800" height="600" loading="lazy" alt="">Glitch Echo</button>
-    <button type="button" data-preset="12"><img src="./img/scene3.webp" width="800" height="600" loading="lazy" alt="">Minimal Emblem</button>
+  <section class="scenes" aria-label="Some of the 15 scenes">
+    <button type="button" data-preset="0" data-scene="0"><img src="./img/scene0.webp" width="800" height="600" loading="lazy" alt="">Kaleidoscope</button>
+    <button type="button" data-preset="4" data-scene="1"><img src="./img/scene1.webp" width="800" height="600" loading="lazy" alt="">Extrusion Tunnel</button>
+    <button type="button" data-preset="9" data-scene="2"><img src="./img/scene2.webp" width="800" height="600" loading="lazy" alt="">Glitch Echo</button>
+    <button type="button" data-preset="12" data-scene="3"><img src="./img/scene3.webp" width="800" height="600" loading="lazy" alt="">Minimal Emblem</button>
+    <button type="button" data-preset="21" data-scene="5"><img src="./img/scene5.webp" width="800" height="600" loading="lazy" alt="">Silk</button>
+    <button type="button" data-preset="33" data-scene="10"><img src="./img/scene10.webp" width="800" height="600" loading="lazy" alt="">Black Hole</button>
+    <button type="button" data-preset="26" data-scene="7"><img src="./img/scene7.webp" width="800" height="600" loading="lazy" alt="">Lasers</button>
+    <button type="button" data-preset="24" data-scene="6"><img src="./img/scene6.webp" width="800" height="600" loading="lazy" alt="">Swarm</button>
+    <p>Eight of the 15 scenes. Pick one to see it above.</p>
   </section>
 
   <section id="app">
@@ -63,9 +68,13 @@
     <img src="./img/app.webp" width="1760" height="1088" loading="lazy" alt="The Vizual11 window: the picture on the left, a panel with presets and sliders on the right">
     <dl>
       <div><dt>Plugin and app</dt><dd>Put the VST3 on any track. The sound passes through unchanged. Or open the app and drop a song on it.</dd></div>
-      <div><dt>Presets and sliders</dt><dd>Start from one of sixteen presets. The main sliders can move with the kick or the loudness.</dd></div>
-      <div><dt>Video in any shape</dt><dd>720p to 4K, at 24, 30 or 60 frames a second. Record live, or let the app render the whole song.</dd></div>
-      <div><dt>A clean second window</dt><dd>Output shows only the picture, ready for a projector or a stream.</dd></div>
+      <div><dt>45 presets to start from</dt><dd>Shuffle for new ideas, go back with Undo, and save your own looks in folders.</dd></div>
+      <div><dt>Your photos, clips and models</dt><dd>Add a photo, a video, your camera or a 3D model, and the music moves it. 24 picture effects.</dd></div>
+      <div><dt>Titles and lyrics</dt><dd>Type your words, choose how they move, and time each line to the song. Your own font works too.</dd></div>
+      <div><dt>Moves the way you want</dt><dd>Any main slider can follow the kick, the loudness, one part of the sound or the beat. Or draw its curve over the song.</dd></div>
+      <div><dt>Video in any shape</dt><dd>720p to 4K, at 24, 30 or 60 frames a second. Record live, or render the whole song or a short part.</dd></div>
+      <div><dt>Ready for the stage</dt><dd>Control it with MIDI or a game controller. Send a clean picture to a projector, OBS or Resolume.</dd></div>
+      <div><dt>Listens to your computer</dt><dd>The app can react to anything that is playing, such as Spotify or a browser tab. No cables.</dd></div>
     </dl>
   </section>
 
@@ -73,13 +82,13 @@
     <div>
       <h2>Download</h2>
       <a class="button" href="%INSTALLER%">Download for Windows</a>
-      <p class="small">Version %VERSION%, 6 MB, 64-bit. App, plugin or both.</p>
+      <p class="small">64-bit, 8 MB. App, plugin or both.</p>
     </div>
     <dl>
-      <div><dt>Windows asks if you trust it</dt><dd>The installer isn’t signed. Choose More info, then Run anyway.</dd></div>
+      <div><dt>Windows asks if you trust it</dt><dd>The installer isn’t signed yet. Choose More info, then Run anyway.</dd></div>
       <div><dt>Saving videos needs FFmpeg</dt><dd>It’s a free tool. Tick its box in the installer to get it too.</dd></div>
-      <div><dt>Mac and Linux</dt><dd>There is no build of version 2 yet. <a href="%REPO%/releases/tag/v1.0.0">Version 1.0.0</a>, an older and different app, is still there.</dd></div>
-      <div><dt>Coming from version 1</dt><dd>Version 2 is a new plugin. Add it again in projects that used the old one.</dd></div>
+      <div><dt>Mac and Linux</dt><dd>There is no build yet. An <a href="%REPO%/releases/tag/v1.0.0">older, different app</a> is still there.</dd></div>
+      <div><dt>Your DAW doesn’t find the plugin?</dt><dd>Run the installer again and choose all users. Some DAWs only look in the shared folder.</dd></div>
     </dl>
   </section>
 </main>

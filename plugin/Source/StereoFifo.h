@@ -15,6 +15,7 @@ public:
     }
 
     void reset() { fifo.reset(); }
+    int available() const noexcept { return fifo.getNumReady(); }
 
     /** Returns the number of samples stored; the rest is dropped when full. */
     int push (const float* left, const float* right, int num) noexcept

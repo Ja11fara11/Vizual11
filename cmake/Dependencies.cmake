@@ -30,3 +30,21 @@ if(WIN32)
     endif()
     set(JUCE_WEBVIEW2_PACKAGE_LOCATION "${webview2_root}" CACHE PATH "" FORCE)
 endif()
+
+if(WIN32)
+    # Spout shares the picture with other programs on the same graphics card. BSD-2-Clause.
+    FetchContent_Declare(Spout2
+        GIT_REPOSITORY https://github.com/leadedge/Spout2.git
+        GIT_TAG 2.007.017
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR none)     # its own CMake project builds far more than is needed
+    FetchContent_MakeAvailable(Spout2)
+    set(spout "${spout2_SOURCE_DIR}/SPOUTSDK")
+    add_library(SpoutDX STATIC
+        "${spout}/SpoutDirectX/SpoutDX/SpoutDX.cpp"
+        "${spout}/SpoutGL/SpoutCopy.cpp" "${spout}/SpoutGL/SpoutDirectX.cpp" "${spout}/SpoutGL/SpoutFrameCount.cpp"
+        "${spout}/SpoutGL/SpoutSenderNames.cpp" "${spout}/SpoutGL/SpoutSharedMemory.cpp" "${spout}/SpoutGL/SpoutUtils.cpp")
+    target_include_directories(SpoutDX SYSTEM PUBLIC "${spout}/SpoutDirectX/SpoutDX" "${spout}/SpoutGL")
+    target_link_libraries(SpoutDX PUBLIC d3d11 dxgi d3d9 psapi version winmm shlwapi comctl32)
+    target_compile_options(SpoutDX PRIVATE /W0)
+endif()

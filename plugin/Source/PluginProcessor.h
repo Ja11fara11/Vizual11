@@ -1,6 +1,8 @@
 #pragma once
 #include "AudioAnalyzer.h"
+#include "ComputerAudio.h"
 #include "LocalServer.h"
+#include "SpoutOutput.h"
 #include "TrackPlayer.h"
 #include "VideoExporter.h"
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -21,7 +23,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return "Vizual11"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0; }
     int getNumPrograms() override { return 1; }
@@ -45,15 +47,32 @@ public:
     void warmUpEncoder();
     void toggleOutputWindow();
     void closeOutputWindow();
+    /** The app opens it again if it was open last time. */
+    void restoreOutputWindow();
     bool isOutputOpen() const { return output != nullptr; }
+
+    void setComputerAudio (bool);
+
+    /** Where the DAW is in the song, for bar-synced changes and waves. */
+    struct Transport { std::atomic<double> bpm { 120 }, beat { 0 }; std::atomic<bool> playing { false }, known { false }; } transport;
+
+    /** Notes, controllers and program changes, for MIDI learn. Message thread. */
+    template <typename Fn> void readMidi (Fn&& fn)
+    {
+        const auto scope = midiFifo.read (midiFifo.getNumReady());
+        scope.forEach ([&] (int i) { fn (midiEvents[(size_t) i]); });
+    }
 
     juce::AudioProcessorValueTreeState apvts;
     AnalysisThread analysis;
     VideoExporter exporter;
     TrackPlayer track;
+    ComputerAudio computer;
+    SpoutOutput spout;
     LocalServer server;
     juce::PropertiesFile preferences;       // per user, shared by all instances
     std::atomic<int> trackRevision { 0 };
+    juce::String recovered;                 // a take saved after a crash. Message thread.
     int editorWidth = 1100, editorHeight = 680;
 
 private:
@@ -65,8 +84,12 @@ private:
     std::atomic<int> documentRevision { 0 };
     juce::File uploadDir;
     std::unique_ptr<OutputWindow> output;
-    std::array<std::atomic<float>*, 9> analysisParams {};
+    juce::AbstractFifo midiFifo { 512 };
+    std::array<std::array<juce::uint8, 3>, 512> midiEvents {};
+    juce::AudioBuffer<float> heard;         // standalone: what the computer plays, seen but not passed on
+    std::array<std::atomic<float>*, 10> analysisParams {};
     std::atomic<bool> closing { false }, warmedUp { false };
+    bool outputRestored = false;
     juce::ThreadPool warmUpPool { 1 };
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (VizualProcessor)

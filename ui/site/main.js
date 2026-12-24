@@ -1,6 +1,7 @@
 // The live demo at the top of the page. The page itself reads fine without it.
 import { PRESETS } from '../src/presets.js';
 import { RATIOS, parseRatio } from '../src/ratio.js';
+import { SCENES } from '../src/params.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), canvas = $('view'), frame = $('frame');
@@ -12,11 +13,13 @@ const shapeButtons = RATIOS.map(([id, use]) => {
   $('shapes').append(b);
   return b;
 });
-const sceneButtons = [...document.querySelectorAll('[data-preset]')];
-sceneButtons.forEach((b, scene) => {
-  const group = Object.assign(document.createElement('optgroup'), { label: b.textContent.trim() });
+SCENES.forEach((label, scene) => {
+  const group = Object.assign(document.createElement('optgroup'), { label });
   PRESETS.forEach((p, i) => { if (p.params.scene === scene) group.append(new Option(p.name, i)); });
-  $('preset').append(group);
+  if (group.children.length) $('preset').append(group);
+});
+const sceneButtons = [...document.querySelectorAll('[data-preset]')];
+sceneButtons.forEach((b) => {
   b.onclick = () => { usePreset(Number(b.dataset.preset)); scrollTo({ top: 0 }); };
 });
 const say = (text) => { $('status').textContent = text; };
@@ -35,7 +38,7 @@ let demo = null;                                       // everything that needs 
 function usePreset(i) {
   app.preset = (i + PRESETS.length) % PRESETS.length;
   $('preset').value = app.preset;
-  sceneButtons.forEach((b, scene) => b.setAttribute('aria-pressed', PRESETS[app.preset].params.scene === scene));
+  sceneButtons.forEach((b) => b.setAttribute('aria-pressed', PRESETS[app.preset].params.scene === Number(b.dataset.scene)));
   demo?.preset(PRESETS[app.preset]);
 }
 function useShape(ratio) {
@@ -52,12 +55,13 @@ async function start() {
     import('../src/engine.js'), import('../src/logo.js'), import('../src/audio.js'), import('../src/params.js'), import('../src/mock.js'), import('./song.js'),
   ]);
   const engine = new Engine(canvas);
-  let quality = 1, mods = {};
+  let quality = 1, mods = {}, ownColours = [], colours = null;
 
   async function useLogo(source) {
     const logo = await buildLogo(source);
     engine.setLogo(logo);
-    engine.setPalette(logo.palette);
+    ownColours = logo.palette;
+    engine.setPalette(colours ?? ownColours);
   }
 
   const draw = (dt) => { engine.render(dt, mods); engine.present(canvas.width, canvas.height); };
@@ -67,6 +71,8 @@ async function start() {
     preset(p) {
       for (const d of defs) values[d.id] = Number(p.params[d.id] ?? d.default);
       mods = p.mods;
+      colours = p.palette ?? null;
+      if (ownColours.length) engine.setPalette(colours ?? ownColours);
       for (const id of FADERS) $(id).value = values[id];
       if (app.paused) settle();
     },

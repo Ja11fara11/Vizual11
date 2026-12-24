@@ -59,7 +59,7 @@ bool VideoExporter::begin (const ExportSettings& s, bool offline)
     settings.height = jlimit (64, 7680, s.height) / 2 * 2;
     settings.fps = jlimit (1, 120, s.fps);
     offlineMode = offline;
-    stopRequested = false;
+    stopRequested = hostStopped = false;
     audioSamples = 0;
     lastSamples = 0;
     lastPolled = -1;
@@ -71,7 +71,12 @@ bool VideoExporter::begin (const ExportSettings& s, bool offline)
     return startThread();
 }
 
-bool VideoExporter::startLive (const ExportSettings& s) { return begin (s, false); }
+bool VideoExporter::startLive (const ExportSettings& s, bool withHost)
+{
+    if (isThreadRunning() || isBusy()) return false;
+    followHost = withHost;
+    return begin (s, false);
+}
 
 bool VideoExporter::startOffline (const ExportSettings& s, const File& decoded, const File& original, const AnalyzerSettings& a)
 {
@@ -79,6 +84,7 @@ bool VideoExporter::startOffline (const ExportSettings& s, const File& decoded, 
     decodedTrack = decoded;
     originalTrack = original;
     analyzerSettings = a;
+    followHost = false;
     return begin (s, true);
 }
 
@@ -164,12 +170,55 @@ static StringArray audioArgs (double sampleRate)
     return a;
 }
 
+static String takeLockName (const File& work) { return "Vizual11 take " + work.getFileName(); }
+
+/** Joins a finished picture and its sound without encoding the picture again. */
+static bool mux (const File& exe, const File& video, const File& wav, double sampleRate, const StringArray& extra, const File& target, String& error, const std::function<bool()>& cancelled)
+{
+    StringArray args { "-i", video.getFullPathName(), "-i", wav.getFullPathName(), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy" };
+    args.addArray (audioArgs (sampleRate));
+    args.addArray (extra);
+    args.addArray (StringArray { "-movflags", "+faststart", target.getFullPathName() });
+    return ffmpeg::run (exe, args, error, cancelled);
+}
+
+Array<File> VideoExporter::recoverTakes (const File& exe, const std::function<bool()>& cancelled)
+{
+    Array<File> saved;
+    if (exe == File()) return saved;
+    for (const auto& work : workFolder().findChildFiles (File::findDirectories, false))
+    {
+        const auto note = work.getChildFile ("take.json");
+        if (cancelled()) break;
+        if (! note.existsAsFile()) continue;
+        InterProcessLock inUse (takeLockName (work));
+        if (! inUse.enter (0)) continue;                    // another instance is recording it right now
+        const auto take = JSON::parse (note);
+        const File wanted (take["target"].toString());
+        const auto target = wanted.getParentDirectory().getNonexistentChildFile (wanted.getFileNameWithoutExtension() + " recovered", ".mp4");
+        const auto partial = target.getSiblingFile (target.getFileNameWithoutExtension() + ".part.mp4");
+        String error;
+        const bool ok = target.getParentDirectory().isDirectory()
+            && mux (exe, work.getChildFile ("video.mp4"), work.getChildFile ("audio.wav"), take["rate"], { "-shortest" }, partial, error, cancelled)
+            && partial.moveFileTo (target);
+        if (ok) { saved.add (target); work.deleteRecursively(); }
+        else
+        {
+            partial.deleteFile();
+            if (! cancelled()) note.moveFileTo (work.getChildFile ("take.failed"));     // do not try again at every start
+        }
+    }
+    return saved;
+}
+
 void VideoExporter::run()
 {
     [[maybe_unused]] const KeepAwake awake;
     String error;
     File target;
-    const auto work = File::getSpecialLocation (File::tempDirectory).getChildFile ("Vizual11").getChildFile (Uuid().toString());
+    const auto work = workFolder().getChildFile (Uuid().toString());
+    InterProcessLock inUse (takeLockName (work));       // tells other instances that this take is still being made
+    inUse.enter (0);
     const auto exe = ffmpeg::locate (settings.ffmpegOverride);
 
     if (exe == File())
@@ -209,7 +258,14 @@ String VideoExporter::runLive (const File& exe, const File& work, const File& ta
     args.addArray (videoInputArgs());
     args.addArray (ffmpeg::encoderArgs (settings.encoder, true));
     args.addArray (outputColourArgs());
-    args.add (video.getFullPathName());
+    // In pieces, so that the file can still be read if the computer stops in the middle.
+    args.addArray (StringArray { "-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "1000000", video.getFullPathName() });
+    {
+        auto* take = new DynamicObject();
+        take->setProperty ("target", target.getSiblingFile (target.getFileName().replace (".part.mp4", ".mp4")).getFullPathName());
+        take->setProperty ("rate", sampleRate);
+        work.getChildFile ("take.json").replaceWithText (JSON::toString (var (take)));
+    }
     PipeProcess encoder;
     if (! encoder.start (args, log)) return "Could not start FFmpeg";
 
@@ -220,7 +276,7 @@ String VideoExporter::runLive (const File& exe, const File& work, const File& ta
     if (writer == nullptr) return "Cannot write temporary audio";
 
     AudioBuffer<float> block (2, 4096);
-    int64 written = 0;
+    int64 written = 0, flushed = 0;
     const auto drainAudio = [&]
     {
         while (const int n = fifo.pop (block.getWritePointer (0), block.getWritePointer (1), block.getNumSamples()))
@@ -228,6 +284,7 @@ String VideoExporter::runLive (const File& exe, const File& work, const File& ta
             writer->writeFromAudioSampleBuffer (block, 0, n);
             written += n;
         }
+        if (written - flushed > (int64) sampleRate) { writer->flush(); flushed = written; }      // keeps the length in the file's header right
     };
 
     fifo.reset();
@@ -264,7 +321,7 @@ String VideoExporter::runLive (const File& exe, const File& work, const File& ta
     };
 
     Frame f;
-    while (ok && ! stopRequested && ! threadShouldExit())
+    while (ok && ! stopRequested && ! hostStopped && ! threadShouldExit())
     {
         drainAudio();
         if (popFrame (f, 20)) early.push_back (std::move (f));
@@ -287,11 +344,8 @@ String VideoExporter::runLive (const File& exe, const File& work, const File& ta
     if (encoder.wait (30 * 60 * 1000, [this] { return threadShouldExit(); }) != 0 || ! ok)
         return threadShouldExit() ? String ("Cancelled") : "Video encoding failed: " + ffmpeg::logTail (log);
 
-    StringArray mux { "-i", video.getFullPathName(), "-i", wav.getFullPathName(), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy" };
-    mux.addArray (audioArgs (sampleRate));
-    mux.addArray (StringArray { "-movflags", "+faststart", target.getFullPathName() });
     String error;
-    if (! ffmpeg::run (exe, mux, error, [this] { return threadShouldExit(); }))
+    if (! mux (exe, video, wav, sampleRate, {}, target, error, [this] { return threadShouldExit(); }))
         return threadShouldExit() ? String ("Cancelled") : "Muxing failed: " + error;
     return {};
 }
@@ -305,7 +359,11 @@ String VideoExporter::runOffline (const File& exe, const File& work, const File&
 
     // Step 1: features for every frame, through exactly the same analyser as live playback.
     const double sr = reader->sampleRate;
-    const int total = (int) std::ceil ((double) reader->lengthInSamples / sr * settings.fps);
+    const double whole = (double) reader->lengthInSamples / sr;
+    const double wanted = settings.length > 0 ? jmin (settings.length, whole) : whole;
+    const double start = jlimit (0.0, whole - wanted, settings.start);       // near the end, the part slides back to keep its length
+    const auto offset = (int64) (start * sr);
+    const int total = (int) std::ceil (wanted * settings.fps);
     auto data = std::make_shared<std::vector<float>> ((size_t) total * AnalysisFrame::numFloats);
     AudioAnalyzer analyzer;
     analyzer.prepare (sr);
@@ -321,7 +379,7 @@ String VideoExporter::runOffline (const File& exe, const File& work, const File&
         {
             const int n = (int) jmin ((int64) block.getNumSamples(), end - pos);
             block.clear();
-            reader->read (&block, 0, n, pos, true, true);   // past the end reads as silence
+            reader->read (&block, 0, n, offset + pos, true, true);   // past the end reads as silence
             analyzer.process (block.getReadPointer (0), block.getReadPointer (reader->numChannels > 1 ? 1 : 0), n);
             pos += n;
         }
@@ -332,6 +390,7 @@ String VideoExporter::runOffline (const File& exe, const File& work, const File&
     const auto log = work.getChildFile ("ffmpeg.log");
     StringArray args { exe.getFullPathName(), "-hide_banner", "-loglevel", "error", "-y" };
     args.addArray (videoInputArgs());
+    if (settings.length > 0) args.addArray (StringArray { "-ss", String (start, 6), "-t", String (wanted, 6) });
     args.addArray (StringArray { "-i", originalTrack.getFullPathName(), "-map", "0:v:0", "-map", "1:a:0" });
     args.addArray (ffmpeg::encoderArgs (settings.encoder, false));
     args.addArray (outputColourArgs());

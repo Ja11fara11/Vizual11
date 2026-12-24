@@ -17,6 +17,9 @@ public:
     void load (const juce::File&, const juce::File& ffmpegOverride);
     void togglePlay();
     void stop() { transport.stop(); }
+    void seek (double seconds) { transport.setPosition (juce::jlimit (0.0, transport.getLengthInSeconds(), seconds)); }
+    double getPosition() const { return transport.getCurrentPosition(); }
+    bool isPlaying() const { return transport.isPlaying(); }
 
     juce::var toVar() const;
     bool isLoaded() const { return source != nullptr; }
@@ -25,7 +28,7 @@ public:
     std::function<void()> onChange;
 
 private:
-    void finishLoading (const juce::File& originalFile, const juce::File& decodedFile, const juce::String& problem);
+    void finishLoading (const juce::File& originalFile, const juce::File& decodedFile, const juce::String& problem, const juce::Array<juce::var>& shape);
 
     juce::AudioFormatManager formats;
     juce::TimeSliceThread readAhead { "Vizual11 track" };
@@ -34,6 +37,7 @@ private:
     juce::AudioBuffer<float> scratch;
     juce::File original, decoded, tempDir;
     juce::String error;
+    juce::Array<juce::var> peaks;           // loudness outline, 0..100, for drawing the song
     bool loading = false;
     juce::ThreadPool pool { 1 };
     JUCE_DECLARE_WEAK_REFERENCEABLE (TrackPlayer)

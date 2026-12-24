@@ -114,7 +114,16 @@ void VisualView::timerCallback()
     o->setProperty ("a", scalars);
     o->setProperty ("s", bytes (f.spectrum));
     o->setProperty ("w", bytes (f.wave));
+    o->setProperty ("d", bytes (f.side));
     if (due >= 0) o->setProperty ("rec", due);
+    if (processor.transport.known) o->setProperty ("c", Array<var> { processor.transport.bpm.load(), processor.transport.beat.load(), processor.transport.playing.load() });
+    if (processor.track.isLoaded()) o->setProperty ("t", processor.track.getPosition());
+    if (role == Role::editor)
+    {
+        Array<var> midi;
+        processor.readMidi ([&] (const std::array<uint8, 3>& e) { midi.add (Array<var> { (int) e[0], (int) e[1], (int) e[2] }); });
+        if (! midi.isEmpty()) o->setProperty ("m", midi);
+    }
 
     // Parameters: only what changed since the last message, whoever changed it.
     auto& params = processor.getParameters();
@@ -139,11 +148,26 @@ void VisualView::timerCallback()
         m->setProperty ("type", "document");
         send (m);
     }
+    if (processor.spout.isActive() != sentSpout)
+    {
+        sentSpout = processor.spout.isActive();
+        auto* m = new DynamicObject();
+        m->setProperty ("type", "spout");
+        m->setProperty ("on", sentSpout);
+        send (m);
+    }
     if (status.revision != sentStatus) { sentStatus = status.revision; sendExportStatus(); }
     if (role == Role::editor)
     {
         const bool playing = processor.isStandalone() && (bool) processor.track.toVar()["playing"];
         if (processor.trackRevision != sentTrack || playing != sentPlaying) { sentTrack = processor.trackRevision; sentPlaying = playing; sendTrack(); }
+        if (processor.recovered.isNotEmpty())
+        {
+            auto* m = new DynamicObject();
+            m->setProperty ("type", "recovered");
+            m->setProperty ("file", std::exchange (processor.recovered, {}));
+            send (m);
+        }
         if (processor.isOutputOpen() != sentOutput)
         {
             sentOutput = processor.isOutputOpen();
@@ -162,6 +186,9 @@ void VisualView::sendHello()
     m->setProperty ("type", "hello");
     m->setProperty ("standalone", processor.isStandalone());
     m->setProperty ("version", VIZUAL11_VERSION);
+    m->setProperty ("computerAudio", processor.isStandalone() && ComputerAudio::isSupported);
+    m->setProperty ("computerAudioOn", processor.computer.isActive());
+    m->setProperty ("spout", SpoutOutput::isSupported);
     m->setProperty ("ffmpeg", ffmpeg::locate (settings.ffmpegOverride).getFullPathName());
     m->setProperty ("outputDir", settings.outputDir.getFullPathName());
     send (m);
@@ -211,9 +238,19 @@ void VisualView::handleMessage (const var& m)
         sentParams.clear();
         sentDocument = processor.getDocumentRevision();     // the page fetches it on start-up
         sentStatus = sentTrack = -1;
-        sentOutput = false;
+        sentOutput = sentSpout = false;
         sendHello();
-        if (role == Role::editor) processor.warmUpEncoder();
+        if (role == Role::editor)
+        {
+            processor.warmUpEncoder();
+            MessageManager::callAsync ([weak = WeakReference<VizualProcessor> (&processor)] { if (weak != nullptr) weak->restoreOutputWindow(); });
+        }
+    }
+    else if (type == "params")     // many at once: a preset, or automation
+    {
+        if (auto* all = m["values"].getDynamicObject())
+            for (auto& v : all->getProperties())
+                if (auto* p = processor.apvts.getParameter (v.name.toString())) p->setValueNotifyingHost (p->convertTo0to1 ((float) v.value));
     }
     else if (type == "param" || type == "gesture")
     {
@@ -226,7 +263,7 @@ void VisualView::handleMessage (const var& m)
     else if (type == "record")
     {
         if (processor.exporter.isBusy()) processor.exporter.stopLive();
-        else processor.exporter.startLive (processor.exportSettings (m));
+        else processor.exporter.startLive (processor.exportSettings (m), (bool) m["withHost"] && ! processor.isStandalone());
     }
     else if (type == "render" && processor.isStandalone() && processor.track.isLoaded())
     {
@@ -235,6 +272,14 @@ void VisualView::handleMessage (const var& m)
     }
     else if (type == "cancel")       processor.exporter.cancel();
     else if (type == "toggleOutput") processor.toggleOutputWindow();
+    else if (type == "seek")         processor.track.seek ((double) m["to"]);
+    else if (type == "computerAudio") processor.setComputerAudio ((bool) m["on"]);
+    else if (type == "spout")        processor.spout.setActive ((bool) m["on"]);
+    else if (type == "fullscreen" && processor.isStandalone())
+    {
+        auto& desktop = Desktop::getInstance();
+        desktop.setKioskModeComponent (desktop.getKioskModeComponent() == nullptr ? getTopLevelComponent() : nullptr, false);
+    }
     else if (type == "play")         processor.track.togglePlay();
     else if (type == "openTrack" && processor.isStandalone())
         choose ("Open a song", {}, "*.wav;*.mp3;*.flac;*.aif;*.aiff;*.m4a;*.ogg", F::openMode | F::canSelectFiles,
@@ -245,12 +290,13 @@ void VisualView::handleMessage (const var& m)
     else if (type == "chooseFFmpeg")
         choose ("Locate the FFmpeg program", {}, {}, F::openMode | F::canSelectFiles,
                 [this] (const File& f) { processor.preferences.setValue ("ffmpeg", f.getFullPathName()); processor.preferences.saveIfNeeded(); sendHello(); });
+    else if (type == "downloadPage") URL ("https://github.com/Ja11fara11/Vizual11/releases/latest").launchInDefaultBrowser();
     else if (type == "reveal")
     {
         if (const auto f = processor.exporter.getStatus().output; f.existsAsFile()) f.revealToUser();
     }
     else if (type == "savePreset")
-        choose ("Save preset", File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("Vizual11/My preset.json").getFullPathName(), "*.json",
+        choose ("Save preset", File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("Vizual11").getChildFile (File::createLegalFileName (m["name"].toString()) + ".json").getFullPathName(), "*.json",
                 F::saveMode | F::canSelectFiles | F::warnAboutOverwriting,
                 [json = m["json"].toString()] (const File& f) { f.getParentDirectory().createDirectory(); f.withFileExtension ("json").replaceWithText (json); });
     else if (type == "loadPreset")

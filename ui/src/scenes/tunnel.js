@@ -80,6 +80,10 @@ export class Tunnel {
     this.ghosts.instanceMatrix.needsUpdate = true;
     this.ghosts.material.color.copy(palette[2]).multiplyScalar(0.3 + 1.2 * bands.z);
 
+    this.logo.visible = u.uOpacity.value > 0.01;
+    this.face.transparent = this.edge.transparent = u.uOpacity.value < 1;
+    this.face.opacity = this.edge.opacity = u.uOpacity.value;
+    this.logo.position.set(u.uPos.value.x * 1.5, u.uPos.value.y * 1.5, 0);
     this.logo.scale.setScalar(u.uScale.value * (1 + 0.10 * kick));
     this.logo.scale.z *= 0.6 + 1.6 * intensity * (0.4 + kick);
     this.logo.rotation.set(Math.sin(time * 0.53) * 0.16 * cam, Math.sin(time * 0.41) * 0.55 * cam, -u.uRot.value);

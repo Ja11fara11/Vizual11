@@ -10,7 +10,9 @@ An audio-reactive logo visualizer: VST3 / AU effect and Standalone app. It passe
 
 ## Install (Windows)
 
-Download `Vizual11-…-Windows-Setup.exe` from [Releases](../../releases). It installs the VST3 plugin, the Standalone app, or both, and can fetch FFmpeg, which is needed to save videos. The installer is not code-signed, so SmartScreen may ask you to confirm it: choose *More info*, then *Run anyway*.
+Download `Vizual11-…-Windows-Setup.exe` from [Releases](../../releases). It installs the VST3 plugin, the Standalone app, or both, and can fetch FFmpeg, which is needed to save videos. Installing for just you needs no administrator. If your DAW does not find the plugin, run Setup again and choose all users.
+
+The installer is not code-signed yet, so Windows may say it protected your PC: choose *More info*, then *Run anyway*. [What it takes to remove that warning](installer/SIGNING.md).
 
 There is no macOS release yet. The code targets macOS (VST3, AU, Standalone) but has not been tested there.
 
@@ -30,7 +32,7 @@ ctest --preset windows
 
 CMake downloads JUCE 8.0.15 and the WebView2 SDK, and bundles `ui/` with Vite. On Windows everything is built in `%LOCALAPPDATA%\Vizual11\build`, so OneDrive does not sync object files. Results are in `Vizual11_artefacts/Release`. Add `-DVIZUAL11_COPY_PLUGIN=ON` to copy the plugin into the system folder (on Windows this needs an administrator prompt).
 
-To build the installer: `winget install JRSoftware.InnoSetup`, then `installer/build.ps1`.
+To build the installer: `winget install JRSoftware.InnoSetup`, then `installer/build.ps1`. `installer/build-store.ps1` packs the app for the Microsoft Store.
 
 To work on visuals without a DAW: `cd ui && npm install && npm run dev`. A synthetic beat replaces the plugin.
 
@@ -39,21 +41,40 @@ The website is in `ui/site` and runs the same engine: `npm run site` to work on 
 ## Use
 
 - Drop a PNG or SVG anywhere on the window. In the Standalone app you can also drop a song.
-- `∿` next to a slider makes it move with kick hits or loudness.
+- Photos, videos, 3D models (GLB, OBJ, STL, FBX, PLY) and fonts can be dropped too.
+- `∿` next to a slider makes it move with kick hits, loudness, one part of the sound, or a wave in time with the beat.
+- Right-click a slider or button to control it with MIDI or a game controller, or to automate it over the song.
 - Double-click a slider to reset it.
 
-| Shortcut | |
+| Tab | |
 |---|---|
-| Shift+G | Show or hide the panel |
-| Shift+R | Start or stop recording |
-| Shift+O | Open or close the output window |
-| Output window | Drag to move, drag the bottom-right corner to resize, F or double-click to fill the screen, Esc to close |
+| Look | 45 presets, 15 scenes and their modes, 24 palettes, shuffle, undo and A/B |
+| Effects | Trails, mirror, tiles, twist, lens, a second scene on top, fade from black |
+| Logo | The file, its colours and its place |
+| Text | Titles and lyrics, in your own font if you like |
+| Sound | What the visuals react to; the Windows app can listen to anything playing on the computer |
+| Export | Shape, size, frame rate, stills, and Spout for OBS or Resolume (Windows) |
 
-In the Standalone app the letters also work without Shift, and Space plays the song. The Standalone app starts with its audio input muted to avoid feedback; change that under Options.
+Open the preset browser to save your own looks into folders, mark favourites, number them for MIDI program changes, or let them change by themselves every few bars. Presets, favourites and MIDI assignments are shared by the app and every plugin on the computer.
 
-The panel has four tabs. **Look** has 16 presets, the scenes and their sliders; **Logo** the file, colours and placement; **Sound** what the visuals react to; **Export** the video settings. Video shapes are 16:9, 9:16, 1:1, 4:5, 21:9, 2:1, 4:3, 3:4 or any ratio up to 4:1, at 720p to 4K and 24, 30 or 60 fps. The long side is capped at 4096 pixels, the limit of most H.264 hardware.
+| Shortcut | | Shortcut | |
+|---|---|---|---|
+| Shift+Q | Presets | Shift+R | Record |
+| Shift+X | Shuffle | Shift+S | Save a still |
+| Shift+U | Undo | Shift+O | Output window |
+| Shift+G | Show or hide the panel | Shift+H | All shortcuts |
 
-**Record** captures in real time. **Render song** (Standalone) draws every frame however long it takes, so use it for 4K. Closing the plugin window ends a recording and saves it.
+In the output window, drag to move, drag the bottom-right corner to resize, press F or double-click to fill the screen, and Esc to close.
+
+In the Standalone app the letters also work without Shift, Space plays the song, and Z opens the timeline, where you can draw or record curves for any slider. Right-click a point to ease or hold, or a lane's name to copy its curve. The Standalone app starts with its audio input muted to avoid feedback; change that under Options.
+
+Video shapes are 16:9, 9:16, 1:1, 4:5, 21:9, 2:1, 4:3, 3:4 or any ratio up to 4:1, at 720p to 4K and 24, 30 or 60 fps. The long side is capped at 4096 pixels, the limit of most H.264 hardware.
+
+Auto-change, preset numbers, the timeline and MIDI work while the plugin or app window is open. In a DAW you can also automate the parameters directly.
+
+**Record** captures in real time. In a DAW it can start and stop with the transport. **Render video** (Standalone) draws every frame of the song, or 15, 30 or 60 seconds of it, however long that takes, so use it for 4K. Closing the plugin window ends a recording and saves it. If the app or the DAW crashes while recording, the take is finished and saved the next time Vizual11 opens.
+
+A video can bring its own song: add it under Photo & Video, then choose *Play its sound*. In the preset browser, *Back up all…* saves your presets, favourites and MIDI assignments to one file, and *Open file…* restores them.
 
 ## Layout
 
@@ -69,15 +90,21 @@ plugin/Source/
   LocalServer             Loopback HTTP + WebSocket for the UI and bulk data
   VideoExporter, FFmpeg   Live and offline MP4 export
   TrackPlayer             Song playback in the Standalone app
+  ComputerAudio           Hears what the computer plays (Windows)
+  SpoutOutput             Sends the picture to other programs (Windows)
 ui/src/
-  engine.js, scenes/      Three.js renderer and the four scenes
+  engine.js, scenes/      Three.js renderer and the 15 scenes
+  effects.js, text.js     Lens, mirror and trails; words
+  media.js, library.js    Photos, clips and models; saved presets
+  looks.js, midi.js       Shuffle, undo, auto-change; MIDI and controllers
+  timeline.js, ui.js      Curves over the song; panel and preset browser
   logo.js                 Rasterising, palette, outlines for extrusion
   params.js               Values and "Move with" modulation
   presets.js, ratio.js    Factory presets; video shapes and pixel sizes
   capture.js, main.js     NV12 readback, record and render loops
 ui/site/                  The website, with a live demo
-installer/                Inno Setup script
-tests/                    Engine and export tests; a host test that loads the built VST3
+installer/                Inno Setup script, Microsoft Store package, signing notes
+tests/                    Engine and export tests; a host test that loads the built VST3; WindowsTest, run by hand, for Spout and computer audio
 ```
 
 ## Design notes
@@ -89,4 +116,4 @@ tests/                    Engine and export tests; a host test that loads the bu
 
 ## Licence
 
-[AGPLv3](LICENSE), as required by the free licence of JUCE 8. Distributing a closed-source version needs a commercial JUCE licence. Three.js is MIT. FFmpeg is run as a separate program and is not bundled.
+[AGPLv3](LICENSE), as required by the free licence of JUCE 8. Distributing a closed-source version needs a commercial JUCE licence. Three.js is MIT. Spout is BSD 2-Clause, © Lynn Jarvis; see [THIRD-PARTY.txt](THIRD-PARTY.txt). FFmpeg is run as a separate program and is not bundled.

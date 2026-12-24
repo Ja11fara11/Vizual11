@@ -21,10 +21,19 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; Everyone by default. "Just me" needs no administrator, but some DAWs only scan the shared VST3 folder.
-PrivilegesRequired=admin
+; "Just me" by default, so Windows does not ask for an administrator. Some DAWs only scan the shared VST3 folder,
+; so the other choice stays. An existing installation keeps the choice it was made with.
+PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog commandline
 CloseApplications=yes
+VersionInfoVersion={#Version}
+VersionInfoProductName=Vizual11
+VersionInfoDescription=Vizual11 Setup
+
+[Messages]
+PrivilegesRequiredOverrideInstruction=Who is Vizual11 for?
+PrivilegesRequiredOverrideText1=Just you needs no administrator password.%n%nChoose all users if your DAW does not find the plugin. Some only look in the shared plugin folder.
+PrivilegesRequiredOverrideText2=Just you needs no administrator password.%n%nChoose all users if your DAW does not find the plugin. Some only look in the shared plugin folder.
 
 [Types]
 Name: full; Description: "App and plugin"
@@ -42,6 +51,7 @@ Name: ffmpeg; Description: "Download and install FFmpeg, needed to save videos (
 Source: "{#Artefacts}\Standalone\Vizual11.exe"; DestDir: "{app}"; Components: app; Flags: ignoreversion
 Source: "{#Artefacts}\VST3\Vizual11.vst3\*"; DestDir: "{autocf64}\VST3\Vizual11.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Vizual11"; Filename: "{app}\Vizual11.exe"; Components: app

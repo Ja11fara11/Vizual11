@@ -1,0 +1,53 @@
+# Builds the signed Windows installer. Started by hand, once SignPath has accepted the project: see installer/SIGNING.md.
+name: signed installer
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    if: vars.SIGNPATH_ORGANIZATION_ID != ''
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: choco install ffmpeg innosetup -y --no-progress
+      - run: cmake --preset windows
+      - run: cmake --build --preset windows --parallel
+      - run: ctest --preset windows
+      - shell: pwsh
+        run: |
+          $from = "$env:LOCALAPPDATA\Vizual11\build\Vizual11_artefacts\Release"
+          New-Item -ItemType Directory programs | Out-Null
+          Copy-Item -Recurse "$from\Standalone", "$from\VST3" programs
+      - id: programs
+        uses: actions/upload-artifact@v4
+        with: { name: unsigned-programs, path: programs }
+      - uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: Vizual11
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.programs.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - shell: pwsh
+        run: installer/build.ps1 -Artefacts "$PWD\signed"
+      - id: setup
+        uses: actions/upload-artifact@v4
+        with: { name: unsigned-installer, path: installer/output/*.exe }
+      - uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: Vizual11
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: release
+      - uses: actions/upload-artifact@v4
+        with: { name: Vizual11-signed-installer, path: release }

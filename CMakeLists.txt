@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
-project(Vizual11 VERSION 2.1.0 LANGUAGES C CXX)
+project(Vizual11 VERSION 2.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,7 +32,7 @@ juce_add_plugin(Vizual11
     PRODUCT_NAME "Vizual11"
     ICON_BIG "${CMAKE_SOURCE_DIR}/assets/icon.png"
     IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     VST3_CATEGORIES Fx Analyzer
@@ -51,7 +51,9 @@ set(engine_sources
 
 target_sources(Vizual11 PRIVATE
     ${engine_sources}
+    plugin/Source/ComputerAudio.cpp
     plugin/Source/LocalServer.cpp
+    plugin/Source/SpoutOutput.cpp
     plugin/Source/TrackPlayer.cpp
     plugin/Source/PluginProcessor.cpp
     plugin/Source/PluginEditor.cpp
@@ -62,13 +64,20 @@ target_compile_definitions(Vizual11 PUBLIC
     JUCE_WEB_BROWSER=1
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
+    # Without this, 2,000 "MIDI CC" entries would bury the real parameters in the host's list.
+    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0
     JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
     VIZUAL11_VERSION="${PROJECT_VERSION}")
+
+if(WIN32)
+    target_link_libraries(Vizual11 PRIVATE SpoutDX)
+endif()
 
 target_link_libraries(Vizual11
     PRIVATE
         Vizual11Assets
         juce::juce_audio_utils
+        juce::juce_cryptography
         juce::juce_audio_formats
         juce::juce_dsp
         juce::juce_gui_extra
@@ -87,6 +96,15 @@ if(VIZUAL11_TESTS)
         juce::juce_audio_formats juce::juce_dsp juce::juce_events
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     add_test(NAME engine COMMAND Vizual11Tests)
+
+    if(WIN32)
+        juce_add_console_app(Vizual11WindowsTest PRODUCT_NAME "Vizual11WindowsTest")
+        target_sources(Vizual11WindowsTest PRIVATE tests/WindowsTest.cpp plugin/Source/SpoutOutput.cpp plugin/Source/ComputerAudio.cpp)
+        target_include_directories(Vizual11WindowsTest PRIVATE plugin/Source)
+        target_compile_definitions(Vizual11WindowsTest PRIVATE NOMINMAX JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+        target_link_libraries(Vizual11WindowsTest PRIVATE SpoutDX juce::juce_audio_devices juce::juce_recommended_config_flags)
+        # Not a ctest: it needs a graphics card and a sound output, which build servers lack.
+    endif()
 
     juce_add_console_app(Vizual11HostTest PRODUCT_NAME "Vizual11HostTest")
     target_sources(Vizual11HostTest PRIVATE tests/PluginHostTest.cpp)

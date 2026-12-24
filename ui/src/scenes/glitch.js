@@ -14,7 +14,7 @@ export class Glitch {
         p.x += uIntensity * 0.05 * uBands.z * sin(p.y * 9.0 + uT * 6.0) + uIntensity * 0.03 * uBands.x * sin(p.y * 3.0 - uT * 3.0);
         return p;
       }
-      vec2 place(vec2 p) { return rot(uRot) * p / (0.72 * uScale * (1.0 + 0.07 * uKick)); }
+      vec2 place(vec2 p) { return rot(uRot) * (p - uPos) / (0.72 * uScale * (1.0 + 0.07 * uKick)); }
       vec4 split(vec2 p, float amount) {
         vec2 d = vec2(amount, amount * 0.25);
         vec4 r = logoAt(place(p + d)), g = logoAt(place(p)), b = logoAt(place(p - d));
@@ -49,7 +49,7 @@ export class Glitch {
           float line = 0.55 + 0.45 * sin(gl_FragCoord.y / uRes.y * 420.0 + k);
           col = mix(col, uPal[i] * line * (0.35 + uBands.y), e.a * uIntensity * (0.42 - 0.1 * k));
         }
-        vec4 logo = split(t, amount);
+        vec4 logo = split(t, amount) * uOpacity;
         col = logo.rgb * (1.0 + 0.3 * uKick) + col * (1.0 - logo.a);
         col *= 1.0 - 0.10 * uIntensity * sin(gl_FragCoord.y / uRes.y * 900.0);
         gl_FragColor = vec4(col, 1.0);

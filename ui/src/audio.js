@@ -1,9 +1,9 @@
 // The analysis snapshot. The flat layout mirrors AnalysisFrame::writeTo in AudioAnalyzer.cpp.
-export const SPECTRUM = 64, WAVE = 128, SCALARS = 10, FLOATS = SCALARS + SPECTRUM + WAVE;
+export const SPECTRUM = 64, WAVE = 128, SCALARS = 10, FLOATS = SCALARS + SPECTRUM + WAVE * 2;
 
 export const audio = {
   bands: new Float32Array(4), kick: 0, kickCount: 0, rms: 0, peak: 0, correlation: 1, width: 0,
-  spectrum: new Float32Array(SPECTRUM), wave: new Float32Array(WAVE).fill(0.5),
+  spectrum: new Float32Array(SPECTRUM), wave: new Float32Array(WAVE).fill(0.5), side: new Float32Array(WAVE).fill(0.5),
 };
 
 function scalars(a, o = 0) {
@@ -15,12 +15,26 @@ function scalars(a, o = 0) {
 export function fromMessage(m) {
   scalars(m.a);
   for (let i = 0; i < SPECTRUM; i++) audio.spectrum[i] = m.s[i] / 255;
-  for (let i = 0; i < WAVE; i++) audio.wave[i] = m.w[i] / 255;
+  for (let i = 0; i < WAVE; i++) { audio.wave[i] = m.w[i] / 255; audio.side[i] = m.d ? m.d[i] / 255 : 0.5; }
 }
 
 export function fromFeatures(f, frame) {
   const o = frame * FLOATS;
   scalars(f, o);
   audio.spectrum.set(f.subarray(o + SCALARS, o + SCALARS + SPECTRUM));
-  audio.wave.set(f.subarray(o + SCALARS + SPECTRUM, o + FLOATS));
+  audio.wave.set(f.subarray(o + SCALARS + SPECTRUM, o + SCALARS + SPECTRUM + WAVE));
+  audio.side.set(f.subarray(o + SCALARS + SPECTRUM + WAVE, o + FLOATS));
+}
+
+/** Song position: from the DAW when it plays, otherwise a tempo guessed from the kicks. */
+export const clock = { bpm: 120, beat: 0, playing: false, host: false };
+
+/** Median gap between kicks, folded into 80..160 bpm. */
+export function tempoOf(times) {
+  const gaps = times.slice(1).map((t, i) => t - times[i]).filter((g) => g > 0.2 && g < 2).sort((a, b) => a - b);
+  if (gaps.length < 4) return 0;
+  let bpm = 60 / gaps[gaps.length >> 1];
+  while (bpm < 80) bpm *= 2;
+  while (bpm > 160) bpm /= 2;
+  return bpm;
 }

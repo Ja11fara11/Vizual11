@@ -68,6 +68,7 @@ option, optgroup { background: #20201f; color: var(--text); }
 #status { flex: 1 1 100%; font-size: 14px; color: var(--dim); }
 
 main > .scenes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px clamp(14px, 1.6vw, 28px); padding-top: clamp(64px, 8vw, 120px); }
+.scenes p { grid-column: 1 / -1; color: var(--dim); }
 .scenes button { text-align: left; }
 .scenes img { aspect-ratio: 4 / 3; object-fit: cover; margin-bottom: 12px; }
 .scenes button[aria-pressed=true] { box-shadow: none; }

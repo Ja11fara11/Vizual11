@@ -46,11 +46,11 @@ export class Kaleidoscope {
         col *= 1.0 - 0.45 * smoothstep(0.5, 1.9, length(p));
 
         // The clear logo, on a pool of shade so that it always reads.
-        vec2 l = rot(uRot) * p / (0.62 * uScale * (1.0 + 0.09 * uKick));
+        vec2 l = rot(uRot) * (p - uPos) / (0.62 * uScale * (1.0 + 0.09 * uKick));
         float inside = step(max(abs(l.x), abs(l.y)), 1.0);
-        col *= 1.0 - 0.72 * smoothstep(1.25, 0.25, length(l));
-        col += uPal[0] * texture2D(tField, l * 0.5 + 0.5).g * inside * (0.10 + 0.5 * uKick);
-        vec4 logo = logoAt(l) * inside;
+        col *= 1.0 - 0.72 * uOpacity * smoothstep(1.25, 0.25, length(l));
+        col += uPal[0] * texture2D(tField, l * 0.5 + 0.5).g * inside * uOpacity * (0.10 + 0.5 * uKick);
+        vec4 logo = logoAt(l) * inside * uOpacity;
         gl_FragColor = vec4(logo.rgb * (1.0 + 0.35 * uKick) + col * (1.0 - logo.a), 1.0);
       }`);
   }

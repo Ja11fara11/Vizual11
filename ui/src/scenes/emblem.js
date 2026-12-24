@@ -27,10 +27,10 @@ export class Emblem {
         float d = abs(r - line);
         col += uPal[3] * (smoothstep(px * 1.8, 0.0, d - 0.0015) + 0.10 * uIntensity * exp(-d * 45.0) * (0.5 + uBands.y));
 
-        vec2 l = rot(uRot) * p / (0.44 * uScale * (1.0 + 0.10 * uKick));
+        vec2 l = rot(uRot) * (p - uPos) / (0.44 * uScale * (1.0 + 0.10 * uKick));
         float inside = step(max(abs(l.x), abs(l.y)), 1.0);
-        col += uPal[0] * texture2D(tField, l * 0.5 + 0.5).g * inside * 0.45 * uKick;
-        vec4 logo = logoAt(l) * inside;
+        col += uPal[0] * texture2D(tField, l * 0.5 + 0.5).g * inside * uOpacity * 0.45 * uKick;
+        vec4 logo = logoAt(l) * inside * uOpacity;
         gl_FragColor = vec4(logo.rgb * (1.0 + 0.2 * uKick) + col * (1.0 - logo.a), 1.0);
       }`);
 

@@ -19,6 +19,13 @@ export async function api(path, body) {
   return r;
 }
 
+/** Arguments for fetch() that read a stored file, and the upload that stores one. */
+export const mediaUrl = (id) => (juce ? [`/api/media?id=${encodeURIComponent(id)}`, { headers: { 'X-Vizual-Token': token } }] : [id]);
+export async function uploadMedia(file) {
+  if (!juce) return URL.createObjectURL(file);
+  return (await (await api(`media?name=${encodeURIComponent(file.name)}`, file)).json()).id;
+}
+
 /** Sends video frames. A WebSocket moves megabytes several times faster than fetch() does. */
 export function frameChannel() {
   const socket = new WebSocket(`ws://${location.host}/api/socket?token=${token}`), waiting = [];

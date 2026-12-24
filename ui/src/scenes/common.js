@@ -8,7 +8,9 @@ export const head = /* glsl */`
   uniform vec3 uPal[5], uBg;
   uniform vec2 uRes;
   uniform vec4 uBands;   // sub, low-mid, high-mid, highs
-  uniform float uT, uKick, uPunch, uLevel, uWidth, uIntensity, uScale, uRot, uSym, uCam;
+  uniform float uT, uKick, uPunch, uLevel, uWidth, uIntensity, uScale, uRot, uSym, uCam, uShape, uDetail, uStep, uOpacity;
+  uniform vec2 uPos;     // where the logo sits
+  uniform int uMode;     // 0-based
   const float PI = 3.14159265;
 
   mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
@@ -22,6 +24,9 @@ export const head = /* glsl */`
   vec4 logoAt(vec2 p) { return texture2D(tLogo, p * 0.5 + 0.5); }
   float wave(float x) { return texture2D(tAudio, vec2(x, 0.25)).r; }
   float spectrum(float x) { return texture2D(tAudio, vec2(x, 0.75)).r; }
+  float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = rot(0.6) * p * 2.03 + 7.1; a *= 0.5; } return s; }
+  /** The palette as a continuous loop. */
+  vec3 ramp(float x) { x = fract(x) * 5.0; int i = int(x); return mix(uPal[i], uPal[(i + 1) % 5], smoothstep(0.0, 1.0, fract(x))); }
   vec4 over(vec4 top, vec4 under) { return top + under * (1.0 - top.a); }
 `;
 

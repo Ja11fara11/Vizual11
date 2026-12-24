@@ -3,10 +3,10 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { audio, SPECTRUM, WAVE } from './audio.js';
 import { live, modulate, resetModulation, values } from './params.js';
-import { Kaleidoscope } from './scenes/kaleidoscope.js';
-import { Tunnel } from './scenes/tunnel.js';
-import { Glitch } from './scenes/glitch.js';
-import { Emblem } from './scenes/emblem.js';
+import { SCENE_INFO } from './scenes/index.js';
+import { Effects } from './effects.js';
+import { Picture } from './media.js';
+import { TextLayer, emptyText } from './text.js';
 
 const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const pass = (uniforms, fragmentShader) => new FullScreenQuad(new THREE.ShaderMaterial({
@@ -43,10 +43,24 @@ export class Engine {
       }
       void main() { gl_FragColor = vec4(blur(0.018, 2.0), blur(0.11, 4.0), 0.0, 1.0); }`);
 
-    this.gradePass = pass({ tHdr: { value: null }, uHue: { value: 0 }, uSeed: { value: 0 }, uAspect: { value: 1 } }, /* glsl */`
-      varying vec2 vUv; uniform sampler2D tHdr; uniform float uHue, uSeed, uAspect;
+    this.gradePass = pass({ tHdr: { value: null }, uHue: { value: 0 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGain: { value: 1 }, uEdges: { value: 0.5 }, uFade: { value: 1 }, uStyle: { value: 0 } }, /* glsl */`
+      varying vec2 vUv; uniform sampler2D tHdr; uniform float uHue, uSeed, uAspect, uGain, uEdges, uFade; uniform int uStyle;
+      float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+      // How much of the picture shows while it fades in. Every style ends at exactly 0 and 1.
+      vec3 faded(vec2 uv) {
+        vec2 p = (uv - 0.5) * vec2(max(uAspect, 1.0), max(1.0 / uAspect, 1.0)); float f = uFade, far = 0.5 * length(vec2(max(uAspect, 1.0), max(1.0 / uAspect, 1.0))), show = f;
+        if (uStyle == 6) { vec3 s = vec3(0.0); for (int i = 0; i < 40; i++) { float a = float(i) * 2.4, r = (1.0 - f) * 0.09 * sqrt(float(i) / 40.0); s += texture2D(tHdr, uv + r * vec2(cos(a) / uAspect, sin(a))).rgb; } return s / 40.0 * smoothstep(0.0, 0.6, f); }
+        if (uStyle == 7) { float n = mix(6.0, 180.0, f * f); vec2 g = vec2(n * uAspect, n); return texture2D(tHdr, (floor(uv * g) + 0.5) / g).rgb * smoothstep(0.0, 0.4, f); }
+        if (uStyle == 1) show = smoothstep(0.0, 0.12, f * (far + 0.12) - length(p));
+        else if (uStyle == 2) { vec2 g = p * 7.0, i = floor(g); show = 0.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 k = i + vec2(x, y); show = max(show, smoothstep(0.0, 0.25, max(0.0, f * 1.6 - 0.6 * hash(k)) * 1.6 - length(k + 0.5 - g))); } }
+        else if (uStyle == 3) show = smoothstep(0.0, 0.05, f * (far + 0.30) - length(p) - 0.25 * noise(p * 6.0 + 3.0) + 0.0);
+        else if (uStyle == 4) show = step(abs(uv.y - 0.5) * 2.0, f);
+        else if (uStyle == 5) show = step(hash(floor(gl_FragCoord.xy / 2.0)) * 0.999, f - 0.0005);
+        return texture2D(tHdr, uv).rgb * show;
+      }
       void main() {
-        vec3 c = max(texture2D(tHdr, vUv).rgb, 0.0);
+        vec3 c = max(uFade >= 1.0 ? texture2D(tHdr, vUv).rgb : uFade <= 0.0 ? vec3(0.0) : faded(vUv), 0.0) * uGain;
         if (uHue != 0.0) {
           const vec3 k = vec3(0.57735);
           c = max(c * cos(uHue) + cross(k, c) * sin(uHue) + k * dot(k, c) * (1.0 - cos(uHue)), 0.0);
@@ -55,7 +69,7 @@ export class Engine {
         float m = max(c.r, max(c.g, c.b));
         if (m > 0.8) { float t = 0.8 + 0.2 * (1.0 - exp(-(m - 0.8) / 0.8)); c = mix(c * t / m, vec3(t), 0.35 * (1.0 - exp(-(m - 0.8) * 0.4))); }
         vec2 v = (vUv - 0.5) * vec2(min(uAspect, 1.0), min(1.0 / uAspect, 1.0));
-        c *= 1.0 - 0.55 * smoothstep(0.35, 0.85, length(v) * 1.2);
+        c *= 1.0 - 1.1 * uEdges * smoothstep(0.35, 0.85, length(v) * 1.2);
         c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
         // One least-significant bit of noise stops dark gradients from banding in H.264.
         c += (fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 160.0;
@@ -71,8 +85,15 @@ export class Engine {
       uPal: { value: this.palette }, uBg: { value: this.background }, uRes: { value: new THREE.Vector2(4, 4) },
       uT: { value: 0 }, uKick: { value: 0 }, uBands: { value: new THREE.Vector4() }, uLevel: { value: 0 }, uPunch: { value: 0 },
       uIntensity: { value: 0 }, uScale: { value: 1 }, uRot: { value: 0 }, uSym: { value: 6 }, uCam: { value: 0 }, uWidth: { value: 0 },
+      uShape: { value: 0.5 }, uDetail: { value: 0.5 }, uStep: { value: 0 }, uOpacity: { value: 1 }, uPos: { value: new THREE.Vector2() }, uMode: { value: 0 },
     };
-    this.scenes = [Kaleidoscope, Tunnel, Glitch, Emblem].map((S) => new S(this));
+    /** Parts of the saved project that are drawn: text, media, model, shader, logoClean. */
+    this.extras = { text: emptyText() };
+    this.photo = new Picture();
+    this.swipe = { value: 1 };
+    this.text = new TextLayer((m) => this.onProblem?.(m));
+    this.effects = new Effects(this);
+    this.scenes = [];         // built on first use
     this.reset();
   }
 
@@ -82,7 +103,8 @@ export class Engine {
     this.picture.setSize(w, h);
     this.bloom.setSize(w, h);
     this.shared.uRes.value.set(w, h);
-    for (const s of this.scenes) s.setSize?.(w, h);
+    this.effects.setSize(w, h);
+    this.each((s) => s.setSize?.(w, h));
   }
 
   setLogo(logo) {
@@ -91,7 +113,7 @@ export class Engine {
     this.shared.tLogo.value = this.fieldPass.material.uniforms.tLogo.value = logo.texture;
     this.renderer.setRenderTarget(this.field);
     this.fieldPass.render(this.renderer);
-    for (const s of this.scenes) s.setLogo?.(logo);
+    this.each((s) => s.setLogo?.(logo));
   }
 
   setPalette(hex) {
@@ -100,15 +122,37 @@ export class Engine {
     this.background.copy(darkest).multiplyScalar(0.016 / Math.max(0.05, darkest.r + darkest.g + darkest.b));
   }
 
+  /** A scene, ready to draw. The layer gets its own instance, so both can run the same one. */
+  scene(index, slot = 'main') {
+    const list = (this.scenes[slot === 'main' ? 0 : 1] ??= []), Make = SCENE_INFO[index].make;
+    if (!list[index]) {
+      const s = (list[index] = new Make(this)), { width, height } = this.picture;
+      s.setSize?.(width, height);
+      if (this.logo) s.setLogo?.(this.logo);
+      s.setExtras?.(this.extras);
+      s.reset?.();
+    }
+    return list[index];
+  }
+  each(fn) { for (const list of this.scenes) list?.forEach(fn); }
+
+  setExtras(extras) {
+    this.extras = extras;
+    this.swipe.value = extras.media?.swipe ?? 1;
+    this.each((s) => s.setExtras?.(extras));
+  }
+
   /** Back to time zero, so that an offline render always starts the same way. */
   reset() {
-    this.time = this.spin = this.frame = this.punch = 0;
+    this.time = this.spin = this.frame = this.punch = this.hueTurn = this.hits = this.step = 0;
     resetModulation();
-    for (const s of this.scenes) s.reset?.();
+    this.text.reset();
+    this.effects.reset();
+    this.each((s) => s.reset?.());
   }
 
   render(dt, mods) {
-    const hit = modulate(mods, dt), r = live.reactivity, u = this.shared;
+    const hit = modulate(mods, dt, this.time), r = live.reactivity, u = this.shared;
     this.time += dt * live.speed;
     if (values.logoSpin || (mods.logoSpin?.source ?? 'off') !== 'off') this.spin += dt * live.logoSpin * 2;
     else {                                             // spinning was turned off: settle upright again
@@ -130,6 +174,13 @@ export class Engine {
     u.uRot.value = THREE.MathUtils.degToRad(live.logoRotation) + this.spin;
     u.uSym.value = live.symmetry;
     u.uCam.value = live.camera;
+    u.uShape.value = live.shape;
+    u.uDetail.value = live.detail;
+    u.uOpacity.value = live.logoOpacity;
+    u.uPos.value.set(live.logoX, live.logoY).multiply(u.uRes.value).divideScalar(Math.min(u.uRes.value.x, u.uRes.value.y));
+    if (hit) this.hits++;
+    this.step += (this.hits - this.step) * (1 - Math.exp(-dt * 9));      // counts kicks, gliding between them
+    u.uStep.value = this.step;
     for (let i = 0; i < WAVE; i++) {
       this.audioData[i] = THREE.DataUtils.toHalfFloat(audio.wave[i] * 2 - 1);
       const s = (i / (WAVE - 1)) * (SPECTRUM - 1), k = Math.min(SPECTRUM - 2, Math.floor(s));
@@ -137,21 +188,59 @@ export class Engine {
     }
     this.audioTexture.needsUpdate = true;
 
-    this.scenes[live.scene].render(this.renderer, this.hdr, { dt, hit, time: this.time, u });
+    const context = { dt, hit, time: this.time, u }, fx = this.effects, info = SCENE_INFO[live.scene];
+    u.uMode.value = Math.min(live.mode, info.modes?.length ?? 1) - 1;
+    this.scene(live.scene).render(this.renderer, this.hdr, context);
+    let out = this.hdr;
+
+    let logoShown = !info.make.overlay;
+    if (live.layer > 0 && live.layerOpacity > 0) {
+      const second = SCENE_INFO[live.layer - 1];
+      u.uMode.value = Math.min(live.layerMode, second.modes?.length ?? 1) - 1;
+      u.uRes.value.set(fx.layer.width, fx.layer.height);
+      this.scene(live.layer - 1, 'layer').render(this.renderer, fx.layer, context);
+      u.uRes.value.set(this.picture.width, this.picture.height);
+      out = fx.mix(out, fx.layer, live.layerBlend, live.layerOpacity);
+    }
+
+    const { text } = this.extras, words = this.text.update(dt, hit, text, live.textLine, this.palette) && live.textOpacity > 0;
+    const drawLogo = () => { if (!logoShown && live.logoOpacity > 0) { if (live.logoBlend) out = fx.draw(fx.logoMix, fx.other(out), { tIn: out.texture, uKind: live.logoBlend }); else fx.draw(fx.logo, out, { uShadow: live.logoShadow }); } logoShown = true; };
+    const drawText = () => fx.draw(fx.words, out, { tText: this.text.texture, uAlpha: live.textOpacity, uSize: live.textSize * (1 + 0.04 * u.uKick.value), uAt: fx.words.material.uniforms.uAt.value.set(live.textX, live.textY) });
+    if (this.extras.logoClean === false) drawLogo();         // through the effects, or on top of them
+    if (words && !text.clean) drawText();
+    out = fx.run(out, dt, live);
+    drawLogo();
+
+    if (fx.dissolve > 0) {
+      fx.dissolve = Math.max(0, fx.dissolve - dt);
+      const k = 1 - fx.dissolve / fx.dissolveLength;
+      out = fx.mix(out, fx.frozen, 4, 1 - k * k * (3 - 2 * k));
+    }
+    if (words && text.clean) drawText();
+    this.out = out;
 
     if (live.bloom > 0.001) {
       // White gives bloom far more light than any colour does, so white logos get less of it.
       this.bloom.strength = live.bloom * (1 - 0.6 * this.logo.lightness ** 2) * (0.55 + 0.5 * u.uKick.value);
-      this.bloom.render(this.renderer, null, this.hdr, dt, false);
+      this.bloom.render(this.renderer, null, out, dt, false);
     }
+    this.hueTurn += dt * live.hueDrift * 0.6;
+    if (!live.hueDrift) this.hueTurn = 0;
     const g = this.gradePass.material.uniforms;
-    g.tHdr.value = this.hdr.texture;
-    g.uHue.value = THREE.MathUtils.degToRad(live.hue);
+    g.tHdr.value = out.texture;
+    g.uHue.value = THREE.MathUtils.degToRad(live.hue) + this.hueTurn;
     g.uSeed.value = this.frame++ % 1024;
     g.uAspect.value = this.picture.width / this.picture.height;
+    g.uGain.value = live.brightness;
+    g.uEdges.value = live.vignette;
+    g.uFade.value = live.fade;
+    g.uStyle.value = live.fadeStyle;
     this.renderer.setRenderTarget(this.picture);
     this.gradePass.render(this.renderer);
   }
+
+  /** The next change of scene glides instead of cutting. */
+  dissolve(seconds) { if (this.out) this.effects.startDissolve(seconds, this.out); }
 
   /** Shows the last picture, letterboxed if the shapes differ. */
   present(width, height) {

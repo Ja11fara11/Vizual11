@@ -52,11 +52,29 @@ void TrackPlayer::load (const File& file, const File& ffmpegOverride)
             else if (! ffmpeg::run (exe, { "-i", file.getFullPathName(), "-map", "0:a:0", "-ac", "2", "-c:a", "pcm_f32le", playable.getFullPathName() }, problem)
                      && problem.isEmpty()) problem = "Could not decode this file.";
         }
-        MessageManager::callAsync ([weak, file, playable, problem] { if (weak != nullptr) weak->finishLoading (file, playable, problem); });
+        Array<var> shape;
+        if (std::unique_ptr<AudioFormatReader> reader (problem.isEmpty() ? formats.createReaderFor (playable) : nullptr); reader != nullptr)
+        {
+            constexpr int columns = 1200;
+            AudioBuffer<float> block (2, 4096);
+            for (int c = 0; c < columns; ++c)
+            {
+                const auto from = reader->lengthInSamples * c / columns, to = reader->lengthInSamples * (c + 1) / columns;
+                float peak = 0;
+                for (auto p = from; p < to; p += 4096)
+                {
+                    const int n = (int) jmin ((int64) 4096, to - p);
+                    reader->read (&block, 0, n, p, true, true);
+                    peak = jmax (peak, block.getMagnitude (0, 0, n));
+                }
+                shape.add (roundToInt (jmin (1.0f, peak) * 100.0f));
+            }
+        }
+        MessageManager::callAsync ([weak, file, playable, problem, shape] { if (weak != nullptr) weak->finishLoading (file, playable, problem, shape); });
     });
 }
 
-void TrackPlayer::finishLoading (const File& originalFile, const File& decodedFile, const String& problem)
+void TrackPlayer::finishLoading (const File& originalFile, const File& decodedFile, const String& problem, const Array<var>& shape)
 {
     loading = false;
     error = problem;
@@ -72,6 +90,7 @@ void TrackPlayer::finishLoading (const File& originalFile, const File& decodedFi
             transport.setSource (source.get(), 65536, &readAhead, rate, 2);
             original = originalFile;
             decoded = decodedFile;
+            peaks = shape;
         }
         else error = "Could not open this file.";
     }
@@ -97,6 +116,7 @@ var TrackPlayer::toVar() const
     o->setProperty ("error", error);
     o->setProperty ("playing", transport.isPlaying());
     o->setProperty ("position", transport.getCurrentPosition());
+    o->setProperty ("peaks", peaks);
     o->setProperty ("length", transport.getLengthInSeconds());
     return o;
 }

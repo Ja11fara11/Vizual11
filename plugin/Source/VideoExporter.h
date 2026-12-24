@@ -10,6 +10,7 @@ struct ExportSettings
     int width = 1920, height = 1080, fps = 60;
     juce::String encoder = "auto";
     juce::File outputDir, ffmpegOverride;
+    double start = 0, length = 0;       // offline: part of the song, in seconds; 0 means to the end
 };
 
 /** Turns NV12 frames from the WebView, plus audio, into an MP4.
@@ -39,14 +40,21 @@ public:
     void prepare (double newSampleRate);
 
     /** Audio thread, lock-free. */
-    void pushAudio (const float* l, const float* r, int n) noexcept
+    void pushAudio (const float* l, const float* r, int n, bool hostPlaying = true) noexcept
     {
+        // In step with the DAW: the take starts on the first sample that plays and ends where it stops.
+        if (followHost.load (std::memory_order_relaxed) && ! hostPlaying)
+        {
+            if (audioSamples.load (std::memory_order_relaxed) > 0) hostStopped.store (true, std::memory_order_release);
+            return;
+        }
         if (audioActive.load (std::memory_order_acquire))
             audioSamples.fetch_add (fifo.push (l, r, n), std::memory_order_release);
     }
 
     // Message thread
-    bool startLive (const ExportSettings&);
+    bool startLive (const ExportSettings&, bool withHost = false);
+    bool isWaitingForHost() const { return followHost && audioSamples == 0; }
     void stopLive();
     /** decoded is a file JUCE can read; original is what gets muxed. Pass no exit condition: use cancel(). */
     bool startOffline (const ExportSettings&, const juce::File& decoded, const juce::File& original, const AnalyzerSettings&);
@@ -54,6 +62,10 @@ public:
     /** Index of the live video frame that is now due, or -1. */
     int pollLiveFrame();
     bool waitUntilIdle (int timeoutMs) { return waitForThreadToExit (timeoutMs); }
+
+    /** Finishes live takes that a crash or power cut left behind. Slow; call it on a background thread. */
+    static juce::Array<juce::File> recoverTakes (const juce::File& ffmpegExe, const std::function<bool()>& cancelled);
+    static juce::File workFolder() { return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Vizual11"); }
 
     // Any thread
     Status getStatus() const;
@@ -80,7 +92,7 @@ private:
 
     StereoFifo fifo;
     double sampleRate = 48000;
-    std::atomic<bool> audioActive { false }, stopRequested { false };
+    std::atomic<bool> audioActive { false }, stopRequested { false }, followHost { false }, hostStopped { false };
     std::atomic<juce::int64> audioSamples { 0 };
 
     // pollLiveFrame() state

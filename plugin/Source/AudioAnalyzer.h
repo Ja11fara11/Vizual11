@@ -9,7 +9,7 @@ struct AnalysisFrame
 {
     static constexpr int numBands = 4, numSpectrum = 64, numWave = 128;
     static constexpr int numScalars = 10;
-    static constexpr int numFloats = numScalars + numSpectrum + numWave;
+    static constexpr int numFloats = numScalars + numSpectrum + numWave * 2;
 
     std::array<float, numBands> bands {};   // sub, low-mid, high-mid, highs
     float kick = 0;                         // attack/release envelope of the last hit
@@ -18,7 +18,8 @@ struct AnalysisFrame
     float correlation = 1;                  // 0 = out of phase, 0.5 = unrelated, 1 = mono
     float width = 0;
     std::array<float, numSpectrum> spectrum {};
-    std::array<float, numWave> wave {};     // 0.5 is the zero line
+    std::array<float, numWave> wave {};     // left + right; 0.5 is the zero line
+    std::array<float, numWave> side {};     // left - right, at the same moments
 
     /** Flat layout shared with ui/src/audio.js. */
     void writeTo (float* dest) const;
@@ -29,6 +30,7 @@ struct AnalyzerSettings
     float attackMs = 5, releaseMs = 220, kickSensitivity = 0.5f;
     float lowCutHz = 20, highCutHz = 20000;
     std::array<float, 4> bandGains { 1, 1, 1, 1 };
+    float inputGain = 1;
 };
 
 /** Pure DSP with no threads or clocks: the same input always gives the same output,

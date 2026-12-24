@@ -20,7 +20,8 @@ void AnalysisFrame::writeTo (float* d) const
     for (auto b : bands) *d++ = b;
     *d++ = kick; *d++ = (float) kickCount; *d++ = rms; *d++ = peak; *d++ = correlation; *d++ = width;
     d = std::copy (spectrum.begin(), spectrum.end(), d);
-    std::copy (wave.begin(), wave.end(), d);
+    d = std::copy (wave.begin(), wave.end(), d);
+    std::copy (side.begin(), side.end(), d);
 }
 
 void AudioAnalyzer::Biquad::set (const juce::dsp::IIR::Coefficients<float>::Ptr& c)
@@ -48,6 +49,7 @@ void AudioAnalyzer::prepare (double sr)
     bandReference = bandFloors;
     frame = {};
     frame.wave.fill (0.5f);
+    frame.side.fill (0.5f);
     lowCut = highCut = kickLowpass = {};
 
     for (auto& f : kickLowpass)
@@ -80,7 +82,7 @@ void AudioAnalyzer::process (const float* left, const float* right, int num)
 
     for (int i = 0; i < num; ++i)
     {
-        float x[2] { left[i], right[i] };
+        float x[2] { left[i] * settings.inputGain, right[i] * settings.inputGain };
         for (size_t ch = 0; ch < 2; ++ch)
         {
             if (! std::isfinite (x[ch])) x[ch] = 0;   // one bad host sample must not poison the filters
@@ -200,6 +202,7 @@ void AudioAnalyzer::analyseHop()
     {
         const auto p = (size_t) ((writePos + fftSize - step * (AnalysisFrame::numWave - i)) & (fftSize - 1));
         frame.wave[(size_t) i] = unit (0.5f + 0.25f * (history[0][p] + history[1][p]));
+        frame.side[(size_t) i] = unit (0.5f + 0.25f * (history[0][p] - history[1][p]));
     }
 }
 
