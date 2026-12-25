@@ -30,7 +30,13 @@ const emptyDoc = () => ({
 });
 const app = { doc: emptyDoc(), hello: {}, track: {}, exporting: { state: 'idle' }, autoPalette: [], outputOpen: false };
 
-const engine = new Engine(canvas), capture = new Capture(engine.renderer);
+function startEngine() {
+  try { return new Engine(canvas); } catch (e) {
+    document.body.replaceChildren(h('p.failed', {}, 'Vizual11 cannot draw here, because this computer offers no 3D graphics (WebGL 2). Update macOS or your graphics driver, then open this window again.'));
+    throw e;
+  }
+}
+const engine = startEngine(), capture = new Capture(engine.renderer);
 let panel = null;
 
 // ---------------------------------------------------------------- document
