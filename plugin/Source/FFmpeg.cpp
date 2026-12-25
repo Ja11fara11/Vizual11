@@ -212,6 +212,9 @@ File locate (const File& override)
     for (auto& package : winget.getChildFile ("Packages").findChildFiles (File::findDirectories, false, "*FFmpeg*"))
         candidates.addArray (package.findChildFiles (File::findFiles, true, name));
    #else
+   #if JUCE_MAC
+    candidates.add (File ("/Library/Application Support/Vizual11").getChildFile (name));     // from the installer
+   #endif
     // Apps launched from Finder do not see the shell's PATH.
     for (auto* dir : { "/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin" })
         candidates.add (File (dir).getChildFile (name));
@@ -284,7 +287,16 @@ String chooseEncoder (const File& exe, const String& requested, const std::funct
 StringArray encoderArgs (const String& e, bool realtime)
 {
     if (e == "h264_nvenc")        return { "-c:v", e, "-preset", realtime ? "p4" : "p6", "-rc", "vbr", "-cq", "19", "-b:v", "0" };
-    if (e == "h264_videotoolbox") return { "-c:v", e, "-q:v", "65", "-realtime", realtime ? "1" : "0" };
+    if (e == "h264_videotoolbox")
+    {
+        StringArray a { "-c:v", e, "-allow_sw", "1", "-realtime", realtime ? "1" : "0" };
+       #if JUCE_ARM
+        a.addArray (StringArray { "-q:v", "65" });
+       #else
+        a.addArray (StringArray { "-b:v", "24M" });     // Intel Macs cannot aim for a quality
+       #endif
+        return a;
+    }
     if (e == "h264_qsv")          return { "-c:v", e, "-global_quality", "20" };
     if (e == "h264_amf")          return { "-c:v", e, "-quality", "quality", "-rc", "cqp", "-qp_i", "18", "-qp_p", "20" };
     return { "-c:v", "libx264", "-preset", realtime ? "veryfast" : "medium", "-crf", realtime ? "17" : "16" };

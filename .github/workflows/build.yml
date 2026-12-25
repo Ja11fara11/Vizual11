@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    branches: [main]
+    branches: [main, 'mac-*']
     paths-ignore: ['ui/site/**', 'ui/vite.site.config.js', '.github/workflows/site.yml', '**.md']
   pull_request:
 permissions:
@@ -20,20 +20,43 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - if: runner.os == 'macOS'
-        run: brew install ffmpeg
+        run: brew install nasm pkg-config
+      - if: runner.os == 'macOS'
+        id: ffmpeg
+        uses: actions/cache@v4
+        with: { path: build/ffmpeg, key: "ffmpeg-${{ hashFiles('installer/ffmpeg-mac.sh') }}" }
+      - if: runner.os == 'macOS' && steps.ffmpeg.outputs.cache-hit != 'true'
+        run: installer/ffmpeg-mac.sh build/ffmpeg
       - if: runner.os == 'Windows'
         run: choco install ffmpeg innosetup -y --no-progress
       - run: cmake --preset ${{ matrix.preset }}
       - run: cmake --build --preset ${{ matrix.preset }} --parallel
       - run: ctest --preset ${{ matrix.preset }}
+        env:
+          VIZUAL11_FFMPEG: ${{ runner.os == 'macOS' && format('{0}/build/ffmpeg/ffmpeg', github.workspace) || '' }}
       - if: runner.os == 'Windows'
         shell: pwsh
         run: installer/build.ps1
       - if: runner.os == 'macOS'
-        run: ditto -c -k --sequesterRsrc build/Vizual11_artefacts/Release Vizual11-macOS-untested.zip
+        run: installer/build-mac.sh && cp build/Vizual11HostTest_artefacts/Release/Vizual11HostTest installer/output/
       - uses: actions/upload-artifact@v4
         with:
           name: Vizual11-${{ matrix.preset }}
-          path: |
-            installer/output/*.exe
-            Vizual11-macOS-untested.zip
+          path: installer/output/*
+  # Nobody on the project has a Mac, so clean ones install the package, open it and record a video. Look at the pictures it uploads.
+  try-on-mac:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Vizual11-macos, path: package }
+      - run: chmod +x package/Vizual11HostTest && tests/mac-install.sh package/*.pkg package/Vizual11HostTest pictures
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "pictures-${{ matrix.os }}", path: pictures }

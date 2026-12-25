@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
-set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
+# The interface needs the WebKit of macOS 13.3 (Safari 16.4).
+set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "")
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
-project(Vizual11 VERSION 2.2.0 LANGUAGES C CXX)
+project(Vizual11 VERSION 2.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,8 +40,10 @@ juce_add_plugin(Vizual11
     AU_MAIN_TYPE kAudioUnitType_Effect
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Vizual11 reacts to the audio input you choose."
+    CAMERA_PERMISSION_ENABLED TRUE
+    CAMERA_PERMISSION_TEXT "Vizual11 can use your camera as a visual."
     # The UI is served from 127.0.0.1, which App Transport Security must be told about.
-    PLIST_TO_MERGE "<plist><dict><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict></dict></plist>"
+    PLIST_TO_MERGE "<plist><dict><key>LSMinimumSystemVersion</key><string>13.3</string><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict></dict></plist>"
     NEEDS_WEBVIEW2 TRUE
     COPY_PLUGIN_AFTER_BUILD ${VIZUAL11_COPY_PLUGIN})
 
@@ -108,7 +111,7 @@ if(VIZUAL11_TESTS)
 
     juce_add_console_app(Vizual11HostTest PRODUCT_NAME "Vizual11HostTest")
     target_sources(Vizual11HostTest PRIVATE tests/PluginHostTest.cpp)
-    target_compile_definitions(Vizual11HostTest PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_compile_definitions(Vizual11HostTest PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(Vizual11HostTest PRIVATE
         juce::juce_audio_processors juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     get_target_property(vst3_bundle Vizual11_VST3 JUCE_PLUGIN_ARTEFACT_FILE)

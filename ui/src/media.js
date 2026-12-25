@@ -33,7 +33,7 @@ export class Picture {
       element = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true });
       if (item.kind === 'camera') {
         try { stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, ...(item.id && { deviceId: item.id }) } }); }
-        catch { throw new Error('The camera could not be opened. Check that no other app uses it and that Windows allows desktop apps to use it.'); }
+        catch { throw new Error('The camera could not be opened. Check that no other app uses it and that your computer’s privacy settings allow it.'); }
         element.srcObject = stream;
       } else element.src = URL.createObjectURL(await blobOf(item));
       await new Promise((ok, no) => { element.onloadeddata = ok; element.onerror = () => no(new Error('This video format cannot be played. Export it as an H.264 MP4.')); });

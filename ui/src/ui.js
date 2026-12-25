@@ -319,7 +319,7 @@ export function createPanel(root, app, actions, audio) {
       const quiet = now - lastSound > 3000 && app.exporting.state !== 'rendering';
       if (meterNote.hidden === quiet) {
         meterNote.hidden = !quiet;
-        meterNote.textContent = !app.hello.standalone ? 'No sound yet. Press play in your DAW.' : app.computerAudio ? 'No sound yet. Play something on this computer.' : 'No sound yet. Drop a song here, or turn on “Listen to this computer” under Sound.';
+        meterNote.textContent = !app.hello.standalone ? 'No sound yet. Press play in your DAW.' : app.computerAudio ? 'No sound yet. Play something on this computer.' : app.hello.computerAudio ? 'No sound yet. Drop a song here, or turn on “Listen to this computer” under Sound.' : 'No sound yet. Drop a song here.';
       }
     },
   };

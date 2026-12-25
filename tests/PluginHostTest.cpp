@@ -1,6 +1,7 @@
-// Loads the built VST3 the way a DAW does. Usage: Vizual11HostTest <path to Vizual11.vst3>
+// Loads the built VST3 the way a DAW does. Usage: Vizual11HostTest <path to Vizual11.vst3 or .component> [--window]
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <iostream>
+#include <thread>
 
 using namespace juce;
 
@@ -9,6 +10,62 @@ static void expect (bool ok, const String& what)
 {
     std::cout << (ok ? "ok    " : "FAIL  ") << what << std::endl;
     if (! ok) ++failures;
+}
+
+/** Keeps a plugin window open and plays a beat to it for 45 seconds, as a DAW would. Someone else looks and presses keys. */
+static int showWindow (const String& path)
+{
+    AudioPluginFormatManager formats;
+    formats.addFormat (new VST3PluginFormat());
+   #if JUCE_PLUGINHOST_AU && JUCE_MAC
+    formats.addFormat (new AudioUnitPluginFormat());
+   #endif
+    OwnedArray<PluginDescription> found;
+    for (auto* f : formats.getFormats()) if (f->fileMightContainThisPluginType (path)) f->findAllTypesForFile (found, path);
+    expect (found.size() == 1, "found in " + path);
+    if (found.isEmpty()) return 1;
+    String error;
+    auto plugin = formats.createPluginInstance (*found[0], 48000, 512, error);
+    expect (plugin != nullptr, "instantiates " + error);
+    if (plugin == nullptr) return 1;
+    plugin->prepareToPlay (48000, 512);
+    std::unique_ptr<AudioProcessorEditor> editor (plugin->createEditorAndMakeActive());
+    expect (editor != nullptr, "opens its window");
+    if (editor == nullptr) return 1;
+    Process::makeForegroundProcess();
+    DocumentWindow window ("Host", Colours::black, DocumentWindow::closeButton);
+    window.setUsingNativeTitleBar (true);
+    window.setContentNonOwned (editor.get(), true);
+    window.setTopLeftPosition (40, 60);
+    window.setVisible (true);
+    window.toFront (true);
+
+    std::atomic<bool> playing { true };
+    std::thread audio ([&]
+    {
+        AudioBuffer<float> buffer (2, 512);
+        MidiBuffer midi;
+        const auto start = Time::getMillisecondCounterHiRes();
+        for (int64 at = 0; playing; at += 512)
+        {
+            for (int i = 0; i < 512; ++i)
+            {
+                const double t = std::fmod ((double) (at + i) / 48000.0, 0.5);
+                const auto v = (float) (0.8 * std::exp (-t * 14.0) * std::sin (MathConstants<double>::twoPi * (50.0 * t - 4.0 * std::exp (-t * 30.0))));
+                buffer.setSample (0, i, v); buffer.setSample (1, i, v);
+            }
+            plugin->processBlock (buffer, midi);
+            while (playing && Time::getMillisecondCounterHiRes() - start < (double) at / 48.0) Thread::sleep (1);
+        }
+    });
+    MessageManager::getInstance()->runDispatchLoopUntil (45000);
+    playing = false;
+    audio.join();
+    window.clearContentComponent();
+    editor.reset();
+    plugin.reset();
+    MessageManager::getInstance()->runDispatchLoopUntil (300);
+    return failures == 0 ? 0 : 1;
 }
 
 static AudioProcessorParameter* find (AudioPluginInstance& p, const String& name)
@@ -21,6 +78,7 @@ int main (int argc, char** argv)
 {
     if (argc < 2) return 2;
     const ScopedJuceInitialiser_GUI gui;
+    if (argc > 2 && String (argv[2]) == "--window") return showWindow (String::fromUTF8 (argv[1]));
     VST3PluginFormat format;
     OwnedArray<PluginDescription> found;
     format.findAllTypesForFile (found, File::getCurrentWorkingDirectory().getChildFile (String::fromUTF8 (argv[1])).getFullPathName());
