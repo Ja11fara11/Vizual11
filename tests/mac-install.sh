@@ -19,7 +19,8 @@ cat > "$app/Contents/Info.plist" <<X
 <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Host</string><key>CFBundleIdentifier</key><string>com.vizual11.testhost</string><key>CFBundlePackageType</key><string>APPL</string><key>NSHighResolutionCapable</key><true/></dict></plist>
 X
 codesign --force --sign - "$app"
-# Some rented Macs have no graphics card. There the window can only show its message, and nothing can be recorded.
+# Rented Intel Macs offer no working 3D graphics: there the window can only show its message, and nothing can be recorded.
+# Rented Macs with macOS 26 draw and record, but show every WebGL page as black, so judge the preview on macOS 15.
 cat > "$out/webgl.swift" <<'X'
 import WebKit
 final class Page: NSObject, WKNavigationDelegate {
@@ -37,7 +38,7 @@ videos="$HOME/Movies/Vizual11"
 record() {   # name, key, process
     osascript -e "tell application \"System Events\" to set frontmost of process \"$3\" to true"; sleep 1
     cliclick c:300,300; sleep 1; press "$2"; sleep 8; screencapture -x "$out/$1-recording.png"; press "$2"; sleep 10
-    case $webgl in yes*) ;; *) echo "skip  $1 recording: no graphics here"; return;; esac
+    case $webgl in "yes: WebKit"*) ;; *) echo "skip  $1 recording: no graphics here"; return;; esac
     local video; video=$(ls "$videos"/*.mp4 2>/dev/null | head -1)
     check "$1 saves a video" test -n "$video"
     [ -z "$video" ] || { cp "$video" "$out/$1.mp4"; "$shared/ffmpeg" -hide_banner -i "$video" -vf "fps=1,scale=480:-2,tile=4x2" -frames:v 1 -y "$out/$1-video.png" 2>&1 | grep -E "Duration|Stream|Error"; }
