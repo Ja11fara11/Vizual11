@@ -52,13 +52,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15, macos-15-intel]
+        os: [macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: Vizual11-macos, path: package }
+      - run: brew install cliclick
       - run: chmod +x package/Vizual11HostTest && tests/mac-install.sh package/*.pkg package/Vizual11HostTest pictures
       - if: always()
         uses: actions/upload-artifact@v4
