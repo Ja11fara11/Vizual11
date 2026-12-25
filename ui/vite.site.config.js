@@ -9,6 +9,7 @@ const text = {
   MARK: mark.replace('0 0 120 120', '20 20 80 80').replace('<svg', '<svg aria-hidden="true"').trim(),
   REPO: repo,
   INSTALLER: `${repo}/releases/download/v${version}/Vizual11-${version}-Windows-Setup.exe`,
+  MACINSTALLER: `${repo}/releases/download/v${version}/Vizual11-${version}-macOS.pkg`,
 };
 
 export default defineConfig({

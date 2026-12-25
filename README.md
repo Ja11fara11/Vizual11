@@ -14,7 +14,15 @@ Download `Vizual11-…-Windows-Setup.exe` from [Releases](../../releases). It in
 
 The installer is not code-signed yet, so Windows may say it protected your PC: choose *More info*, then *Run anyway*. [What it takes to remove that warning](installer/SIGNING.md).
 
-There is no macOS release yet. The code targets macOS (VST3, AU, Standalone) but has not been tested there.
+## Install (Mac)
+
+Download `Vizual11-…-macOS.pkg` from [Releases](../../releases). It installs the app, the VST3 plugin and the Audio Unit, or the ones you pick under *Customize*, and brings its own FFmpeg. It needs macOS 13.3 or newer and runs on Apple and Intel chips.
+
+The package is not signed with Apple yet, so macOS will say it cannot check it. Close the message, open *System Settings → Privacy & Security*, scroll down and choose *Open Anyway*. [What it takes to remove that warning](installer/SIGNING.md#mac).
+
+To remove it, delete `/Applications/Vizual11.app`, `/Library/Audio/Plug-Ins/VST3/Vizual11.vst3`, `/Library/Audio/Plug-Ins/Components/Vizual11.component` and `/Library/Application Support/Vizual11`.
+
+Listening to the computer's sound and sending the picture to OBS or Resolume are Windows only for now.
 
 ## Build
 
@@ -22,7 +30,7 @@ There is no macOS release yet. The code targets macOS (VST3, AU, Standalone) but
 |---|---|---|
 | Compiler | Visual Studio 2022 or its Build Tools, with the C++ workload | Xcode |
 | CMake 3.25+, Node 20+ | yes | yes |
-| FFmpeg (at run time) | `winget install Gyan.FFmpeg` | `brew install ffmpeg` |
+| FFmpeg (at run time) | `winget install Gyan.FFmpeg` | `brew install ffmpeg`, or `installer/ffmpeg-mac.sh` |
 
 ```
 cmake --preset windows          # or: macos
@@ -32,7 +40,7 @@ ctest --preset windows
 
 CMake downloads JUCE 8.0.15 and the WebView2 SDK, and bundles `ui/` with Vite. On Windows everything is built in `%LOCALAPPDATA%\Vizual11\build`, so OneDrive does not sync object files. Results are in `Vizual11_artefacts/Release`. Add `-DVIZUAL11_COPY_PLUGIN=ON` to copy the plugin into the system folder (on Windows this needs an administrator prompt).
 
-To build the installer: `winget install JRSoftware.InnoSetup`, then `installer/build.ps1`. `installer/build-store.ps1` packs the app for the Microsoft Store.
+To build the installer: `winget install JRSoftware.InnoSetup`, then `installer/build.ps1`. On a Mac: `brew install nasm pkg-config`, `installer/ffmpeg-mac.sh build/ffmpeg`, then `installer/build-mac.sh`. `installer/build-store.ps1` packs the app for the Microsoft Store.
 
 To work on visuals without a DAW: `cd ui && npm install && npm run dev`. A synthetic beat replaces the plugin.
 
@@ -103,8 +111,8 @@ ui/src/
   presets.js, ratio.js    Factory presets; video shapes and pixel sizes
   capture.js, main.js     NV12 readback, record and render loops
 ui/site/                  The website, with a live demo
-installer/                Inno Setup script, Microsoft Store package, signing notes
-tests/                    Engine and export tests; a host test that loads the built VST3; WindowsTest, run by hand, for Spout and computer audio
+installer/                Inno Setup script, Mac package, Microsoft Store package, signing notes
+tests/                    Engine and export tests; a host test that loads the built VST3; WindowsTest, run by hand, for Spout and computer audio; mac-install.sh, which installs the package on clean Macs in CI and records a video
 ```
 
 ## Design notes
@@ -116,4 +124,4 @@ tests/                    Engine and export tests; a host test that loads the bu
 
 ## Licence
 
-[AGPLv3](LICENSE), as required by the free licence of JUCE 8. Distributing a closed-source version needs a commercial JUCE licence. Three.js is MIT. Spout is BSD 2-Clause, © Lynn Jarvis; see [THIRD-PARTY.txt](THIRD-PARTY.txt). FFmpeg is run as a separate program and is not bundled.
+[AGPLv3](LICENSE), as required by the free licence of JUCE 8. Distributing a closed-source version needs a commercial JUCE licence. Three.js is MIT. Spout is BSD 2-Clause, © Lynn Jarvis; see [THIRD-PARTY.txt](THIRD-PARTY.txt). FFmpeg is run as a separate program. The Mac installer includes a copy under GPL version 2 or later; its source is attached to each release. The Windows installer does not include it.

@@ -154,3 +154,6 @@ start().catch((e) => {                                 // no WebGL: the still pi
   demo = null;
   sceneButtons.forEach((b) => { b.disabled = true; });
 });
+
+// The visitor's own system comes first.
+if (/Mac/.test(navigator.platform)) for (const row of document.querySelectorAll('.get')) row.prepend(row.querySelector('[data-os=mac]'));

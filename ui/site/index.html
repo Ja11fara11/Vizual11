@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vizual11: music visuals from your logo</title>
-  <meta name="description" content="Free, open-source music visualizer for Windows. Drop in a PNG or SVG logo, play a song, and save the video. Runs as a VST3 plugin or on its own.">
+  <meta name="description" content="Free, open-source music visualizer for Windows and Mac. Drop in a PNG or SVG logo, play a song, and save the video. Runs as a VST3 or AU plugin, or on its own.">
   <meta property="og:title" content="Vizual11: music visuals from your logo">
-  <meta property="og:description" content="Drop in a logo, play a song, save the video. Free VST3 plugin and app for Windows.">
+  <meta property="og:description" content="Drop in a logo, play a song, save the video. Free plugin and app for Windows and Mac.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://ja11fara11.github.io/Vizual11/">
   <meta property="og:image" content="https://ja11fara11.github.io/Vizual11/share.jpg">
@@ -28,7 +28,7 @@
       <h1>Your logo, moving to your music</h1>
       <div>
         <p>Drop in a PNG or SVG and play a song. Vizual11 builds a scene from the logo and its colours, then saves the video with the sound.</p>
-        <a class="button" href="%INSTALLER%">Download for Windows</a>
+        <div class="get"><a class="button" data-os="win" href="%INSTALLER%">Download for Windows</a><a class="button" data-os="mac" href="%MACINSTALLER%">Download for Mac</a></div>
         <p class="small">Free and open source.</p>
       </div>
     </div>
@@ -67,28 +67,29 @@
     <h2>In your DAW, or on its own</h2>
     <img src="./img/app.webp" width="1760" height="1088" loading="lazy" alt="The Vizual11 window: the picture on the left, a panel with presets and sliders on the right">
     <dl>
-      <div><dt>Plugin and app</dt><dd>Put the VST3 on any track. The sound passes through unchanged. Or open the app and drop a song on it.</dd></div>
+      <div><dt>Plugin and app</dt><dd>Put the VST3 or Audio Unit on any track. The sound passes through unchanged. Or open the app and drop a song on it.</dd></div>
       <div><dt>45 presets to start from</dt><dd>Shuffle for new ideas, go back with Undo, and save your own looks in folders.</dd></div>
       <div><dt>Your photos, clips and models</dt><dd>Add a photo, a video, your camera or a 3D model, and the music moves it. 24 picture effects.</dd></div>
       <div><dt>Titles and lyrics</dt><dd>Type your words, choose how they move, and time each line to the song. Your own font works too.</dd></div>
       <div><dt>Moves the way you want</dt><dd>Any main slider can follow the kick, the loudness, one part of the sound or the beat. Or draw its curve over the song.</dd></div>
       <div><dt>Video in any shape</dt><dd>720p to 4K, at 24, 30 or 60 frames a second. Record live, or render the whole song or a short part.</dd></div>
-      <div><dt>Ready for the stage</dt><dd>Control it with MIDI or a game controller. Send a clean picture to a projector, OBS or Resolume.</dd></div>
-      <div><dt>Listens to your computer</dt><dd>The app can react to anything that is playing, such as Spotify or a browser tab. No cables.</dd></div>
+      <div><dt>Ready for the stage</dt><dd>Control it with MIDI or a game controller. Send a clean picture to a projector, or on Windows straight to OBS and Resolume.</dd></div>
+      <div><dt>Listens to your computer</dt><dd>On Windows, the app can react to anything that is playing, such as Spotify or a browser tab. No cables.</dd></div>
     </dl>
   </section>
 
   <section id="download">
     <div>
       <h2>Download</h2>
-      <a class="button" href="%INSTALLER%">Download for Windows</a>
-      <p class="small">64-bit, 8 MB. App, plugin or both.</p>
+      <div class="get"><a class="button" data-os="win" href="%INSTALLER%">Download for Windows</a><a class="button" data-os="mac" href="%MACINSTALLER%">Download for Mac</a></div>
+      <p class="small">App, plugin or both. The Mac version needs macOS 13.3 or newer, on Apple or Intel chips.</p>
     </div>
     <dl>
       <div><dt>Windows asks if you trust it</dt><dd>The installer isn’t signed yet. Choose More info, then Run anyway.</dd></div>
-      <div><dt>Saving videos needs FFmpeg</dt><dd>It’s a free tool. Tick its box in the installer to get it too.</dd></div>
-      <div><dt>Mac and Linux</dt><dd>There is no build yet. An <a href="%REPO%/releases/tag/v1.0.0">older, different app</a> is still there.</dd></div>
-      <div><dt>Your DAW doesn’t find the plugin?</dt><dd>Run the installer again and choose all users. Some DAWs only look in the shared folder.</dd></div>
+      <div><dt>Mac says it can’t check the installer</dt><dd>It isn’t signed with Apple yet. Close the message, open System Settings, then Privacy &amp; Security, scroll down and choose Open Anyway.</dd></div>
+      <div><dt>Saving videos needs FFmpeg</dt><dd>It’s a free tool. The Mac installer includes it. On Windows, tick its box in the installer.</dd></div>
+      <div><dt>Linux</dt><dd>There is no build yet. An <a href="%REPO%/releases/tag/v1.0.0">older, different app</a> is still there.</dd></div>
+      <div><dt>Your DAW doesn’t find the plugin?</dt><dd>On Windows, run the installer again and choose all users. On a Mac, restart the DAW and rescan its plugins.</dd></div>
     </dl>
   </section>
 </main>
