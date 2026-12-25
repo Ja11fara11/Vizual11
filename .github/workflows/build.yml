@@ -23,10 +23,13 @@ jobs:
         run: brew install nasm pkg-config
       - if: runner.os == 'macOS'
         id: ffmpeg
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with: { path: build/ffmpeg, key: "ffmpeg-${{ hashFiles('installer/ffmpeg-mac.sh') }}" }
       - if: runner.os == 'macOS' && steps.ffmpeg.outputs.cache-hit != 'true'
         run: installer/ffmpeg-mac.sh build/ffmpeg
+      - if: runner.os == 'macOS' && steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: build/ffmpeg, key: "ffmpeg-${{ hashFiles('installer/ffmpeg-mac.sh') }}" }
       - if: runner.os == 'Windows'
         run: choco install ffmpeg innosetup -y --no-progress
       - run: cmake --preset ${{ matrix.preset }}

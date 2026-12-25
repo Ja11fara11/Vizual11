@@ -114,6 +114,9 @@ if(VIZUAL11_TESTS)
     target_compile_definitions(Vizual11HostTest PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(Vizual11HostTest PRIVATE
         juce::juce_audio_processors juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    if(APPLE)
+        target_link_libraries(Vizual11HostTest PRIVATE "-framework CoreAudioKit")     # Audio Unit windows
+    endif()
     get_target_property(vst3_bundle Vizual11_VST3 JUCE_PLUGIN_ARTEFACT_FILE)
     add_test(NAME plugin_host COMMAND Vizual11HostTest "${vst3_bundle}")
 endif()
