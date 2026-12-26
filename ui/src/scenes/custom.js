@@ -41,7 +41,8 @@ export const knobsOf = (code) => [...code.matchAll(/uniform\s+float\s+(\w+)\s*;\
 
 const HEAD = `uniform vec3 iResolution; uniform float iTime, iTimeDelta, iFrameRate; uniform int iFrame; uniform vec4 iMouse, iDate; uniform sampler2D iChannel0, iChannel1, iChannel2, iChannel3, tLogo;
 uniform float pSub, pLowMid, pHighMid, pHighs, pKick, pLevel, pBeat; uniform vec3 pColor0, pColor1, pColor2, pColor3, pColor4;
-vec4 logo(vec2 uv) { return texture(tLogo, uv) * step(max(abs(uv.x - 0.5), abs(uv.y - 0.5)), 0.5); }
+uniform float uRoom;
+vec4 logo(vec2 uv) { uv = (uv - 0.5) / uRoom + 0.5; return texture(tLogo, uv) * step(max(abs(uv.x - 0.5), abs(uv.y - 0.5)), 0.5); }
 vec4 toLinear(vec4 c) { return vec4(mix(c.rgb / 12.92, pow((max(c.rgb, 0.0) + 0.055) / 1.055, vec3(2.4)), step(0.04045, c.rgb)), 1.0); }
 #line 1
 `;
@@ -58,7 +59,7 @@ export class Custom {
     const v = (value) => ({ value }), sound = v(this.soundTexture);
     this.uniforms = {
       iResolution: v(new THREE.Vector3()), iTime: v(0), iTimeDelta: v(0), iFrameRate: v(60), iFrame: v(0), iMouse: v(new THREE.Vector4()), iDate: v(new THREE.Vector4(2026, 0, 1, 0)),
-      iChannel0: sound, iChannel1: sound, iChannel2: sound, iChannel3: sound, tLogo: engine.shared.tLogo,
+      iChannel0: sound, iChannel1: sound, iChannel2: sound, iChannel3: sound, tLogo: engine.shared.tLogo, uRoom: engine.shared.uRoom,
       pSub: v(0), pLowMid: v(0), pHighMid: v(0), pHighs: v(0), pKick: v(0), pLevel: v(0), pBeat: v(0),
       ...Object.fromEntries(engine.palette.map((c, i) => [`pColor${i}`, v(c)])),
     };

@@ -66,5 +66,33 @@ export const PRESETS = [
   { name: 'Your Own Code', params: { scene: 14, logoScale: 0.6 }, mods: {} },
   { name: 'Smoke and Beams', params: { scene: 5, intensity: 0.4, speed: 0.5, detail: 0.2, layer: 8, layerMode: 4, layerOpacity: 0.8, bloom: 0.8 }, palette: 'Night City', mods: {} },
   { name: 'Stained Honeycomb', params: { scene: 0, symmetry: 8, lens: 0.45, lensStyle: 6, bloom: 0.5 }, mods: { lens: hats(0.2) } },
+
+  // Pictures and clips
+  { name: 'Bass Shake', params: { scene: 4, picture: 1, shake: 0.5, punch: 0.55, buzz: 0.6, split: 0.4, bloom: 0.3, logoOpacity: 0 }, mods: {} },
+  { name: 'Lost Signal', params: { scene: 4, picture: 44, intensity: 0.8, shape: 0.6, split: 0.4, punch: 0.25, bloom: 0.3, logoOpacity: 0 }, mods: {} },
+  { name: 'Disco Room', params: { scene: 4, picture: 29, intensity: 1, shape: 0.55, detail: 0.6, bloom: 0.8, logoOpacity: 0 }, mods: {} },
+  { name: 'Oil on Canvas', params: { scene: 4, picture: 33, intensity: 0.8, detail: 0.55, sway: 0.4, punch: 0.15, bloom: 0.15, logoOpacity: 0 }, mods: {} },
+  { name: 'Sketchbook', params: { scene: 4, picture: 32, intensity: 1, detail: 0.35, shape: 0.2, sway: 0.25, bloom: 0, vignette: 0.3, logoOpacity: 0 }, mods: {} },
+  { name: 'Photo Cube', params: { scene: 4, picture: 26, intensity: 1, shape: 0.55, detail: 0.6, bloom: 0.6, logoOpacity: 0 }, mods: {} },
+  { name: 'Mountain Photo', params: { scene: 4, picture: 25, intensity: 0.9, shape: 0.6, camera: 1, bloom: 0.4, logoOpacity: 0 }, mods: {} },
+  { name: 'Church Window', params: { scene: 4, picture: 41, intensity: 1, detail: 0.45, picture2: 31, picture2Amount: 0.6, bloom: 0.6, logoOpacity: 0 }, mods: {} },
+  { name: 'Scattered', params: { scene: 4, picture: 47, intensity: 0.8, shape: 0.6, detail: 0.5, bloom: 0.7, trails: 0.3, logoOpacity: 0 }, mods: { intensity: kick(0.2, 500) } },
+  { name: 'Metal Photo', params: { scene: 4, picture: 38, intensity: 0.9, shape: 0.5, sway: 0.3, bloom: 0.4, logoOpacity: 0 }, mods: {} },
+  { name: 'Frame in Frame', params: { scene: 4, picture: 42, intensity: 1, shape: 0.3, detail: 0.6, bloom: 0.4, logoOpacity: 0 }, mods: {} },
+  { name: 'Long Exposure', params: { scene: 4, picture: 45, intensity: 0.8, detail: 0.7, bloom: 0.7, logoOpacity: 0 }, palette: 'Vapour', mods: {} },
+  { name: 'Skipping Tape', params: { scene: 4, picture: 40, intensity: 0.7, time: 2, timeAmount: 0.6, shake: 0.2, bloom: 0.2, logoOpacity: 0 }, mods: {} },
+
+  // The logo itself
+  { name: 'Liquid Chrome', params: { scene: 5, intensity: 0.4, speed: 0.6, shape: 0.3, detail: 0.2, brightness: 0.9, logoMaterial: 1, logoMaterialAmount: 1, logoMotion: 1, logoMotionAmount: 0.28, logoScale: 1.25, bloom: 0.4 }, palette: 'Cobalt', mods: {} },
+  { name: 'Neon Sign', params: { scene: 7, mode: 5, intensity: 0.3, detail: 0.3, logoMaterial: 2, logoMaterialAmount: 1, logoScale: 1.3, bloom: 0.8 }, palette: 'Night City', mods: {} },
+  { name: 'Set on Fire', params: { scene: 10, shape: 0.9, detail: 0.3, intensity: 0.2, logoMaterial: 3, logoMaterialAmount: 0.8, logoGrain: 0.5, logoScale: 1.05, bloom: 0.6 }, palette: 'Ember', mods: {} },
+  { name: 'Glass Break', params: { scene: 1, symmetry: 4, intensity: 0.7, camera: 0.8, logoMotion: 3, logoMotionAmount: 0.8, logoGrain: 0.35, logoScale: 1.2, bloom: 0.4, split: 0.3 }, mods: {} },
+  { name: 'Meltdown', params: { scene: 9, shape: 0.6, detail: 0.6, intensity: 0.5, logoMotion: 2, logoMotionAmount: 0.8, logoScale: 1.2, bloom: 0.4 }, palette: 'Tropic', mods: {} },
+  { name: 'Blown Away', params: { scene: 12, mode: 3, intensity: 0.7, shape: 0.6, logoMotion: 9, logoMotionAmount: 0.8, logoGrain: 0.3, logoScale: 1.2, bloom: 0.6 }, palette: 'Sodium', mods: {} },
+  { name: 'Ferrofluid', params: { scene: 3, intensity: 0.5, logoMaterial: 1, logoMaterialAmount: 1, logoMotion: 10, logoMotionAmount: 0.8, logoGrain: 0.4, logoScale: 1.35, bloom: 0.5 }, palette: 'Glacier', mods: {} },
+  { name: 'Hologram', params: { scene: 11, intensity: 0.5, shape: 0.5, logoMaterial: 5, logoMaterialAmount: 1, logoMotion: 11, logoMotionAmount: 0.6, logoScale: 1.1, bloom: 0.8 }, palette: 'Glacier', mods: {} },
+  { name: 'Rubber Stamp', params: { scene: 0, symmetry: 8, intensity: 0.5, logoMotion: 5, logoMotionAmount: 0.8, logoScale: 1.15, punch: 0.2, bloom: 0.4 }, mods: {} },
+  { name: 'Beat Plates', params: { scene: 7, mode: 4, intensity: 0.6, detail: 0.5, logoMotion: 11, logoMotionAmount: 1, logoGrain: 0.7, logoScale: 1.35, bloom: 0.6 }, palette: 'Prism', mods: {} },
+  { name: 'Rewind Swarm', params: { scene: 6, mode: 3, intensity: 0.8, shape: 0.25, time: 3, timeAmount: 0.7, trails: 0.3, bloom: 0.9, logoMaterial: 6, logoScale: 0.9 }, palette: 'Lagoon', mods: {} },
 ];
 for (const p of PRESETS) if (p.palette) p.palette = PALETTES.find((x) => x.name === p.palette).colours;

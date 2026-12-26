@@ -1,6 +1,9 @@
-import { shaderPass } from './common.js';
+import * as THREE from 'three';
+import { head, seeded, shaderPass } from './common.js';
+import { COPY, FEEDBACK, MORE, MORE_MODES, PARTICLES } from './photofx.js';
 
-export const PHOTO_MODES = ['Plain', 'Liquid', 'Spiral', 'Hallway', 'Planet', 'Shatter', 'Prism', 'Streaks', 'Slit Scan', 'Screens', 'Poster', 'Solar', 'Halftone', 'Tape', 'ASCII', 'LED Wall', 'Thermal', 'Night Vision', 'Duotone', 'Dither', 'Neon Lines', 'Rain Glass', 'Contours', 'Blocks'];
+/** The first is the picture as it is. The Mode parameter reaches the first 24, Picture Effect reaches all. */
+export const PHOTO_MODES = ['Plain', 'Liquid', 'Spiral', 'Hallway', 'Planet', 'Shatter', 'Prism', 'Streaks', 'Slit Scan', 'Screens', 'Poster', 'Solar', 'Halftone', 'Tape', 'ASCII', 'LED Wall', 'Thermal', 'Night Vision', 'Duotone', 'Dither', 'Neon Lines', 'Rain Glass', 'Contours', 'Blocks', ...MORE_MODES];
 
 /** A photo, clip or camera feed, moved by the music. Without one, it plays with the logo. */
 export class Photo {
@@ -8,31 +11,46 @@ export class Photo {
   constructor(engine) {
     this.engine = engine;
     // One program per mode: all of them in one shader take many seconds to compile, and every mode then pays for the others.
-    this.uniforms = { tPhoto: { value: null }, uPhoto: { value: 1 }, uHas: { value: 0 }, uFit: { value: 0 }, uSwipe: engine.swipe };
-    this.passes = [];
+    this.uniforms = { uSwipe: engine.swipe, uAges: engine.ages, uHits: { value: 0 }, uFrames: { value: 1 }, tFirst: { value: null }, uFirst: { value: new THREE.Vector3(1, 0, 0) } };
+    this.steps = [{ passes: [], trails: null }, { passes: [], trails: null }];     // the first effect and the one on top of it
+    this.half = { type: THREE.HalfFloatType, depthBuffer: false };
+    this.between = new THREE.WebGLRenderTarget(4, 4, { ...this.half, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.fragment = /* glsl */`
-      uniform sampler2D tPhoto; uniform float uPhoto, uHas, uFit, uSwipe;
+      uniform sampler2D tPhoto, tPrev, tFirst; uniform float uPhoto, uHas, uFit, uSwipe, uWet, uHits, uFrames, uFresh; uniform vec4 uAges; uniform vec3 uFirst;
       vec2 span;
-      vec3 bare(vec2 p) {                                      // the picture itself, p in screen units
-        if (uHas < 0.5) {
-          vec4 l = logoAt(p / 1.1); l *= step(max(abs(p.x), abs(p.y)), 1.1);
-          return l.rgb + (1.0 - l.a) * mix(uPal[1], uPal[0], fbm(p + uT * 0.1)) * 0.35;
+      /** A picture with this shape, p in screen units. A negative lod lets the graphics card choose. */
+      vec3 pic(sampler2D t, vec3 about, vec2 p, float lod) {
+        vec3 c = vec3(0.0);
+        if (about.y < 0.5) {                                   // no picture: play with the logo
+          vec4 l = textureLod(tLogo, p / 1.1 / uRoom * 0.5 + 0.5, max(lod, 1.0)) * boxed(p / 1.1);
+          c = l.rgb + (1.0 - l.a) * mix(uPal[1], uPal[0], fbm(p + uT * 0.1)) * 0.35;
+        } else {
+        vec2 q = p / span; float frame = span.x / span.y, k = about.x / frame;
+        q *= mix(k > 1.0 ? vec2(1.0 / k, 1.0) : vec2(1.0, k), k > 1.0 ? vec2(1.0, k) : vec2(1.0 / k, 1.0), about.z);
+        vec2 uv = q * 0.5 + 0.5, at = about.z > 0.01 ? uv : 1.0 - abs(mod(uv, 2.0) - 1.0);
+        c = (lod < 0.0 ? texture2D(t, at).rgb : textureLod(t, at, lod).rgb) * (about.z > 0.01 ? step(max(abs(q.x), abs(q.y)), 1.0) : 1.0);
         }
-        vec2 q = p / span; float frame = span.x / span.y, k = uPhoto / frame;
-        q *= mix(k > 1.0 ? vec2(1.0 / k, 1.0) : vec2(1.0, k), k > 1.0 ? vec2(1.0, k) : vec2(1.0 / k, 1.0), uFit);
-        vec2 uv = q * 0.5 + 0.5, m = abs(mod(uv, 2.0) - 1.0); m = 1.0 - m;
-        float outside = max(abs(q.x), abs(q.y));
-        return texture2D(tPhoto, uFit > 0.01 ? uv : m).rgb * (uFit > 0.01 ? step(outside, 1.0) : 1.0);
+        return c;
       }
+      vec3 bare(vec2 p) { return pic(tPhoto, vec3(uPhoto, uHas, uFit), p, -1.0); }      // the picture itself
+      vec3 crisp(vec2 p) { return pic(tPhoto, vec3(uPhoto, uHas, uFit), p, 0.0); }      // the same inside loops, where slopes mean nothing
       float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
       float lum(vec2 p) { return pow(luma(bare(p)), 0.4545); }
       vec3 inks(float v) { v = clamp(v, 0.0, 1.0) * 3.0; return v < 1.0 ? mix(uBg, uPal[1] * 0.6, v) : v < 2.0 ? mix(uPal[1] * 0.6, uPal[0], v - 1.0) : mix(uPal[0], max(uPal[3], vec3(0.75)), v - 2.0); }
       vec2 edge(vec2 p, float e) { return vec2(lum(p + vec2(e, 0)) - lum(p - vec2(e, 0)), lum(p + vec2(0, e)) - lum(p - vec2(0, e))); }
+      vec3 blurryAt(vec2 p, float w) { vec3 s = vec3(0.0); for (int i = 0; i < 9; i++) { float a = float(i) * 2.4; s += pic(tPhoto, vec3(uPhoto, uHas, uFit), p + w * sqrt(float(i) / 9.0) * vec2(cos(a), sin(a)), 2.0); } return s / 9.0; }
+      vec3 blurry(vec2 p) { return blurryAt(p, 0.16); }
+      float soft(vec2 p) { return pow(luma(blurryAt(p, 0.012)), 0.4545); }
+      float softer(vec2 p) { return pow(luma(blurryAt(p, 0.03)), 0.4545); }
+      float height(vec2 p) { return pow(luma(pic(tPhoto, vec3(uPhoto, uHas, uFit), p, 3.0)), 0.6); }
+      vec3 square(vec2 p) { float k = uPhoto / (span.x / span.y); vec2 big = (k > 1.0) == (uFit < 0.5) ? span * vec2(k, 1.0) : span / vec2(1.0, k); if (uHas < 0.5) big = vec2(1.1); return crisp(p * min(big.x, big.y)); }      // the largest square of it, p from -1 to 1
+      vec3 bright(vec3 c) { return c / max(0.2, max(c.r, max(c.g, c.b))); }
+      vec2 toUv(vec2 p) { return p / span * 0.5 + 0.5; }
       float bayer(vec2 c) { ivec2 i = ivec2(mod(c, 4.0)); int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5); return (float(m[i.y * 4 + i.x]) + 0.5) / 16.0; }
 
       void main() {
         span = uRes / min(uRes.x, uRes.y);
-        vec2 p = screen(), s = p; float wet = uIntensity, r = length(p), size = mix(0.4, 2.2, uDetail), hit = uKick * wet;
+        vec2 p = screen(), s = p; float wet = uWet, r = length(p), size = mix(0.4, 2.2, uDetail), hit = uKick * wet;
         p *= 1.0 - 0.06 * uCam * uPunch;
         vec3 col = bare(p), plain = bare(s); const int m = MODE;
 
@@ -136,20 +154,95 @@ export class Photo {
             if (pow(luma(k), 0.4545) + 0.07 >= h) { vec2 f = abs(fract(q / cell) - 0.5); best = k * (0.35 + 0.8 * h) * step(max(f.x, f.y), 0.47); break; }
           }
           col = mix(plain, best, smoothstep(0.0, 0.3, wet));
-        }
+        } ${MORE}
+        else if (m == ${COPY}) col = texture2D(tPrev, vUv).rgb;
+        if (m >= 42 && m <= 45) { gl_FragColor = vec4(clamp(col, 0.0, 8.0), 1.0); return; }      // these keep their own last frame, clean
         col *= 1.0 + 0.25 * uKick * wet * smoothstep(0.35, 1.0, luma(col));
-        // SWIPE: Shape is taken by some modes, so the wipe has a control of its own.
-        gl_FragColor = vec4(uSwipe < 1.0 && s.x / span.x * 0.5 + 0.5 > uSwipe ? plain : col, 1.0);
+        // The wipe compares with the picture as it came, whatever number of effects are on it.
+        if (uSwipe < 1.0 && s.x / span.x * 0.5 + 0.5 > uSwipe) col = pic(tFirst, uFirst, s, -1.0);
+        gl_FragColor = vec4(col, 1.0);
         if (uSwipe > 0.0 && uSwipe < 1.0) gl_FragColor.rgb += uPal[3] * exp(-abs(s.x / span.x * 0.5 + 0.5 - uSwipe) * 160.0);
       }`;
   }
-  render(renderer, target) {
-    const { photo: picture, extras } = this.engine, u = this.uniforms, mode = this.engine.shared.uMode.value;
-    u.tPhoto.value = picture.texture;
-    u.uHas.value = picture.texture ? 1 : 0;
-    u.uPhoto.value = picture.aspect;
-    u.uFit.value = extras.media?.fit ? 1 : 0;
+  setSize(w, h) {
+    this.between.setSize(w, h);
+    this.sheet?.setSize(w, h);
+    for (const s of this.steps) if (s.trails) for (const t of s.trails) t.setSize(w, h);
+    this.reset();
+  }
+  reset() { for (const s of this.steps) s.fresh = 1; }
+
+  pass(step, mode) {
+    return (this.steps[step].passes[mode] ??= shaderPass(this.engine, { ...this.uniforms, tPhoto: { value: null }, tPrev: { value: null }, uPhoto: { value: 1 }, uHas: { value: 0 }, uFit: { value: 0 }, uWet: { value: 1 }, uFresh: { value: 0 } }, `#define MODE ${mode}\n${this.fragment}`));
+  }
+
+  /** One effect: from a picture to a target. */
+  draw(renderer, step, mode, source, wet, target) {
+    const at = this.steps[step], set = (p, prev) => { const u = p.material.uniforms; u.tPhoto.value = source.texture; u.uPhoto.value = source.aspect; u.uHas.value = source.texture ? 1 : 0; u.uFit.value = source.fit; u.uWet.value = wet; u.tPrev.value = prev; u.uFresh.value = at.fresh; return p; };
+    if (at.mode !== mode) { at.mode = mode; at.fresh = 1; }
+    if (mode === PARTICLES) {
+      this.sheet ??= new THREE.WebGLRenderTarget(this.between.width, this.between.height, this.half);      // without the smoothing of the main picture, which soft grains do not need
+      this.drawParticles(renderer, source, wet, this.sheet);
+      renderer.setRenderTarget(target);
+      set(this.pass(step, COPY), this.sheet.texture).render(renderer);
+      return undefined;
+    }
+    if (!FEEDBACK.has(mode)) { renderer.setRenderTarget(target); set(this.pass(step, mode), null).render(renderer); return undefined; }
+    at.trails ??= [0, 1].map(() => new THREE.WebGLRenderTarget(this.between.width, this.between.height, this.half));
+    const [prev, next] = at.trails;
+    renderer.setRenderTarget(next);
+    set(this.pass(step, mode), prev.texture).render(renderer);
     renderer.setRenderTarget(target);
-    (this.passes[mode] ??= shaderPass(this.engine, u, `#define MODE ${mode}\n${this.fragment}`)).render(renderer);
+    set(this.pass(step, COPY), next.texture).render(renderer);
+    at.trails.reverse();
+    at.fresh = 0;
+    return undefined;
+  }
+
+  /** The picture as a sheet of grains that the kick blows apart. */
+  drawParticles(renderer, source, wet, target) {
+    if (!this.grains) {
+      const N = 110000, random = seeded(21), geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+      geometry.setAttribute('seed', new THREE.BufferAttribute(new Float32Array(N * 4).map(random), 4));
+      this.grainUniforms = { ...this.engine.shared, tPhoto: { value: null }, uPhoto: { value: 1 }, uHas: { value: 0 }, uFit: { value: 0 }, uWet: { value: 1 } };
+      this.grains = new THREE.Points(geometry, new THREE.ShaderMaterial({
+        uniforms: this.grainUniforms, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: head + /* glsl */`
+          attribute vec4 seed; varying vec3 vColor; uniform sampler2D tPhoto; uniform float uPhoto, uHas, uFit, uWet;
+          void main() {
+            vUv = uv; vec2 span = uRes / min(uRes.x, uRes.y); float i = float(gl_VertexID); vec2 g = fract(vec2(0.5) + i * vec2(0.7548776662, 0.5698402910));      // spreads evenly at any count
+            float k = uPhoto / (span.x / span.y); vec2 big = span * (uFit > 0.5 ? (k > 1.0 ? vec2(1.0, 1.0 / k) : vec2(k, 1.0)) : (k > 1.0 ? vec2(k, 1.0) : vec2(1.0, 1.0 / k)));
+            vec3 c = uHas > 0.5 ? textureLod(tPhoto, g, 1.0).rgb : textureLod(tLogo, (g - 0.5) * 2.0 * big / 1.1 / uRoom * 0.5 + 0.5, 1.0).rgb; vec2 at = uHas > 0.5 ? (g - 0.5) * 2.0 * big : (g - 0.5) * 2.0 * big;
+            float v = pow(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.4545); vec3 p = vec3(at, (v - 0.35) * mix(0.1, 0.9, uShape) * uWet * (0.5 + 0.7 * uBands.x));
+            vec3 w = vec3(noise(p.xy * 2.2 + uT * 0.3), noise(p.yx * 2.2 - uT * 0.27 + 5.0), noise(p.xy * 2.6 + uT * 0.33 + 9.0)) - 0.5; float loose = pow(seed.x, 3.0);
+            p += w * uWet * (0.10 + 0.8 * uBands.y * loose + 1.1 * uPunch * (0.15 + loose)); p.xy += normalize(p.xy + 1e-3) * uPunch * uWet * 0.35 * seed.y * (0.3 + loose);
+            float turn = 0.45 * sin(uT * 0.35) * uWet * (0.3 + uCam); p.xz = rot(turn) * p.xz; p.yz = rot(0.18 * sin(uT * 0.27) * uWet) * p.yz;
+            float z = 2.6 - p.z; vec2 q = p.xy * 2.6 / z; vColor = c * (0.55 + 0.7 * uKick * seed.y + 0.25 * uLevel) + c * step(0.99, seed.w) * uBands.w * 4.0; float px = min(uRes.x, uRes.y);
+            gl_PointSize = max(1.0, px / 1080.0 * mix(2.6, 7.5, uDetail * (0.35 + 0.65 * seed.z)) * 2.6 / max(0.4, z)); gl_Position = vec4(q / span, 0.0, z > 0.2 ? 1.0 : 0.0);
+          }`,
+        fragmentShader: 'varying vec3 vColor; void main() { gl_FragColor = vec4(vColor * smoothstep(0.5, 0.2, length(gl_PointCoord - 0.5)), 1.0); }',
+      }));
+      this.grains.frustumCulled = false;
+      this.grainScene = new THREE.Scene().add(this.grains);
+      this.grainCamera = new THREE.Camera();
+    }
+    const u = this.grainUniforms;
+    u.tPhoto.value = source.texture; u.uPhoto.value = source.aspect; u.uHas.value = source.texture ? 1 : 0; u.uFit.value = source.fit; u.uWet.value = wet;
+    renderer.setRenderTarget(target);
+    renderer.setClearColor(0x000000, 1);
+    renderer.clear();
+    renderer.render(this.grainScene, this.grainCamera);
+  }
+
+  render(renderer, target, { dt, u, picture }) {
+    const { photo, extras } = this.engine, source = { texture: photo.texture, aspect: photo.aspect, fit: extras.media?.fit ? 1 : 0 }, own = this.uniforms;
+    own.uHits.value = this.engine.hits; own.uFrames.value = Math.min(4, dt * 60);
+    own.tFirst.value = source.texture; own.uFirst.value.set(source.aspect, source.texture ? 1 : 0, source.fit);
+    const { first, second, amount } = picture;
+    if (!second || amount <= 0) return this.draw(renderer, 0, first, source, u.uIntensity.value, target);
+    this.draw(renderer, 0, first, source, u.uIntensity.value, this.between);
+    renderer.setRenderTarget(null);                            // finishes the smaller copies the next effect reads
+    return this.draw(renderer, 1, second, { texture: this.between.texture, aspect: target.width / target.height, fit: 0 }, amount, target);
   }
 }

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { shaderPass } from './scenes/common.js';
 
+const DEPTH = 26;          // pictures kept for the time effects
+
 /** Everything that happens to the whole frame after a scene is drawn. Passes that would do nothing are skipped. */
 export class Effects {
   constructor(engine) {
@@ -19,6 +21,42 @@ export class Effects {
         float la = max(a.r, max(a.g, a.b)), lb = max(b.r, max(b.g, b.b)), ka = smoothstep(0.03, 0.30, la), kb = smoothstep(0.03, 0.30, lb);
         vec3 c = uKind == 0 ? a + b * uAmount : uKind == 1 ? mix(a, b, kb * uAmount) : uKind == 2 ? mix(b * uAmount, a, mix(1.0, ka, uAmount)) : uKind == 3 ? mix(a, b * ka, uAmount) : mix(a, b, uAmount);
         gl_FragColor = vec4(c, 1.0);
+      }`);
+
+    // The camera is hit, shaken and pushed by the sound. Five steps along the way give it a shutter.
+    this.moves = shaderPass(engine, { tIn: v(null), uShake: v(0), uZoom: v(0), uSway: v(0), uBuzz: v(0), uSplit: v(0), uFlash: v(0) }, /* glsl */`
+      uniform sampler2D tIn; uniform float uShake, uZoom, uSway, uBuzz, uSplit, uFlash; vec2 span;
+      vec3 look(vec2 p) { return texture2D(tIn, 1.0 - abs(mod(p / span * 0.5 + 0.5, 2.0) - 1.0)).rgb; }
+      vec2 at(vec2 p, float t) {
+        float hit = uPunch * 0.85 + uKick * 0.15, close = uShake * 0.045 + uSway * 0.035 + uBuzz * 0.012;
+        p *= 1.0 - close - uZoom * 0.30 * hit;
+        vec2 j = vec2(noise(vec2(t * 21.0, 1.0)), noise(vec2(t * 23.0, 7.0))) - 0.5; p = rot((noise(vec2(t * 17.0, 13.0)) - 0.5) * uShake * 0.16 * hit) * (p + j * uShake * (0.03 * uBands.x + 0.24 * hit));
+        p = rot(uSway * 0.045 * sin(uStep * PI * 0.5 + 0.4)) * p + uSway * 0.035 * vec2(sin(uStep * PI * 0.5), 0.6 * cos(uStep * PI));
+        float r = length(p); return p + p / max(r, 0.05) * uBuzz * 0.022 * uBands.x * sin(t * 105.0 - r * 9.0) + vec2(uBuzz * 0.010 * uBands.x * sin(t * 97.0), 0.0);
+      }
+      void main() {
+        span = uRes / min(uRes.x, uRes.y); vec2 p = screen(), q = at(p, uT), last = at(p, uT - 0.012); vec3 col = vec3(0.0); vec2 s = q * uSplit * (0.008 + 0.055 * uPunch + 0.02 * uBands.w) + vec2(uSplit * 0.004, 0.0);
+        for (int i = 0; i < 5; i++) { vec2 k = mix(q, last, float(i) / 4.0); col += uSplit > 0.0 ? vec3(look(k * 1.0 - s).r, look(k).g, look(k + s).b) : look(k); }
+        gl_FragColor = vec4(col / 5.0 * (1.0 + uFlash), 1.0);
+      }`);
+
+    // The last second of the picture, thirty times a second, so that it can be shown out of order.
+    this.keep = shaderPass(engine, { tIn: v(null) }, 'uniform sampler2D tIn; void main() { gl_FragColor = vec4(sqrt(clamp(texture2D(tIn, vUv).rgb / 4.0, 0.0, 1.0)), 1.0); }');
+    this.past = shaderPass(engine, { tIn: v(null), tPast: v(null), uHead: v(0), uHave: v(0), uKind: v(0), uAmt: v(0), uBack: v(0) }, /* glsl */`
+      precision highp sampler2DArray; uniform sampler2D tIn; uniform sampler2DArray tPast; uniform float uHead, uHave, uAmt, uBack; uniform int uKind;
+      vec3 shot(vec2 uv, float n) { vec3 c = texture(tPast, vec3(uv, mod(uHead - n + ${DEPTH}.0, ${DEPTH}.0))).rgb; return c * c * 4.0; }
+      vec3 ago(vec2 uv, float seconds) { float n = clamp(seconds * 30.0, 0.0, max(uHave - 1.0, 0.0)); vec3 c = mix(shot(uv, floor(n)), shot(uv, min(ceil(n), max(uHave - 1.0, 0.0))), fract(n)); return seconds < 0.012 ? textureLod(tIn, uv, 0.0).rgb : c; }
+      void main() {
+        vec3 now = texture2D(tIn, vUv).rgb, col = now; vec2 p = screen(); float far = ${((DEPTH - 2) / 30).toFixed(3)} * uAmt;
+        if (uHave > 0.5) {
+          if (uKind == 1) { for (int i = 1; i <= 6; i++) { float o = float(i) / 6.0; vec2 uv = (vUv - 0.5) * (1.0 - 0.03 * o * uKick) + 0.5; vec3 c = ago(uv, far * o); col = max(col, mix(c, uPal[i % 5] * dot(c, vec3(0.5)), 0.45) * (1.0 - 0.75 * o)); } }
+          else if (uKind <= 4) col = ago(vUv, uBack);
+          else if (uKind == 5) { float x = vUv.y + 0.08 * sin(vUv.x * 5.0 + uT) * uBands.y; col = ago(vUv, far * abs(fract(x * 0.5 + uT * 0.03) * 2.0 - 1.0) * (0.55 + 0.45 * uKick)); }
+          else if (uKind == 6) col = ago(vUv, far * clamp(length(p) * 0.75 - 0.10 + 0.15 * uPunch, 0.0, 1.0));
+          else if (uKind == 7) { float n = 3.0; vec2 g = vUv * n, c = floor(g), f = fract(g); float order = c.x + (n - 1.0 - c.y) * n; col = ago(f, far * order / (n * n - 1.0)) * (0.65 + 0.35 * step(order, mod(uStep, 1.0) * 0.0 + 9.0)) * (1.0 + 0.5 * uKick * step(abs(order - mod(floor(uStep + 0.5), n * n)), 0.5)); vec2 b = abs(f - 0.5); col *= step(max(b.x, b.y), 0.494); }
+          else { vec3 d = abs(now - ago(vUv, 0.07 + 0.30 * uAmt)); float v = smoothstep(0.01, 0.22, max(d.r, max(d.g, d.b))); col = mix(now * 0.05, now * 1.2 + ramp(0.1 * uStep) * 0.35, v * (0.65 + 0.5 * uKick)); }
+        }
+        gl_FragColor = vec4(col, 1.0);
       }`);
 
     this.warp = shaderPass(engine, { tIn: v(null), uMirror: v(0), uTiles: v(1), uTwist: v(0), uSlice: v(0), uSpin: v(0), uChaos: v(0), uLens: v(0), uStyle: v(0) }, /* glsl */`
@@ -60,10 +98,10 @@ export class Effects {
     const quad = (uniforms, code) => { const s = shaderPass(engine, uniforms, code); Object.assign(s.material, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }); return s; };
     this.logo = quad({ uShadow: v(0) }, /* glsl */`
       uniform float uShadow;
-      float glow(vec2 l) { return texture2D(tField, l * 0.5 + 0.5).g * step(max(abs(l.x), abs(l.y)), 1.0); }
+      float glow(vec2 l) { return fieldAt(l).g * boxed(l); }
       void main() {
         float k = 0.60 * uScale * (1.0 + 0.08 * uKick); vec2 p = screen() - uPos, l = rot(uRot) * p / k, s = rot(uRot) * (p + vec2(-0.05, 0.07) * uShadow) / k;
-        vec4 logo = logoAt(l) * step(max(abs(l.x), abs(l.y)), 1.0) * uOpacity;
+        vec4 logo = logoAt(l) * boxed(l) * uOpacity;
         float dark = clamp(glow(l) * 0.55 + glow(s) * 1.5 * uShadow, 0.0, 0.9) * uOpacity;      // a little shade keeps it readable on anything
         gl_FragColor = over(vec4(logo.rgb * (1.0 + 0.3 * uKick), logo.a), vec4(0.0, 0.0, 0.0, dark));
       }`);
@@ -71,7 +109,7 @@ export class Effects {
       uniform sampler2D tIn; uniform int uKind;
       void main() {
         vec3 under = texture2D(tIn, vUv).rgb; vec2 l = rot(uRot) * (screen() - uPos) / (0.60 * uScale * (1.0 + 0.08 * uKick));
-        vec4 logo = logoAt(l) * step(max(abs(l.x), abs(l.y)), 1.0) * uOpacity;
+        vec4 logo = logoAt(l) * boxed(l) * uOpacity;
         vec3 c = uKind == 1 ? under + logo.rgb * (0.8 + 0.5 * uKick)                                    // adds its light
                : uKind == 2 ? mix(under, 1.0 - min(under, 1.0), logo.a)                                  // the negative of what is behind it
                : mix(under, under * mix(0.06, 2.4 + 0.8 * uKick, logo.a), uOpacity);                    // the scene only shows inside the logo
@@ -87,10 +125,11 @@ export class Effects {
 
   setSize(w, h) {
     for (const t of [...this.targets, ...this.trail, this.frozen]) t.setSize(w, h);
+    this.have = 0;
     this.layer.setSize(Math.round(w * 0.7), Math.round(h * 0.7));
     this.fresh = true;
   }
-  reset() { this.fresh = true; this.angle = 0; this.dissolve = 0; }
+  reset() { this.fresh = true; this.angle = 0; this.dissolve = 0; this.have = this.head = this.since = 0; this.hitAge = this.flashAge = 9; }
 
   draw(pass, target, uniforms) {
     for (const k in uniforms) pass.material.uniforms[k].value = uniforms[k];
@@ -102,10 +141,38 @@ export class Effects {
 
   mix(under, over, kind, amount) { return this.draw(this.blend, this.other(under), { tA: under.texture, tB: over.texture, uKind: kind, uAmount: amount }); }
 
-  run(input, dt, live) {
+  /** Shows an earlier moment. After a kick, Stutter repeats the last beat fragment, Rewind runs back and Freeze holds. */
+  timeShift(input, dt, live) {
+    const { renderer } = this.engine, k = Math.min(1, 1280 / Math.max(input.width, input.height)), w = Math.round(input.width * k), h = Math.round(input.height * k), first = !this.film;
+    this.film ??= new THREE.WebGLArrayRenderTarget(w, h, DEPTH, { depthBuffer: false });
+    if (first) { this.film.texture.minFilter = this.film.texture.magFilter = THREE.LinearFilter; }
+    if (this.film.width !== w || this.film.height !== h) { this.film.setSize(w, h, DEPTH); this.have = 0; }
+    const age = this.hitAge, piece = 0.07 + 0.13 * live.timeAmount, hold = 0.16 + 0.42 * live.timeAmount; let back = 0;
+    if (live.time === 2 && age < hold) back = piece * (1 + Math.floor(age / piece));                                  // the same piece, again and again
+    if (live.time === 3) back = age < hold * 0.6 ? 2 * age : Math.max(0, 1.2 * hold - (age - hold * 0.6) * 3);         // backwards, then a sprint to the present
+    if (live.time === 4 && age < hold) back = age;
+    this.since += dt;
+    if (this.since >= 1 / 30 - 1e-4 || !this.have) {
+      this.since = this.have ? Math.min(this.since - 1 / 30, 1 / 30) : 0;
+      this.head = (this.head + 1) % DEPTH; this.have = Math.min(DEPTH, this.have + 1);
+      this.keep.material.uniforms.tIn.value = input.texture;
+      renderer.setRenderTarget(this.film, this.head);
+      this.keep.render(renderer);
+    }
+    return this.draw(this.past, this.other(input), { tIn: input.texture, tPast: this.film.texture, uHead: this.head, uHave: this.have, uKind: live.time, uAmt: live.timeAmount, uBack: Math.min(back, (DEPTH - 2) / 30) });
+  }
+
+  run(input, dt, live, hit) {
+    this.hitAge = hit ? 0 : this.hitAge + dt;
+    // Never more than three flashes a second, however fast the music is.
+    if (hit && this.flashAge + dt >= 0.36) this.flashAge = 0; else this.flashAge += dt;
     this.angle += dt * live.spin * 1.2;
     if (!live.spin) this.angle *= Math.exp(-dt * 4);
     let t = input;
+    if (live.time > 0 && live.timeAmount > 0) t = this.timeShift(t, dt, live); else this.have = 0;
+    if (live.shake || live.punch || live.sway || live.buzz || live.split || live.flash) {
+      t = this.draw(this.moves, this.other(t), { tIn: t.texture, uShake: live.shake, uZoom: live.punch, uSway: live.sway, uBuzz: live.buzz, uSplit: live.split, uFlash: live.flash * 0.8 * Math.exp(-this.flashAge * 9) * Math.min(1, live.reactivity) });
+    }
     if (live.mirror || live.tiles > 1 || live.twist || live.slice || live.chaos || live.lens || Math.abs(this.angle) > 0.0005) {
       t = this.draw(this.warp, this.other(t), { tIn: t.texture, uMirror: live.mirror, uTiles: live.tiles, uTwist: live.twist, uSlice: live.slice, uSpin: this.angle, uChaos: live.chaos, uLens: live.lens, uStyle: live.lensStyle });
     }

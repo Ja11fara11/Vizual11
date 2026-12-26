@@ -68,6 +68,6 @@ export const fromUnit = (d, u) => {
 export const format = (d, v) => {
   if (d.unit === 'Hz' && v >= 1000) return `${(v / 1000).toFixed(1)} kHz`;
   if (d.type === 'choice') return d.options[Math.round(v)];
-  if (d.type === 'int') return (d.id === 'mirror' && v === 0) || (d.id === 'tiles' && v === 1) ? 'Off' : String(v);
+  if (d.type === 'int') return (d.id === 'mirror' && v === 0) || (d.id === 'tiles' && v === 1) || (d.id === 'picture2' && v < 2) ? 'Off' : String(v);
   return d.unit ? `${Math.round(v)}${d.unit === '°' ? '' : ' '}${d.unit}` : v.toFixed(2);
 };

@@ -50,15 +50,16 @@ The website is in `ui/site` and runs the same engine: `npm run site` to work on 
 
 - Drop a PNG or SVG anywhere on the window. In the Standalone app you can also drop a song.
 - Photos, videos, 3D models (GLB, OBJ, STL, FBX, PLY) and fonts can be dropped too.
+- Drop a video and it starts moving to its own sound, or to the song that is playing. *Clip speed* and *Jump cuts* are under Look.
 - `∿` next to a slider makes it move with kick hits, loudness, one part of the sound, or a wave in time with the beat.
 - Right-click a slider or button to control it with MIDI or a game controller, or to automate it over the song.
 - Double-click a slider to reset it.
 
 | Tab | |
 |---|---|
-| Look | 45 presets, 15 scenes and their modes, 24 palettes, shuffle, undo and A/B |
-| Effects | Trails, mirror, tiles, twist, lens, a second scene on top, fade from black |
-| Logo | The file, its colours and its place |
+| Look | 69 presets, 15 scenes and their modes, 46 effects for photos and videos (two at a time), 24 palettes, shuffle, undo and A/B |
+| Effects | Shake, zoom, sway and colour split on the kick; echo, stutter, rewind and freeze; trails, mirror, tiles, twist, lens, a second scene on top, fade from black |
+| Logo | The file, its colours and its place; 12 materials such as chrome, neon and fire, and 16 motions such as melt, shatter and 3D turn, in almost every scene |
 | Text | Titles and lyrics, in your own font if you like |
 | Sound | What the visuals react to; the Windows app can listen to anything playing on the computer |
 | Export | Shape, size, frame rate, stills, and Spout for OBS or Resolume (Windows) |
@@ -69,6 +70,7 @@ Open the preset browser to save your own looks into folders, mark favourites, nu
 |---|---|---|---|
 | Shift+Q | Presets | Shift+R | Record |
 | Shift+X | Shuffle | Shift+S | Save a still |
+| Shift+V | Picture effects | Shift+M | Logo effects |
 | Shift+U | Undo | Shift+O | Output window |
 | Shift+G | Show or hide the panel | Shift+H | All shortcuts |
 
@@ -102,7 +104,8 @@ plugin/Source/
   SpoutOutput             Sends the picture to other programs (Windows)
 ui/src/
   engine.js, scenes/      Three.js renderer and the 15 scenes
-  effects.js, text.js     Lens, mirror and trails; words
+  effects.js, text.js     Moves, time effects, lens, mirror and trails; words
+  logofx.js, preview.js   Changes the logo itself before any scene draws it; the effect gallery
   media.js, library.js    Photos, clips and models; saved presets
   looks.js, midi.js       Shuffle, undo, auto-change; MIDI and controllers
   timeline.js, ui.js      Curves over the song; panel and preset browser
@@ -116,6 +119,10 @@ tests/                    Engine and export tests; a host test that loads the bu
 ```
 
 ## Design notes
+
+- **Logo effects** redraw the logo's texture on every frame, and all scenes sample that texture, so each effect works everywhere without the scenes knowing. In the tunnel, whose logo is solid geometry, the changed flat logo takes its place.
+- **Picture Effect** is a parameter of its own because raising the maximum of *Mode* would have shifted automation in existing projects.
+- **Flash** never fires more than three times a second.
 
 - **Frames** are converted to NV12 on the GPU and sent over a WebSocket to 127.0.0.1. JUCE's bridge carries JSON only, and `fetch()` managed about 80 MB/s where 1080p60 needs 190. API calls need a random per-instance token.
 - **Live sync:** the audio sample count is the clock. Each frame carries the index it was drawn for, and missing frames are filled by repeating one, so sound and picture cannot drift.

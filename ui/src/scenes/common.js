@@ -11,6 +11,7 @@ export const head = /* glsl */`
   uniform float uT, uKick, uPunch, uLevel, uWidth, uIntensity, uScale, uRot, uSym, uCam, uShape, uDetail, uStep, uOpacity;
   uniform vec2 uPos;     // where the logo sits
   uniform int uMode;     // 0-based
+  uniform float uRoom;   // how far the logo's picture reaches: 1, or more while an effect lets it leave its box
   const float PI = 3.14159265;
 
   mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
@@ -21,7 +22,9 @@ export const head = /* glsl */`
   }
   // Centred coordinates; the short side of the picture spans -1..1, so vertical video just works.
   vec2 screen() { return (vUv - 0.5) * 2.0 * uRes / min(uRes.x, uRes.y); }
-  vec4 logoAt(vec2 p) { return texture2D(tLogo, p * 0.5 + 0.5); }
+  vec4 logoAt(vec2 p) { return texture2D(tLogo, p / uRoom * 0.5 + 0.5); }
+  vec2 fieldAt(vec2 p) { return texture2D(tField, p / uRoom * 0.5 + 0.5).rg; }
+  float boxed(vec2 p) { return step(max(abs(p.x), abs(p.y)), uRoom); }
   float wave(float x) { return texture2D(tAudio, vec2(x, 0.25)).r; }
   float spectrum(float x) { return texture2D(tAudio, vec2(x, 0.75)).r; }
   float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = rot(0.6) * p * 2.03 + 7.1; a *= 0.5; } return s; }

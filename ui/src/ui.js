@@ -3,11 +3,14 @@ import { h } from './dom.js';
 import { RATIOS, SIZES } from './ratio.js';
 import { RANGES, SCENES, byId, defaultMod, defs, format, fromUnit, toUnit, values } from './params.js';
 import { SCENE_INFO } from './scenes/index.js';
+import { PHOTO_MODES } from './scenes/photo.js';
+import { MATERIALS, MOTIONS } from './logofx.js';
 import { EXAMPLES, knobsOf } from './scenes/custom.js';
 import { FONTS, HANDOVERS, LOOKS, linesOf } from './text.js';
 import { PALETTES } from './palettes.js';
 import { allPresets, changeLibrary, library } from './library.js';
 import { native, send } from './bridge.js';
+import { H as PREVIEW_H, W as PREVIEW_W } from './preview.js';
 
 const segmented = (label, options, get, set) => {
   const buttons = options.map(([value, text]) => h('button', { type: 'button', onclick: () => { set(value); update(); } }, text));
@@ -111,8 +114,16 @@ export function createPanel(root, app, actions, audio) {
   }
 
   const group = (name) => defs.filter((d) => d.group === name).map((d) => slider(d));
-  const modePicker = (id, scene) => { const modes = SCENE_INFO[scene]?.modes; return modes && field('Mode', choice('Mode', modes.map((m, i) => [i + 1, m]), Math.min(values[id], modes.length), (v) => actions.setParam(id, Number(v)))); };
+  const modePicker = (id, scene) => { const modes = scene !== 4 && SCENE_INFO[scene]?.modes; return modes && field('Mode', choice('Mode', modes.map((m, i) => [i + 1, m]), Math.min(values[id], modes.length), (v) => actions.setParam(id, Number(v)))); };
   const filePicker = (accept, use) => { const input = h('input', { type: 'file', accept, hidden: true, onchange() { if (this.files[0]) use(this.files[0]); this.value = ''; } }); return input; };
+
+  /** ‹ name › with the gallery behind the name. */
+  function effectPicker(kind, names, index, set, title) {
+    const step = (by) => set((index + by + names.length) % names.length);
+    return h('div.preset', {}, h('button', { type: 'button', 'aria-label': `Previous: ${title}`, onclick: () => step(-1) }, '‹'),
+      h('button.title', { type: 'button', title: 'See them all on your own picture', 'aria-label': `${title}: ${names[index]}`, onclick: () => actions.browse(kind) }, h('small', {}, title), names[index]), h('button', { type: 'button', 'aria-label': `Next: ${title}`, onclick: () => step(1) }, '›'));
+  }
+  const pictureIndex = () => Math.min(PHOTO_MODES.length, Math.round(values.picture) || Math.round(values.scene === 4 ? values.mode : values.layerMode)) - 1;
 
   /** Things only one scene has. */
   function sceneExtras() {
@@ -121,7 +132,11 @@ export function createPanel(root, app, actions, audio) {
     if (uses(4)) {
       const input = filePicker('image/*,video/mp4,video/quicktime,video/webm', actions.useMedia), m = app.doc.media;
       out.push(input, h('button.wide', { type: 'button', onclick: () => input.click() }, m?.kind === 'camera' ? 'Camera is on' : m?.name ?? 'Choose a photo or video…'),
-        h('div.links', {}, link(m?.kind === 'camera' ? 'Turn camera off' : 'Use camera', () => actions.useCamera(m?.kind !== 'camera')), m?.kind === 'video' && app.hello.standalone && link('Play its sound', actions.useClipSound, { title: 'Use the sound of this clip as the song' }), m && m.kind !== 'camera' && link('Remove', actions.clearMedia)));
+        h('div.links', {}, link(m?.kind === 'camera' ? 'Turn camera off' : 'Use camera', () => actions.useCamera(m?.kind !== 'camera')), m?.kind === 'video' && app.hello.standalone && link('Play its sound', actions.useClipSound, { title: 'Use the sound of this clip as the song' }), m && m.kind !== 'camera' && link('Remove', actions.clearMedia), m && link('Use its shape', actions.useClipShape, { title: 'Give the video the shape of this picture' })));
+      out.push(effectPicker('effects', PHOTO_MODES, pictureIndex(), (i) => actions.useEffect('picture', i), 'Effect'));
+      out.push(effectPicker('effects2', ['None', ...PHOTO_MODES.slice(1)], Math.max(0, Math.round(values.picture2) - 1), (i) => actions.useEffect('picture2', i), 'And on top'));
+      if (values.picture2 > 1) out.push(slider(byId.picture2Amount, 'Top effect amount'));
+      if (m?.kind === 'video') out.push(field('Clip speed', segmented('Clip speed', [[0.5, '½'], [1, '1'], [1.5, '1½'], [2, '2']], () => m.speed ?? 1, (v) => { m.speed = v; actions.extrasChanged(); })), field('Jump cuts', choice('Jump cuts', [[0, 'Off'], [1, 'Every kick'], [2, 'Every 2 kicks'], [4, 'Every 4 kicks'], [8, 'Every 8 kicks'], [16, 'Every 16 kicks']], m.cut ?? 0, (v) => { m.cut = Number(v); actions.extrasChanged(); })));
       if (m) {
         out.push(check('Show the whole picture', !!m.fit, (v) => { m.fit = v; actions.extrasChanged(); }));
         const wipe = h('input', { type: 'range', min: 0, max: 1, step: 0.001, value: m.swipe ?? 1, 'aria-label': 'Before and after wipe', oninput() { m.swipe = Number(this.value); this.style.setProperty('--fill', `${this.value * 100}%`); actions.extrasChanged(); } });
@@ -163,7 +178,7 @@ export function createPanel(root, app, actions, audio) {
 
     Effects() {
       const layer = Math.round(values.layer);
-      return [slider(byId.trails), slider(byId.chaos), slider(byId.vignette), heading('Frame'), ...group('Frame'), heading('Lens'), ...group('Lens'),
+      return [heading('Moves with the kick'), ...group('Moves'), heading('Time'), slider(byId.time), ...(values.time > 0 ? [slider(byId.timeAmount)] : []), heading('Finish'), slider(byId.trails), slider(byId.chaos), slider(byId.vignette), heading('Frame'), ...group('Frame'), heading('Lens'), ...group('Lens'),
         heading('Second scene'), slider(byId.layer), ...(layer ? [modePicker('layerMode', layer - 1), slider(byId.layerOpacity), slider(byId.layerBlend)] : []), heading('Fade from black'), ...group('Fade')];
     },
 
@@ -178,6 +193,8 @@ export function createPanel(root, app, actions, audio) {
           onchange: () => refresh(),
         }))),
         h('div.links', {}, app.doc.palette && link('Use logo colours', () => { app.doc.palette = null; actions.applyPalette(); actions.save(); refresh(); }), app.doc.logo && link('Remove logo', actions.clearLogo)),
+        effectPicker('logo', MATERIALS, Math.round(values.logoMaterial), (i) => actions.useEffect('logoMaterial', i), 'Made of'), ...(values.logoMaterial > 0 ? [slider(byId.logoMaterialAmount, 'Amount')] : []),
+        effectPicker('logo2', MOTIONS, Math.round(values.logoMotion), (i) => actions.useEffect('logoMotion', i), 'Moves like'), ...(values.logoMotion > 0 ? [slider(byId.logoMotionAmount, 'Amount')] : []), ...(values.logoMaterial > 0 || values.logoMotion > 0 ? [slider(byId.logoGrain, 'Effect size')] : []),
         field('Ink', segmented('Logo ink', [['auto', 'Auto'], ['original', 'Original'], ['light', 'Light']], () => app.doc.ink, actions.setInk)),
         check('Keep clear of effects', app.doc.logoClean !== false, (v) => { app.doc.logoClean = v; actions.extrasChanged(); }), ...group('Logo')];
     },
@@ -307,7 +324,7 @@ export function createPanel(root, app, actions, audio) {
     refresh, refreshExport, refreshQuick,
     showValues(changed) {
       for (const id in changed) rows[id]?.show();
-      if (('scene' in changed && shownTab === 'Look') || ('layer' in changed && shownTab !== 'Logo')) { if (!root.contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') refresh(); }
+      if ((('scene' in changed || 'picture' in changed || 'picture2' in changed) && shownTab === 'Look') || (('logoMaterial' in changed || 'logoMotion' in changed) && shownTab === 'Logo') || ('time' in changed && shownTab === 'Effects') || ('layer' in changed && shownTab !== 'Logo')) { if (!root.contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') refresh(); }
     },
     showBadges() { for (const id in rows) rows[id].badge?.(); },
     meters() {
@@ -328,7 +345,57 @@ export function createPanel(root, app, actions, audio) {
 /** Presets, scenes and palettes as pictures, over the visuals. */
 export function createBrowser(root, app, actions, thumbs) {
   let kind = '', query = '', where = 'all';
-  const names = { presets: 'Presets', scenes: 'Scenes', palettes: 'Palettes' };
+  const names = { presets: 'Presets', scenes: 'Scenes', effects: 'Picture effects', logo: 'Logo effects', palettes: 'Palettes' };
+  /** Galleries with live pictures: which parameter, its names, and what is chosen now. */
+  const galleries = {
+    effects: [['picture', 'First effect', PHOTO_MODES, () => (Math.round(values.picture) || (values.scene === 4 ? Math.round(values.mode) : 0)) - 1], ['picture2', 'On top of it', ['None', ...PHOTO_MODES.slice(1)], () => Math.max(0, Math.round(values.picture2) - 1)]],
+    logo: [['logoMaterial', 'Made of', MATERIALS, () => Math.round(values.logoMaterial)], ['logoMotion', 'Moves like', MOTIONS, () => Math.round(values.logoMotion)]],
+  };
+  const parts = { effects: 0, logo: 0 }, shots = new Map();
+  let filling = 0, hovering = 0;
+
+  /** Pictures appear one by one, as their effects get ready. Those already made are kept until the photo or logo changes. */
+  async function fill(cards, target) {
+    const mine = ++filling, key = actions.sourceKey(target.replace('2', ''));           // both picture lists show the same effects
+    if (shots.key !== key) { shots.clear(); shots.key = key; }
+    const waiting = [];
+    for (const { canvas, index } of cards) {
+      const done = shots.get(index);
+      if (done) { canvas.getContext('2d').putImageData(done, 0, 0); canvas.dataset.ready = true; } else waiting.push({ canvas, index });
+    }
+    // A few are built at once; the picture behind keeps moving.
+    await Promise.all(Array.from({ length: 6 }, async () => { while (waiting.length && mine === filling && kind) { const { canvas, index } = waiting.shift();
+      await actions.preview.prepare(target, index);
+      if (mine !== filling || !kind) return;
+      const image = actions.preview.draw(target, index, false);
+      shots.set(index, image);
+      canvas.getContext('2d').putImageData(image, 0, 0);
+      canvas.dataset.ready = true;
+      await new Promise((ok) => { requestAnimationFrame(ok); });
+    } }));
+  }
+  /** Under the pointer it moves with the music. */
+  function hover(canvas, target, index) {
+    const mine = ++hovering;
+    let last = 0;
+    const step = (now) => {
+      if (mine !== hovering || !kind || !canvas.isConnected) return;
+      if (now - last > 32) { last = now; canvas.getContext('2d').putImageData(actions.preview.draw(target, index, true), 0, 0); }
+      requestAnimationFrame(step);
+    };
+    if (shots.has(index)) requestAnimationFrame(step);
+  }
+  function gallery() {
+    const [target, , list, now] = galleries[kind][parts[kind]], cards = [];
+    const items = list.map((name, index) => {
+      if (!name.toLowerCase().includes(query.toLowerCase())) return null;
+      const canvas = h('canvas.picture', { width: PREVIEW_W, height: PREVIEW_H });
+      cards.push({ canvas, index });
+      return h('div.item', { 'data-on': index === now() }, h('button', { type: 'button', onclick: () => { actions.useEffect(target, index); draw(); }, onpointerenter: () => hover(canvas, target, index), onpointerleave: () => { hovering++; } }, canvas, h('span', {}, name)));
+    }).filter(Boolean);
+    queueMicrotask(() => fill(cards, target));
+    return items;
+  }
   const picture = (index) => { const i = h('i.picture'); if (index >= 0) { i.style.backgroundImage = `url(${thumbs})`; i.style.backgroundSize = '600% auto'; i.style.backgroundPosition = `${(index % 6) * 20}% ${thumbs.rows > 1 ? (Math.floor(index / 6) * 100) / (thumbs.rows - 1) : 0}%`; } return i; };
 
   function presetCard(p) {
@@ -349,9 +416,10 @@ export function createBrowser(root, app, actions, thumbs) {
       h('div', {}, link(star ? '★' : '☆', () => changeLibrary((l) => { l.favourites = star ? l.favourites.filter((x) => x !== p.name) : [...l.favourites, p.name]; }).then(draw), { 'aria-label': star ? `Remove ${p.name} from favourites` : `Add ${p.name} to favourites` }), pin, remove));
   }
 
-  function draw() {
+  function draw(top = false) {
     if (!kind) return;
-    const scroll = root.querySelector('.grid')?.scrollTop ?? 0, match = (s) => s.toLowerCase().includes(query.toLowerCase());
+    hovering++;
+    const scroll = top === true ? 0 : root.querySelector('.grid')?.scrollTop ?? 0, match = (s) => s.toLowerCase().includes(query.toLowerCase());
     const places = [['all', 'All'], ['favourites', 'Favourites'], ...actions.folders().map((f) => [`folder:${f}`, f]), ...SCENES.map((s, i) => [`scene:${i}`, s])];
     let items = [], bar = [];
     if (kind === 'presets') {
@@ -362,6 +430,10 @@ export function createBrowser(root, app, actions, thumbs) {
         h('label', {}, 'Glide', choice('Glide between presets', [[0, 'Off'], [250, '¼ s'], [1000, '1 s'], [3000, '3 s'], [8000, '8 s']], app.doc.morph ?? 0, (v) => { app.doc.morph = Number(v); actions.save(); })),
         link('Save this look…', saveForm), link('Open file…', () => send('loadPreset')), link('Save to file…', () => send('savePreset', { name: app.doc.preset || 'My preset', json: actions.presetJson() })), library.presets.length > 0 && link('Back up all…', actions.backUp, { title: 'Your presets, favourites and MIDI assignments in one file. Open file… brings them back.' }),
         library.hidden.length > 0 && link('Bring back removed presets', () => changeLibrary((l) => { l.hidden = []; }).then(draw))];
+    } else if (galleries[kind]) {
+      items = gallery();
+      bar = [h('div.segmented', { role: 'group', 'aria-label': 'Which effect' }, ...galleries[kind].map(([, label], i) => h('button', { type: 'button', 'aria-pressed': i === parts[kind], onclick: () => { parts[kind] = i; draw(true); } }, label))),
+        h('span.note', {}, kind === 'logo' ? 'Pick one of each. They work in every scene. Point at one to see it move.' : actions.hasPicture() ? 'Pick one, or one of each. Point at one to see it move.' : 'Shown on your logo until you drop a photo or video.')];
     } else if (kind === 'scenes') {
       const first = SCENES.map((_, i) => allFactory().findIndex((p) => p.params.scene === i));
       items = SCENES.map((s, i) => match(s) && h('div.item', { 'data-on': i === Math.round(values.scene), oncontextmenu: (e) => actions.menu(e, `scene:${i}`) }, h('button', { type: 'button', onclick: () => { actions.goScene(i); draw(); } }, picture(first[i]), h('span', {}, s)))).filter(Boolean);
@@ -388,7 +460,7 @@ export function createBrowser(root, app, actions, thumbs) {
   }
 
   const allFactory = () => actions.factory;
-  const open = (next) => { if (kind !== next) query = ''; kind = next; root.hidden = false; draw(); };
+  const open = (next) => { if (next.endsWith('2')) { next = next.slice(0, -1); parts[next] = 1; } else if (next in parts && kind !== next) parts[next] = 0; if (kind !== next) query = ''; kind = next; root.hidden = false; draw(); };
   const close = () => { kind = ''; root.hidden = true; };
-  return { open, close, draw, get isOpen() { return !!kind; }, toggle(next) { if (kind === next) close(); else open(next); } };
+  return { open, close, draw, get isOpen() { return !!kind; }, toggle(next) { if (kind && kind === next.replace(/2$/, '')) close(); else open(next); } };
 }

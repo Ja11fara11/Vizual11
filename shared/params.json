@@ -56,5 +56,21 @@
   { "id": "textX", "name": "Text X", "type": "float", "min": -1, "max": 1, "default": 0, "group": "Text", "mod": true, "since": 2 },
   { "id": "textY", "name": "Text Y", "type": "float", "min": -1, "max": 1, "default": -0.6, "group": "Text", "mod": true, "since": 2 },
   { "id": "inputGain", "name": "Input Gain", "type": "float", "min": -24, "max": 24, "default": 0, "group": "Response", "unit": "dB", "since": 2 },
-  { "id": "presetSlot", "name": "Preset Slot", "type": "int", "min": 0, "max": 128, "default": 0, "group": "Hidden", "since": 2 }
+  { "id": "presetSlot", "name": "Preset Slot", "type": "int", "min": 0, "max": 128, "default": 0, "group": "Hidden", "since": 2 },
+  { "id": "picture", "name": "Picture Effect", "type": "int", "min": 0, "max": 100, "default": 0, "group": "Picture effect", "since": 3 },
+  { "id": "picture2", "name": "Second Picture Effect", "type": "int", "min": 0, "max": 100, "default": 0, "group": "Picture effect", "since": 3 },
+  { "id": "picture2Amount", "name": "Second Effect Amount", "type": "float", "min": 0, "max": 1, "default": 0.7, "group": "Picture effect", "mod": true, "since": 3 },
+  { "id": "logoMaterial", "name": "Logo Material", "type": "choice", "options": ["Off", "Chrome", "Neon", "Fire", "Smoke", "Hologram", "Marble", "Picture", "Ink", "Contours", "Dots", "Glitter", "Fur"], "default": 0, "group": "Logo effect", "since": 3 },
+  { "id": "logoMaterialAmount", "name": "Material Amount", "type": "float", "min": 0, "max": 1, "default": 0.8, "group": "Logo effect", "mod": true, "since": 3 },
+  { "id": "logoMotion", "name": "Logo Motion", "type": "choice", "options": ["Off", "Liquid", "Melt", "Shatter", "Ripple", "Jelly", "Twist", "Slices", "Pixels", "Dust", "Spikes", "3D Turn", "Equaliser", "Echo", "Fold", "Bubbles", "Tear"], "default": 0, "group": "Logo effect", "since": 3 },
+  { "id": "logoMotionAmount", "name": "Motion Amount", "type": "float", "min": 0, "max": 1, "default": 0.6, "group": "Logo effect", "mod": true, "since": 3 },
+  { "id": "logoGrain", "name": "Logo Effect Size", "type": "float", "min": 0, "max": 1, "default": 0.5, "group": "Logo effect", "mod": true, "since": 3 },
+  { "id": "shake", "name": "Shake", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Moves", "mod": true, "since": 3 },
+  { "id": "punch", "name": "Zoom Hit", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Moves", "mod": true, "since": 3 },
+  { "id": "sway", "name": "Sway", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Moves", "mod": true, "since": 3 },
+  { "id": "buzz", "name": "Buzz", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Moves", "mod": true, "since": 3 },
+  { "id": "split", "name": "Colour Split", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Moves", "mod": true, "since": 3 },
+  { "id": "flash", "name": "Flash", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Moves", "mod": true, "since": 3 },
+  { "id": "time", "name": "Time Effect", "type": "choice", "options": ["Off", "Echo", "Stutter", "Rewind", "Freeze", "Slices", "Rings", "Video Wall", "Motion Only"], "default": 0, "group": "Time", "since": 3 },
+  { "id": "timeAmount", "name": "Time Amount", "type": "float", "min": 0, "max": 1, "default": 0.5, "group": "Time", "mod": true, "since": 3 }
 ]

@@ -54,22 +54,40 @@ export class Picture {
     this.texture.needsUpdate = true;
   }
 
+  /** Where the clip is, for a moment of the song: its speed, and a jump to somewhere else on every few kicks. */
+  at(seconds, { speed = 1, cut = 0 } = {}, hits = 0) {
+    const n = cut ? Math.floor(hits / cut) : 0, jump = n ? Math.abs(Math.sin(n * 12.9898 + 4.1) * 43758.5453) % 1 : 0;       // the same jumps in the preview and in the finished video
+    return seconds * speed + jump * this.video.duration;
+  }
+
   /** Offline renders need the exact frame for each moment, not whatever is playing. */
-  async seek(seconds) {
+  async seek(seconds, how, hits) {
     const v = this.video;
     if (!v || this.stream || !(v.duration > 0)) return;
     v.pause();
-    const t = seconds % v.duration;
+    const t = this.at(seconds, how, hits) % v.duration;
     if (Math.abs(v.currentTime - t) > 0.002) await new Promise((ok) => { const done = () => { clearTimeout(timer); ok(); }, timer = setTimeout(done, 2000); v.addEventListener('seeked', done, { once: true }); v.currentTime = t; });
     this.texture.needsUpdate = true;
   }
   /** Keeps a clip in step with its own sound, playing as the song. */
-  follow(seconds, playing) {
+  follow(seconds, playing, how, hits) {
     const v = this.video;
     if (!v || this.stream || !(v.duration > 0)) return;
-    const t = seconds % v.duration, off = Math.abs(v.currentTime - t);
+    v.playbackRate = how?.speed ?? 1;
+    const t = this.at(seconds, how, hits) % v.duration, off = Math.abs(v.currentTime - t);
     if (playing === v.paused) { if (playing) v.play().catch(() => {}); else v.pause(); }
     if (Math.min(off, v.duration - off) > (playing ? 0.12 : 0.03) && !v.seeking) v.currentTime = t;
+  }
+  /** With nothing to follow, the clip runs by itself and only jumps. */
+  wander(how, hits) {
+    const v = this.video;
+    if (!v || this.stream || !(v.duration > 0)) return;
+    v.playbackRate = how?.speed ?? 1;
+    const n = how?.cut ? Math.floor(hits / how.cut) : 0;
+    if (v.seeking) return;                                      // a slow computer skips a cut rather than never arriving
+    if (n !== this.jumped && this.jumped !== undefined) v.currentTime = this.at(0, how, hits) % v.duration;
+    this.jumped = n;
+    if (v.paused) v.play().catch(() => {});
   }
   resume() { this.video?.play().catch(() => {}); }
 

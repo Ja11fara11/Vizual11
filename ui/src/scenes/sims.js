@@ -21,7 +21,7 @@ export class Growth {
         float feed = mix(0.030, 0.055, uShape), kill = mix(0.0625, 0.0622, uShape), rate = c.r * c.g * c.g;
         c += vec2(1.0 * lap.r - rate + feed * (1.0 - c.r), 0.5 * lap.g + rate - (feed + kill) * c.g);
         vec2 l = rot(uRot) * (p - uPos) / (0.62 * uScale);
-        float logo = logoAt(l).a * step(max(abs(l.x), abs(l.y)), 1.0);
+        float logo = logoAt(l).a * boxed(l);
         c.g = max(c.g, uSeed * (0.35 * step(0.5, logo) * step(0.6, hash(floor(vUv / e / 5.0) + uSeed)) + 0.5 * step(length(p - 1.1 * vec2(sin(uStep * 2.4), cos(uStep * 3.9))), 0.06)));
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 0.0, 1.0);
       }`);
@@ -101,7 +101,7 @@ export class Swarm {
           p.xz = rot(turn) * p.xz; p.yz = rot(mix(0.42, 0.12 * sin(uT * 0.31) * uCam, logoish)) * p.yz;
           float z = 3.2 - p.z - 0.25 * uCam * uPunch;
           vec2 q = p.xy * 3.0 / z + uPos;
-          vec3 own = mix(ramp(seed.x + 0.04 * uStep), logoColour * logoColour, logoish);
+          vec3 own = mix(ramp(seed.x + 0.04 * uStep), uRoom > 1.0 ? textureLod(tLogo, logoPoint / uRoom * 0.5 + 0.5, 1.0).rgb : logoColour * logoColour, logoish);
           vColor = own * (0.16 + 0.35 * uLevel + 0.5 * uKick * seed.z + 0.8 * step(0.985, seed.w) * uBands.w) * mix(1.0, uOpacity, logoish);
           gl_PointSize = min(uRes.x, uRes.y) / 1080.0 * mix(1.6, 5.0, uDetail * (0.4 + seed.w)) * 3.0 / max(0.5, z);
           gl_Position = vec4(q * min(uRes.x, uRes.y) / uRes, 0.0, z > 0.2 ? 1.0 : 0.0);

@@ -5,8 +5,9 @@ import { buildLogo, fromFile } from './logo.js';
 import { FLOATS, audio, clock, fromFeatures, fromMessage, tempoOf } from './audio.js';
 import { SCENES, byId, values } from './params.js';
 import { api, connect, frameChannel, native, on, role, send } from './bridge.js';
-import { pixels } from './ratio.js';
+import { nearestRatio, parseRatio, pixels } from './ratio.js';
 import { createBrowser, createPanel } from './ui.js';
+import { Preview } from './preview.js';
 import { Picture, blobOf, kindOf, store } from './media.js';
 import { emptyText, linesOf } from './text.js';
 import { EXAMPLES } from './scenes/custom.js';
@@ -154,6 +155,7 @@ const midi = createMidi({
   },
 });
 
+const showsPicture = () => values.scene === 4 || values.layer === 5;
 const actions = {
   save, setParam, applyPalette, loadLogo, layout, toast, touched, looks, midi, folders, factory: PRESETS,
   get timeline() { return timeline; },
@@ -183,6 +185,17 @@ const actions = {
   presetJson: () => JSON.stringify({ format: 'vizual11-preset', version: 2, ...looks.snapshot(), palette: app.doc.palette ?? app.autoPalette }, null, 2),
   goScene(i) { const next = (Math.round(i) + SCENES.length) % SCENES.length; if (next === values.scene) return; looks.remember(); app.doc.preset = ''; setParam('scene', next); panel.refresh(); save(); },
   browse: (kind) => browser.toggle(kind),
+  hasPicture: () => !!engine.photo.texture,
+  get preview() { return (app.preview ??= new Preview(engine)); },
+  sourceKey: (kind) => `${kind}:${kind.startsWith('picture') ? app.mediaKey : ''}:${app.doc.logo?.name}:${app.doc.logo?.data?.length}:${app.doc.ink}`,
+  /** From the gallery. A new effect starts from its own best amounts, but keeps what is around it. */
+  useEffect(kind, index) {
+    looks.remember();
+    if (kind === 'picture2') change({ picture2: index + 1 });
+    else if (kind === 'picture') { const next = { picture: index + 1 }; if (!showsPicture()) Object.assign(next, { scene: 4, logoOpacity: 0 }); if (index && values.intensity < 0.3) next.intensity = 0.7; change(next); }
+    else { const next = { [kind]: index }; if (index && values.logoOpacity < 0.3) next.logoOpacity = 1; if (index && values[`${kind}Amount`] < 0.1) next[`${kind}Amount`] = byId[`${kind}Amount`].default; change(next); }
+    touched(); panel.refresh(); save();
+  },
 
   async useMedia(file) {
     const kind = kindOf(file.name);
@@ -192,9 +205,19 @@ const actions = {
       const item = await store(file);
       if (kind === 'font') app.doc.text.own = item;
       else if (kind === 'model') { app.doc.model = item; if (values.scene !== 13 && values.layer !== 14) change({ scene: 13, mode: 1 }); }
-      else { app.doc.media = item; if (values.scene !== 4 && values.layer !== 5) change({ scene: 4, mode: 2, logoOpacity: 0 }); }
-      actions.extrasChanged(); panel.refresh(); toast(`${file.name} added.`);
+      else { app.doc.media = item; if (kind === 'video') await actions.startClip(item); else if (!showsPicture()) change({ scene: 4, picture: 2, logoOpacity: 0 }); }
+      actions.extrasChanged(); panel.refresh(); if (kind !== 'video') toast(`${file.name} added.`);
     } catch (e) { toast(e.message); }
+  },
+  /** A dropped clip moves to the music at once: to the song that is there, or else to its own sound. */
+  async startClip(item) {
+    if (!showsPicture()) change({ scene: 4, picture: 1, logoOpacity: 0, shake: 0.35, punch: 0.45, buzz: 0.4, split: 0.3, bloom: 0.2, vignette: 0.3 });
+    const video = h('video', { muted: true, src: URL.createObjectURL(await blobOf(item)) });
+    const [w, high] = await new Promise((ok) => { video.onloadedmetadata = () => ok([video.videoWidth, video.videoHeight]); video.onerror = () => ok([16, 9]); });
+    URL.revokeObjectURL(video.src);
+    const tall = high > w, own = app.hello.standalone && !app.track.name && !app.computerAudio;
+    if (tall !== (parseRatio(app.doc.export.ratio) < 1) && !busy()) actions.setRatio(tall ? '9:16' : '16:9');
+    if (own) { app.playSoon = true; await actions.useClipSound(); toast(`${item.name} moves to its own sound. Pick an effect, or drop another song.`, 7000); } else toast(`${item.name} moves to the music. Pick an effect under Look.`, 7000);
   },
   /** The clip's own sound becomes the song, and the picture stays in step with it. */
   async useClipSound() {
@@ -211,9 +234,10 @@ const actions = {
       app.newVersion = newer ? latest : ''; panel.refresh(); toast(newer ? `Version ${latest} is out.` : 'You have the newest version.');
     } catch { toast('GitHub could not be reached.'); }
   },
+  useClipShape() { const { photo } = engine; if (!photo.texture) return; actions.setRatio(nearestRatio(photo.aspect)); panel.refresh(); toast(`The video is now ${app.doc.export.ratio}.`, 1500); },
   clearMedia() { app.doc.media = null; actions.extrasChanged(); panel.refresh(); },
   clearModel() { app.doc.model = null; actions.extrasChanged(); panel.refresh(); },
-  useCamera(on) { app.doc.media = on ? { kind: 'camera', id: '', name: 'Camera', fit: false } : null; if (on && values.scene !== 4 && values.layer !== 5) change({ scene: 4, mode: 1, logoOpacity: 0 }); actions.extrasChanged(); panel.refresh(); },
+  useCamera(on) { app.doc.media = on ? { kind: 'camera', id: '', name: 'Camera', fit: false } : null; if (on && values.scene !== 4 && values.layer !== 5) change({ scene: 4, picture: 1, logoOpacity: 0, punch: 0.3, split: 0.2 }); actions.extrasChanged(); panel.refresh(); },
 
   stepLine(by) {
     const t = app.doc.text, n = linesOf(t).length, from = values.textLine || t.on, next = Math.max(0, Math.min(n, from + by));
@@ -326,7 +350,8 @@ function tick(now) {
     if (!clock.host) clock.bpm = tempoOf(kickTimes) || clock.bpm;
   }
   if (!isOutput) { midi.poll(); if (!busy()) { if (app.track.playing || app.moved) timeline.apply(timeline.position); app.moved = false; } if (app.exporting.state !== 'rendering') looks.tick(dt); }
-  if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip()) engine.photo.follow(timeline.position, app.track.playing);
+  if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip()) engine.photo.follow(timeline.position, app.track.playing, app.doc.media, engine.hits);
+  else if (app.doc.media?.kind === 'video' && app.exporting.state !== 'rendering' && !(isOutput && app.doc.media.song)) engine.photo.wander(app.doc.media, engine.hits);
   if (!busy() && !app.paused) {
     engine.render(dt, app.doc.mods);
     engine.present(canvas.width, canvas.height);
@@ -369,14 +394,14 @@ async function renderOffline({ session, fps, totalFrames }) {
     for (let i = 1; i < totalFrames; i++) if (features[i * FLOATS + 5] !== features[(i - 1) * FLOATS + 5]) kicks.push(i / fps);
     const live = { ...clock };
     Object.assign(clock, { bpm: tempoOf(kicks) || 120, playing: false });
-    const usesPhoto = () => engine.photo.video && (values.scene === 4 || values.layer === 5);
+    const usesPhoto = () => engine.photo.video && (values.scene === 4 || values.layer === 5 || values.logoMaterial === 7);
     engine.reset();
     // A few frames are in flight at once, which hides the latency of reading back and sending.
     const flight = [];
     let grabbed = Promise.resolve();
     for (let i = 0; i < totalFrames && active(); i++) {
       timeline.apply(from + i / fps, true);
-      if (usesPhoto()) await engine.photo.seek(from + i / fps);
+      if (usesPhoto()) await engine.photo.seek(from + i / fps, app.doc.media, engine.hits);
       fromFeatures(features, i);
       engine.render(1 / fps, app.doc.mods);
       if (i % 30 === 29) { const left = ((performance.now() - began) / (i + 1)) * (totalFrames - i) / 1000; app.timeLeft = `, ${left > 90 ? `${Math.round(left / 60)} min` : `${Math.ceil(left)} s`} left`; }
@@ -427,7 +452,7 @@ on('frame', (m) => {
     if (!isOutput && m.p.presetSlot !== undefined) loadSlot(m.p.presetSlot);
   }
   if (m.c) Object.assign(clock, { bpm: m.c[0], beat: m.c[1], playing: m.c[2], host: true });
-  if (isOutput && m.t !== undefined && app.doc.media?.song) { engine.photo.follow(m.t, m.t !== app.lastT); app.lastT = m.t; }
+  if (isOutput && m.t !== undefined && app.doc.media?.song) { engine.photo.follow(m.t, m.t !== app.lastT, app.doc.media, engine.hits); app.lastT = m.t; }
   if (m.t !== undefined && timeline) { if (Math.abs(m.t - timeline.position) > 0.2) app.moved = true; timeline.position = m.t; }
   if (m.m && !isOutput) m.m.forEach(midi.receive);
   if (app.exporting.state === 'rendering' && !isOutput) return;      // features come from the file instead
@@ -437,7 +462,9 @@ on('frame', (m) => {
 on('recovered', (m) => toast(`The last recording was cut off. It was saved as ${m.file}`, 20000));
 on('spout', (m) => { app.spout = m.on; layout(); });
 on('hello', (m) => { app.hello = m; app.computerAudio = m.computerAudioOn; panel?.refresh(); });
-on('track', (m) => { app.track = m.track; timeline?.refresh(); if (m.track.error) toast(m.track.error, 9000); panel?.refreshExport(); });
+on('track', (m) => { app.track = m.track; timeline?.refresh(); if (m.track.error) toast(app.playSoon ? 'This clip has no sound that can be read. Drop a song to go with it.' : m.track.error, 9000);
+  if (app.playSoon && !m.track.loading) { app.playSoon = false; if (!m.track.error && m.track.name && !m.track.playing) send('play'); }
+  panel?.refreshExport(); });
 on('output', (m) => { app.outputOpen = m.open; layout(); panel?.refreshExport(); });
 on('document', () => loadDocument().catch(() => {}));
 on('preset', (m) => {
@@ -496,7 +523,7 @@ const scenes = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`Digit${
 const shortcuts = isOutput
   ? { KeyO: () => send('windowClose'), Escape: () => send('windowClose'), KeyF: () => send('windowFill') }
   : {
-    ...scenes, KeyG: actions.togglePanel, KeyR: actions.record, KeyO: () => send('toggleOutput'), KeyQ: () => browser.toggle('presets'), KeyP: () => browser.toggle('palettes'), KeyX: () => looks.shuffle(), KeyN: looks.diceScene, KeyL: looks.diceLook,
+    ...scenes, KeyG: actions.togglePanel, KeyR: actions.record, KeyO: () => send('toggleOutput'), KeyQ: () => browser.toggle('presets'), KeyP: () => browser.toggle('palettes'), KeyV: () => browser.toggle('effects'), KeyM: () => browser.toggle('logo'), KeyX: () => looks.shuffle(), KeyN: looks.diceScene, KeyL: looks.diceLook,
     KeyU: looks.undo, KeyB: looks.swap, KeyK: actions.togglePause, KeyS: actions.still, KeyA: actions.nextRatio, KeyC: () => actions.useCamera(app.doc.media?.kind !== 'camera'), KeyZ: actions.toggleTimeline, KeyH: actions.toggleHelp,
     KeyD: () => { app.debug = !app.debug; $('debug').hidden = !app.debug; }, KeyE: () => { if (values.scene !== 14) actions.goScene(14); actions.toggleEditor(); }, KeyF: () => send('fullscreen'),
     ArrowLeft: () => actions.goScene(values.scene - 1), ArrowRight: () => actions.goScene(values.scene + 1), BracketLeft: () => actions.stepLine(-1), BracketRight: () => actions.stepLine(1),
@@ -545,7 +572,7 @@ if (!isOutput) {
   panel = createPanel($('panel'), app, actions, audio);
   browser = createBrowser($('browser'), app, actions, Object.assign(new String(THUMBS), { rows: Math.ceil(PRESETS.length / 6) }));
   $('help').replaceChildren(h('h2', {}, 'Shortcuts'), h('p.note', {}, 'In a DAW, hold Shift with every letter and number.'), h('dl', {}, ...[
-    ['Q', 'Presets, scenes, palettes'], ['X', 'Shuffle scene and colours'], ['N', 'Vary this scene'], ['L', 'Vary effects and colours'], ['U', 'Undo'], ['B', 'Compare with the look before'], ['← →  1–0', 'Change scene'], ['P', 'Palettes'],
+    ['Q', 'Presets, scenes, palettes'], ['X', 'Shuffle scene and colours'], ['N', 'Vary this scene'], ['L', 'Vary effects and colours'], ['U', 'Undo'], ['B', 'Compare with the look before'], ['← →  1–0', 'Change scene'], ['P', 'Palettes'], ['V', 'Picture effects'], ['M', 'Logo effects'],
     ['R', 'Record'], ['S', 'Save a still'], ['A', 'Next video shape'], ['O', 'Output window'], ['F', 'Fill the screen (app and output window)'], ['K', 'Pause the picture'], ['C', 'Camera'], ['E', 'Shader code'], ['[  ]', 'Previous, next text line'],
     ['Space', 'Play the song (app)'], ['Z', 'Timeline (app)'], ['G', 'Show or hide the panel'], ['D', 'Speed and levels'], ['H', 'This list'],
   ].flatMap(([k, what]) => [h('dt', {}, k), h('dd', {}, what)])), h('button.link', { type: 'button', onclick: actions.toggleHelp }, 'Close'));

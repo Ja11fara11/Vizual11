@@ -6,6 +6,8 @@ import { live, modulate, resetModulation, values } from './params.js';
 import { SCENE_INFO } from './scenes/index.js';
 import { Effects } from './effects.js';
 import { Picture } from './media.js';
+import { PHOTO_MODES } from './scenes/photo.js';
+import { LogoFx } from './logofx.js';
 import { TextLayer, emptyText } from './text.js';
 
 const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -31,15 +33,15 @@ export class Engine {
     this.audioTexture.minFilter = this.audioTexture.magFilter = THREE.LinearFilter;
 
     // Blurred alpha in two widths: its slope is the glass normal, its value a glow.
-    this.fieldPass = pass({ tLogo: { value: null } }, /* glsl */`
-      varying vec2 vUv; uniform sampler2D tLogo;
+    this.fieldPass = pass({ tLogo: { value: null }, uZoom: { value: 1 }, uTaps: { value: 96 } }, /* glsl */`
+      varying vec2 vUv; uniform sampler2D tLogo; uniform float uZoom; uniform int uTaps;
       float blur(float radius, float lod) {
         float sum = 0.0;
-        for (int i = 0; i < 96; i++) {
-          float r = sqrt((float(i) + 0.5) / 96.0), a = float(i) * 2.39996;
-          sum += textureLod(tLogo, vUv + radius * r * vec2(cos(a), sin(a)), lod).a;
+        for (int i = 0; i < uTaps; i++) {
+          float r = sqrt((float(i) + 0.5) / float(uTaps)), a = float(i) * 2.39996;
+          sum += textureLod(tLogo, vUv + radius * uZoom * r * vec2(cos(a), sin(a)), lod).a;
         }
-        return sum / 96.0;
+        return sum / float(uTaps);
       }
       void main() { gl_FragColor = vec4(blur(0.018, 2.0), blur(0.11, 4.0), 0.0, 1.0); }`);
 
@@ -85,14 +87,16 @@ export class Engine {
       uPal: { value: this.palette }, uBg: { value: this.background }, uRes: { value: new THREE.Vector2(4, 4) },
       uT: { value: 0 }, uKick: { value: 0 }, uBands: { value: new THREE.Vector4() }, uLevel: { value: 0 }, uPunch: { value: 0 },
       uIntensity: { value: 0 }, uScale: { value: 1 }, uRot: { value: 0 }, uSym: { value: 6 }, uCam: { value: 0 }, uWidth: { value: 0 },
-      uShape: { value: 0.5 }, uDetail: { value: 0.5 }, uStep: { value: 0 }, uOpacity: { value: 1 }, uPos: { value: new THREE.Vector2() }, uMode: { value: 0 },
+      uShape: { value: 0.5 }, uDetail: { value: 0.5 }, uStep: { value: 0 }, uOpacity: { value: 1 }, uPos: { value: new THREE.Vector2() }, uMode: { value: 0 }, uRoom: { value: 1 },
     };
+    this.ages = { value: new THREE.Vector4(9, 9, 9, 9) };                         // seconds since each of the last four kicks
     /** Parts of the saved project that are drawn: text, media, model, shader, logoClean. */
     this.extras = { text: emptyText() };
     this.photo = new Picture();
     this.swipe = { value: 1 };
     this.text = new TextLayer((m) => this.onProblem?.(m));
     this.effects = new Effects(this);
+    this.logoFx = new LogoFx(this);
     this.scenes = [];         // built on first use
     this.reset();
   }
@@ -110,10 +114,20 @@ export class Engine {
   setLogo(logo) {
     this.logo?.dispose();
     this.logo = logo;
-    this.shared.tLogo.value = this.fieldPass.material.uniforms.tLogo.value = logo.texture;
+    this.logoFx.setLogo(logo);
+    this.showLogo(logo.texture, 1, 96);
+    this.each((s) => s.setLogo?.(logo));
+  }
+
+  /** What the scenes take for the logo, how far that picture reaches, and its blurred copy. */
+  showLogo(texture, room, taps) {
+    const f = this.fieldPass.material.uniforms;
+    this.shared.tLogo.value = f.tLogo.value = texture;
+    this.shared.uRoom.value = room;
+    f.uZoom.value = 1 / room; f.uTaps.value = taps;
     this.renderer.setRenderTarget(this.field);
     this.fieldPass.render(this.renderer);
-    this.each((s) => s.setLogo?.(logo));
+    this.changed = room !== 1;
   }
 
   setPalette(hex) {
@@ -146,7 +160,9 @@ export class Engine {
   reset() {
     this.time = this.spin = this.frame = this.punch = this.hueTurn = this.hits = this.step = 0;
     resetModulation();
+    this.ages.value.set(9, 9, 9, 9);
     this.text.reset();
+    this.logoFx.reset();
     this.effects.reset();
     this.each((s) => s.reset?.());
   }
@@ -178,7 +194,9 @@ export class Engine {
     u.uDetail.value = live.detail;
     u.uOpacity.value = live.logoOpacity;
     u.uPos.value.set(live.logoX, live.logoY).multiply(u.uRes.value).divideScalar(Math.min(u.uRes.value.x, u.uRes.value.y));
-    if (hit) this.hits++;
+    const a = this.ages.value;
+    a.addScalar(dt);
+    if (hit) { this.hits++; a.set(0, a.x, a.y, a.z); }
     this.step += (this.hits - this.step) * (1 - Math.exp(-dt * 9));      // counts kicks, gliding between them
     u.uStep.value = this.step;
     for (let i = 0; i < WAVE; i++) {
@@ -188,15 +206,27 @@ export class Engine {
     }
     this.audioTexture.needsUpdate = true;
 
-    const context = { dt, hit, time: this.time, u }, fx = this.effects, info = SCENE_INFO[live.scene];
+    const context = { dt, hit, time: this.time, u, picture: null }, fx = this.effects, info = SCENE_INFO[live.scene];
+    // A logo nobody sees is not worth changing.
+    const hidden = live.logoOpacity <= 0 && live.scene === 4 && this.photo.texture, short = Math.min(this.picture.width, this.picture.height);
+    const mark = hidden ? null : this.logoFx.run(dt, hit, { material: live.logoMaterial, motion: live.logoMotion, madeAmount: live.logoMaterialAmount, movedAmount: live.logoMotionAmount, grain: live.logoGrain }, short < 200 ? 512 : short <= 800 ? 1024 : short <= 1500 ? 1536 : 2048);
+    if (mark) this.showLogo(mark.texture, mark.room, 32); else if (this.changed) this.showLogo(this.logo.texture, 1, 96);
+    const effectOf = (mode) => ({ first: Math.min(live.picture || mode, PHOTO_MODES.length) - 1, second: live.picture2 > 1 ? Math.min(live.picture2, PHOTO_MODES.length) - 1 : 0, amount: live.picture2Amount });
+    context.picture = effectOf(live.mode);
     u.uMode.value = Math.min(live.mode, info.modes?.length ?? 1) - 1;
+    // The tunnel's logo is solid geometry, which cannot melt. While an effect is on, the flat one stands in for it.
+    const stand = mark && live.scene === 1, seen = u.uOpacity.value;
+    if (stand) u.uOpacity.value = 0;
     this.scene(live.scene).render(this.renderer, this.hdr, context);
+    u.uOpacity.value = seen;
     let out = this.hdr;
 
-    let logoShown = !info.make.overlay;
+    let logoShown = !info.make.overlay && !stand;
     if (live.layer > 0 && live.layerOpacity > 0) {
       const second = SCENE_INFO[live.layer - 1];
       u.uMode.value = Math.min(live.layerMode, second.modes?.length ?? 1) - 1;
+      if (live.scene === 4) context.picture = { first: Math.min(live.layerMode, PHOTO_MODES.length) - 1, second: 0, amount: 0 };       // two pictures: this one keeps to its own mode
+      else context.picture = effectOf(live.layerMode);
       u.uRes.value.set(fx.layer.width, fx.layer.height);
       this.scene(live.layer - 1, 'layer').render(this.renderer, fx.layer, context);
       u.uRes.value.set(this.picture.width, this.picture.height);
@@ -208,7 +238,7 @@ export class Engine {
     const drawText = () => fx.draw(fx.words, out, { tText: this.text.texture, uAlpha: live.textOpacity, uSize: live.textSize * (1 + 0.04 * u.uKick.value), uAt: fx.words.material.uniforms.uAt.value.set(live.textX, live.textY) });
     if (this.extras.logoClean === false) drawLogo();         // through the effects, or on top of them
     if (words && !text.clean) drawText();
-    out = fx.run(out, dt, live);
+    out = fx.run(out, dt, live, hit);
     drawLogo();
 
     if (fx.dissolve > 0) {

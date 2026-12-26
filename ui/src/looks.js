@@ -10,6 +10,9 @@ const LOGO_PLACE = ['logoX', 'logoY'];
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const between = (a, b) => a + Math.random() * (b - a);
 
+/** The picture scene has a parameter of its own, because its list outgrew Mode. */
+const anyMode = (scene) => { const n = SCENE_INFO[scene].modes?.length ?? 1; return scene === 4 ? { picture: 2 + Math.floor(Math.random() * (n - 1)) } : { mode: 1 + Math.floor(Math.random() * n) }; };
+
 export function createLooks(app, { change, document, dissolve }) {
   const history = [];
   let previous = null, glide = null, bag = [], cycle = { every: 'off', what: 'presets' }, since = 0, kicks = 0, lastKick = 0, lastBar = null;
@@ -58,13 +61,14 @@ export function createLooks(app, { change, document, dissolve }) {
       dissolve(fade);
       app.doc.palette = pick(PALETTES).colours;
       app.doc.preset = '';
-      change({ scene: next, mode: 1 + Math.floor(Math.random() * (SCENE_INFO[next].modes?.length ?? 1)) });
+      change({ scene: next, picture: 0, picture2: 0, ...anyMode(next) });
       document();
     },
     diceScene() {
       remember();
       const next = {}, info = SCENE_INFO[values.scene];
-      if (info.modes) next.mode = 1 + Math.floor(Math.random() * info.modes.length);
+      Object.assign(next, anyMode(values.scene));
+      if (values.scene === 4) next.picture2 = Math.random() < 0.3 ? 2 + Math.floor(Math.random() * (info.modes.length - 1)) : 0;
       for (const id of info.uses) next[id] = id === 'symmetry' ? Math.round(between(2, 16)) : id === 'speed' ? between(0.4, 1.5) : id === 'camera' ? between(0.1, 1.5) : between(0.1, 1);
       change(next); app.edited = true; document();
     },
@@ -74,7 +78,9 @@ export function createLooks(app, { change, document, dissolve }) {
       app.doc.palette = pick(PALETTES).colours;
       change({ bloom: between(0.25, 1.2), hue: 0, trails: maybe(0.45, between(0.1, 0.8), 0), chaos: maybe(0.3, between(0.1, 0.6), 0), brightness: between(0.9, 1.25), vignette: between(0.2, 0.8),
         mirror: maybe(0.33, pick([1, 2, 4, 6, 8]), 0), tiles: maybe(0.12, pick([2, 3]), 1), twist: maybe(0.2, between(-0.6, 0.6), 0), slice: maybe(0.12, between(0.2, 0.7), 0),
-        lens: maybe(0.3, between(0.2, 0.8), 0), lensStyle: pick([...byId.lensStyle.options.keys()]) });
+        lens: maybe(0.3, between(0.2, 0.8), 0), lensStyle: pick([...byId.lensStyle.options.keys()]),
+        logoMaterial: maybe(0.5, 1 + Math.floor(Math.random() * (byId.logoMaterial.options.length - 1)), 0), logoMotion: maybe(0.45, 1 + Math.floor(Math.random() * (byId.logoMotion.options.length - 1)), 0), logoMaterialAmount: between(0.6, 1), logoMotionAmount: between(0.3, 0.7), logoGrain: between(0.2, 0.8),
+        shake: maybe(0.25, between(0.1, 0.5), 0), punch: maybe(0.4, between(0.1, 0.5), 0), sway: maybe(0.25, between(0.2, 0.6), 0), split: maybe(0.25, between(0.2, 0.6), 0), time: maybe(0.2, 1 + Math.floor(Math.random() * 6), 0) });
       app.edited = true; document();
     },
 

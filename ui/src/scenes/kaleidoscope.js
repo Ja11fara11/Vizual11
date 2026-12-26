@@ -31,7 +31,7 @@ export class Kaleidoscope {
           float fade = smoothstep(0.0, 0.3, z) * smoothstep(1.0, 0.7, z);
           vec2 g = rot(float(i) * 1.1 + uT * 0.06) * q * scale + vec2(uT * 0.05, float(i) * 0.37);
           vec2 cell = abs(fract(g * 0.5) * 2.0 - 1.0), dx = dFdx(g), dy = dFdy(g);   // mirrored repeat has no seams
-          vec2 e = vec2(0.012, 0.0);
+          cell = (cell - 0.5) / mix(uRoom, 1.0, 0.4) + 0.5; vec2 e = vec2(0.012 / uRoom, 0.0);
           vec2 slope = vec2(texture2D(tField, cell + e.xy).r - texture2D(tField, cell - e.xy).r,
                             texture2D(tField, cell + e.yx).r - texture2D(tField, cell - e.yx).r);
           vec4 mark = textureGrad(tLogo, cell, dx, dy);
@@ -47,9 +47,9 @@ export class Kaleidoscope {
 
         // The clear logo, on a pool of shade so that it always reads.
         vec2 l = rot(uRot) * (p - uPos) / (0.62 * uScale * (1.0 + 0.09 * uKick));
-        float inside = step(max(abs(l.x), abs(l.y)), 1.0);
+        float inside = boxed(l);
         col *= 1.0 - 0.72 * uOpacity * smoothstep(1.25, 0.25, length(l));
-        col += uPal[0] * texture2D(tField, l * 0.5 + 0.5).g * inside * uOpacity * (0.10 + 0.5 * uKick);
+        col += uPal[0] * fieldAt(l).g * inside * uOpacity * (0.10 + 0.5 * uKick);
         vec4 logo = logoAt(l) * inside * uOpacity;
         gl_FragColor = vec4(logo.rgb * (1.0 + 0.35 * uKick) + col * (1.0 - logo.a), 1.0);
       }`);

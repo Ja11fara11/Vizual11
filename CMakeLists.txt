@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 # The interface needs the WebKit of macOS 13.3 (Safari 16.4).
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "")
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
-project(Vizual11 VERSION 2.2.1 LANGUAGES C CXX)
+project(Vizual11 VERSION 2.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

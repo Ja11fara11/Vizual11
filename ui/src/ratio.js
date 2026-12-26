@@ -19,3 +19,9 @@ export function pixels(size, ratio) {
   const fit = (v, step) => Math.round(v / step) * step;
   return { width: fit(r >= 1 ? short * r : short, 4), height: fit(r >= 1 ? short : short / r, 2) };
 }
+
+/** The listed shape closest to a picture's own, or exactly its own when none is close. */
+export function nearestRatio(aspect) {
+  const off = (r) => Math.abs(Math.log(parseRatio(r) / aspect)), best = RATIOS.map(([r]) => r).sort((a, b) => off(a) - off(b))[0];
+  return off(best) < 0.03 ? best : aspect >= 1 ? `${Math.round(aspect * 100)}:100` : `100:${Math.round(100 / aspect)}`;
+}
