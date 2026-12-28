@@ -51,7 +51,8 @@ const COMMON = /* glsl */`
   vec4 src(vec2 p) { return texture2D(tSrc, p / uIn * 0.5 + 0.5) * step(max(abs(p.x), abs(p.y)), uIn); }
   vec4 fine(vec2 p) { return textureLod(tSrc, p / uIn * 0.5 + 0.5, 0.0) * step(max(abs(p.x), abs(p.y)), uIn); }     // inside loops, where slopes mean nothing
   float sd(vec2 p) { return texture2D(tDist, p / ROOM * 0.5 + 0.5).r; }
-  vec2 grad(vec2 p) { const vec2 e = vec2(0.012, 0.0); vec2 g = vec2(sd(p + e.xy) - sd(p - e.xy), sd(p + e.yx) - sd(p - e.yx)); return g / max(length(g), 1e-4); }
+  vec2 slope(vec2 p, float r) { vec2 e = vec2(r, 0.0); vec2 g = vec2(sd(p + e.xy) - sd(p - e.xy), sd(p + e.yx) - sd(p - e.yx)); return g / max(length(g), 1e-4); }
+  vec2 grad(vec2 p) { return slope(p, 0.012); }
   float cover(float d) { return smoothstep(0.006, -0.006, d); }
   vec3 bright(vec3 c) { return c / max(0.25, max(c.r, max(c.g, c.b))); }
   /** The colour of the logo at its nearest edge, for things that grow out of it. */
@@ -62,7 +63,7 @@ const material = /* glsl */`
   vec4 make(vec2 p) {
     const int m = MODE; vec4 s = src(p); float d = sd(p), k = uKick, A = uAmt;
     if (m == 1) {                                             // liquid metal: rounded edges, and a room of light to reflect
-      vec2 g = grad(p); float w = mix(0.06, 0.26, uGrain), edge = clamp(1.0 + d / w, 0.0, 1.0);
+      vec2 g = (slope(p, 0.015) + 2.0 * slope(p, 0.03) + slope(p, 0.045)) / 4.0; float w = mix(0.06, 0.26, uGrain), edge = clamp(1.0 + d / w, 0.0, 1.0);       // over some distance, or the small steps of the edge show in the reflection
       vec2 flow = vec2(noise(p * 1.5 + uT * 0.25), noise(p * 1.5 - uT * 0.21 + 7.0)) - 0.5;
       vec3 n = normalize(vec3(g * edge * edge * 1.5 + p * 0.35 + flow * (0.9 + 0.9 * k + 0.6 * uBands.x), 1.0));
       float y = n.y + 0.35 * n.x + 0.12 * sin(uT * 0.4), v = 0.5 + 0.5 * sin(y * 5.5 + 0.6), horizon = smoothstep(0.30, 0.62, v);        // a studio: soft boxes above, a dark floor below
@@ -78,12 +79,16 @@ const material = /* glsl */`
       vec4 n = vec4(c + s.rgb * 0.05, clamp(core + halo * 0.35 + s.a * 0.35, 0.0, 1.0)); return mix(s, n, A);
     }
     if (m == 3) {                                             // tongues of flame, taller with the bass
-      float reach = A * mix(0.35, 0.95, uGrain) * (0.45 + 0.55 * uBands.x + 0.5 * k), t = uT * 1.5, heat = 0.0;
-      vec2 sway = vec2(fbm(p * 3.0 - vec2(0.0, t * 1.4)) - 0.5, 0.0) * 0.30 * A;
-      for (int i = 0; i < 14; i++) { float o = float(i) / 13.0; vec2 q = p + sway * o - vec2(0.0, reach * o); heat = max(heat, smoothstep(0.03, -0.05, sd(q)) * (1.0 - o)); }
-      float f = fbm(p * vec2(6.0, 3.2) - vec2(0.0, t * 2.4)); float flame = smoothstep(0.22, 0.95, heat * (0.45 + 1.15 * f)) * mix(1.0, 0.30 + 0.5 * smoothstep(0.45, 0.75, f), smoothstep(0.0, -0.10, d));
-      vec3 hot = bright(uPal[0]), c = mix(hot * vec3(0.55, 0.16, 0.10), hot, smoothstep(0.1, 0.5, flame)); c = mix(c, vec3(1.0, 0.92, 0.72), smoothstep(0.60, 1.0, flame) * 0.75);
-      vec4 fire = vec4(c * flame * (1.0 + 0.6 * k), min(1.0, flame * 0.9)); vec4 body = vec4(s.rgb * mix(1.0, 0.35 + 0.5 * f, A), s.a);
+      float reach = A * mix(0.35, 0.95, uGrain) * (0.45 + 0.55 * uBands.x + 0.5 * k), t = uT * 1.5, inside = smoothstep(0.010, -0.010, d), o = 0.0, step1 = 0.0, now = d, was = d;
+      vec2 way = vec2((fbm(p * 3.0 - vec2(0.0, t * 1.4)) - 0.5) * 0.34 * A + (noise(vec2(p.x * 2.0, p.y * 8.0 - t * 4.0)) - 0.5) * 0.16 * A, -reach); float pace = 1.0 / max(length(way), 1e-3);
+      for (int i = 0; i < 18; i++) { if (now < 0.008 || o >= 1.0) break; step1 = max(now * 0.9, 0.022) * pace; o += step1; was = now; now = sd(p + way * o); }       // down to where the logo begins: never further at once than its nearest edge is, so thin lines burn too
+      if (now < 0.008 && o > 0.0) o -= step1 * clamp((0.008 - now) / max(1e-4, was - now), 0.0, 1.0);
+      float h = now < 0.008 ? clamp(o, 0.0, 1.0) : 1.0, f = smoothstep(0.24, 0.76, fbm(p * vec2(5.5, 2.4) + vec2((fbm(p * 3.4 - vec2(3.0, t * 1.7)) - 0.5) * (0.8 + 1.6 * h), -t * 2.2)));
+      float heat = (1.0 - h) * smoothstep(0.02, -0.01, sd(p + way * (o + 0.03 * pace))), tongue = smoothstep(0.0, 0.62, heat - (1.0 - f) * (0.52 + 0.20 * smoothstep(0.0, 0.30, h))), within = 0.85 * smoothstep(0.42, 1.0, f * (0.66 + 0.45 * exp(d * 9.0)));
+      float flame = mix(tongue, max(within, tongue * smoothstep(-0.14, 0.0, d) * smoothstep(0.0, 0.7, grad(p).y)), inside), glow = flame * (0.40 + 0.62 * f);
+      vec3 hot = bright(uPal[0]), tip = min(vec3(1.0), pow(hot, vec3(0.28)) * vec3(1.0, 1.25, 0.9)), c = mix(hot * vec3(0.62, 0.30, 0.20), mix(hot, tip, 0.18), smoothstep(0.06, 0.45, glow)); c = mix(c, tip, smoothstep(0.42, 0.95, glow));
+      vec2 e = vec2(p.x * 11.0 + 0.7 * sin(p.y * 5.0 + t), p.y * 7.0 - t * 5.0), cell = floor(e); float spark = step(0.90, hash(cell)) * smoothstep(0.17, 0.03, length((fract(e) - 0.5 - 0.5 * (vec2(hash(cell + 3.0), hash(cell + 7.0)) - 0.5)) * vec2(1.0, 0.65))) * smoothstep(0.02, 0.25, heat) * (1.0 - inside);
+      vec4 fire = vec4(c * flame * (1.0 + 0.6 * k) + tip * spark * 1.6, min(1.0, flame * 0.9 + spark)), body = vec4(s.rgb * mix(vec3(1.0), (0.34 + 0.40 * f) * mix(vec3(1.0), hot, 0.75), A), s.a);
       return vec4(fire.rgb + body.rgb * (1.0 - fire.a * 0.8), max(fire.a, body.a));
     }
     if (m == 4) {                                             // the last frame drifts away and the logo feeds it
