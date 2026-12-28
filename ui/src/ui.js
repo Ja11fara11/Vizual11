@@ -260,7 +260,7 @@ export function createPanel(root, app, actions, audio) {
     const own = library.presets.some((p) => p.name === app.doc.preset);
     quick.replaceChildren(
       action('Shuffle', 'action:shuffle', () => looks.shuffle(), { title: 'New scene and colours (Shift+X)' }), action('Vary', 'action:diceScene', looks.diceScene, { title: 'New settings for this scene (Shift+N)' }),
-      action('Undo', 'action:undo', looks.undo, { disabled: !looks.canUndo(), title: 'Shift+U' }), h('button', { type: 'button', onclick: looks.swap, disabled: !looks.canUndo(), title: 'Compare with the look before (Shift+B)' }, 'A/B'),
+      action('Undo', 'action:undo', looks.undo, { disabled: !looks.undoName, title: 'Shift+U' }), h('button', { type: 'button', onclick: looks.swap, disabled: !looks.canSwap(), title: 'Compare with the look before (Shift+B)' }, 'A/B'),
       ...(app.edited && app.doc.preset ? [h('div.changed', {}, h('span.note', {}, 'Changed'), own && link('Update', () => actions.savePreset(app.doc.preset)), link('Revert', actions.revert))] : []));
     return null;
   }

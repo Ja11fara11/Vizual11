@@ -27,7 +27,7 @@ const isOutput = role === 'output';
 /** What is saved with the project, besides host parameters. */
 const emptyDoc = () => ({
   version: 1, logo: null, ink: 'auto', palette: null, mods: {}, preset: '', panel: true, tab: 'Look',
-  text: emptyText(), media: null, model: null, shader: null, logoClean: true, songs: {}, morph: 0, side: 'right',
+  text: emptyText(), media: null, model: null, shader: null, logoClean: true, songs: {}, cues: {}, knobs: [], marks: [], morph: 0, side: 'right',
   export: { size: 1080, ratio: '16:9', fps: 60, encoder: 'auto', framing: true },
 });
 const app = { doc: emptyDoc(), hello: {}, track: {}, exporting: { state: 'idle' }, autoPalette: [], outputOpen: false };
@@ -138,7 +138,8 @@ function setParam(id, value) {
 }
 
 const looks = createLooks(app, {
-  change, dissolve: (s) => engine.dissolve(s),
+  change, dissolve: (s) => engine.dissolve(s), prepare: (p, mods) => engine.prepare(p, mods),
+  async logo() { await applyLogo(); applyPalette(); },
   document(quiet) { applyPalette(); applyExtras(); if (quiet) return; save(); panel?.refresh(); browser?.draw(); },
 });
 let timeline = null, browser = null, lastSlot = 0;
@@ -184,14 +185,14 @@ const actions = {
     } catch { toast('The preset could not be saved.'); }
   },
   presetJson: () => JSON.stringify({ format: 'vizual11-preset', version: 2, ...looks.snapshot(), palette: app.doc.palette ?? app.autoPalette }, null, 2),
-  goScene(i) { const next = (Math.round(i) + SCENES.length) % SCENES.length; if (next === values.scene) return; looks.remember(); app.doc.preset = ''; setParam('scene', next); panel.refresh(); save(); },
+  goScene(i) { const next = (Math.round(i) + SCENES.length) % SCENES.length; if (next === values.scene) return; looks.remember(`Scene ${SCENES[next]}`, { big: true }); app.doc.preset = ''; setParam('scene', next); panel.refresh(); save(); },
   browse: (kind) => browser.toggle(kind),
   hasPicture: () => !!engine.photo.texture,
   get preview() { return (app.preview ??= new Preview(engine)); },
   sourceKey: (kind) => `${kind}:${kind.startsWith('picture') ? app.mediaKey : ''}:${app.doc.logo?.name}:${app.doc.logo?.data?.length}:${app.doc.ink}`,
   /** From the gallery. A new effect starts from its own best amounts, but keeps what is around it. */
   useEffect(kind, index) {
-    looks.remember();
+    looks.remember('Effect', { big: true });
     if (kind === 'picture2') change({ picture2: index + 1 });
     else if (kind === 'picture') { const next = { picture: index + 1 }; if (!showsPicture()) Object.assign(next, { scene: 4, logoOpacity: 0 }); if (index && values.intensity < 0.3) next.intensity = 0.7; change(next); }
     else { const next = { [kind]: index }; if (index && values.logoOpacity < 0.3) next.logoOpacity = 1; if (index && values[`${kind}Amount`] < 0.1) next[`${kind}Amount`] = byId[`${kind}Amount`].default; change(next); }

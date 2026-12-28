@@ -1,7 +1,7 @@
 import { api } from './bridge.js';
 import { PRESETS } from './presets.js';
 
-const empty = () => ({ version: 1, presets: [], favourites: [], hidden: [], slots: {}, midi: {} });
+const empty = () => ({ version: 1, presets: [], favourites: [], hidden: [], slots: {}, midi: {}, ui: {} });
 /** Everything that belongs to the person rather than the project. One file, shared by the app and all plugins. */
 export const library = empty();
 

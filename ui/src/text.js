@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { audio } from './audio.js';
 import { blobOf } from './media.js';
 
 export const FONTS = { Sans: '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif', Condensed: '"Bahnschrift Condensed", "Arial Narrow", sans-serif', Heavy: 'Impact, "Arial Black", sans-serif', Serif: 'Georgia, "Times New Roman", serif', Mono: 'Consolas, Menlo, monospace', Script: '"Segoe Script", "Brush Script MT", cursive' };
@@ -13,14 +12,14 @@ const W = 1280, H = 640, spring = (t) => (t <= 0 ? 0 : 1 - Math.exp(-7 * t) * Ma
 
 /** Words on their own layer. Everything follows the engine's clock, so a render repeats exactly. */
 export class TextLayer {
-  constructor(onProblem) {
+  constructor(engine) {
+    this.engine = engine;
     this.canvas = Object.assign(document.createElement('canvas'), { width: W, height: H });
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.premultiplyAlpha = true;
     this.texture.generateMipmaps = false;
     this.texture.minFilter = THREE.LinearFilter;
-    this.onProblem = onProblem;
     this.reset();
   }
   reset() { this.shown = this.last = ''; this.since = 9; this.count = 0; this.drawn = ''; }
@@ -31,7 +30,7 @@ export class TextLayer {
     if (!loaded.has(name)) {
       loaded.add(name);
       blobOf(text.own).then((b) => b.arrayBuffer()).then((b) => new FontFace(name, b).load()).then((f) => { document.fonts.add(f); this.drawn = ''; })
-        .catch(() => this.onProblem?.(`${text.own.name} could not be used as a font.`));
+        .catch(() => this.engine.onProblem?.(`${text.own.name} could not be used as a font.`));
     }
     return `${name}, ${FONTS.Sans}`;
   }
@@ -44,7 +43,7 @@ export class TextLayer {
     const settled = this.since > 1.5;
     if (!now && settled) return false;
     const { look } = text, still = settled && look !== 'Sweep' && look !== 'Ring' && look !== 'Stack';
-    const key = still ? JSON.stringify([now, text, look === 'Spell' ? this.count : 0, look === 'Rise' ? audio.kick > 0.02 && audio.kick.toFixed(2) : 0, palette.map((c) => c.getHex())]) : '';
+    const key = still ? JSON.stringify([now, text, look === 'Spell' ? this.count : 0, look === 'Rise' ? this.engine.audio.kick > 0.02 && this.engine.audio.kick.toFixed(2) : 0, palette.map((c) => c.getHex())]) : '';
     if (key && key === this.drawn) return true;
     this.drawn = key;
     this.draw(text, palette);
@@ -86,7 +85,7 @@ export class TextLayer {
         for (const { c, w, a } of items) { const z = Math.cos(a); g.save(); g.globalAlpha = alpha * (0.25 + 0.75 * (z * 0.5 + 0.5)); g.translate(W / 2 + Math.sin(a) * R, H / 2 + z * H * 0.16); g.scale((0.75 + 0.25 * z) * Math.abs(z), 0.75 + 0.25 * z); g.fillText(c, -w / 2, 0); g.restore(); }
       } else letters.forEach((c, i) => {
         if (text.look === 'Sweep') { const k = Math.exp(-(((t * 1.1) % 1.6 - 0.3 - i / letters.length) ** 2) * 40); letter(i, at(i), H / 2, 0.45 + 0.55 * k, 1 + 0.18 * k, 1 + 0.35 * k); return; }
-        const r = rise(i), pop = text.look === 'Rise' ? 1 + 0.10 * audio.kick : 1, lit = text.look === 'Spell' ? (step % letters.length === i ? 1 : 0.3) : 1;
+        const r = rise(i), pop = text.look === 'Rise' ? 1 + 0.10 * this.engine.audio.kick : 1, lit = text.look === 'Spell' ? (step % letters.length === i ? 1 : 0.3) : 1;
         letter(i, at(i), H / 2 + (1 - r) * size * 0.8, lit * Math.min(1, r * 2), pop, pop);
       });
     };

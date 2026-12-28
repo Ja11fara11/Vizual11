@@ -72,5 +72,12 @@
   { "id": "split", "name": "Colour Split", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Moves", "mod": true, "since": 3 },
   { "id": "flash", "name": "Flash", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Moves", "mod": true, "since": 3 },
   { "id": "time", "name": "Time Effect", "type": "choice", "options": ["Off", "Echo", "Stutter", "Rewind", "Freeze", "Slices", "Rings", "Video Wall", "Motion Only"], "default": 0, "group": "Time", "since": 3 },
-  { "id": "timeAmount", "name": "Time Amount", "type": "float", "min": 0, "max": 1, "default": 0.5, "group": "Time", "mod": true, "since": 3 }
+  { "id": "timeAmount", "name": "Time Amount", "type": "float", "min": 0, "max": 1, "default": 0.5, "group": "Time", "mod": true, "since": 3 },
+  { "id": "energy", "name": "Energy", "type": "float", "min": 0, "max": 1, "default": 0.5, "group": "Energy", "mod": true, "since": 4 },
+  { "id": "knob1", "name": "Knob 1", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Knobs", "since": 4 },
+  { "id": "knob2", "name": "Knob 2", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Knobs", "since": 4 },
+  { "id": "knob3", "name": "Knob 3", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Knobs", "since": 4 },
+  { "id": "knob4", "name": "Knob 4", "type": "float", "min": 0, "max": 1, "default": 0, "group": "Knobs", "since": 4 },
+  { "id": "textRotation", "name": "Text Rotation", "type": "float", "min": -180, "max": 180, "default": 0, "unit": "°", "group": "Text", "mod": true, "since": 4 },
+  { "id": "flashGuard", "name": "Flash Guard", "type": "choice", "options": ["Off", "On"], "default": 1, "group": "Safety", "since": 4 }
 ]

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { audio } from '../audio.js';
 import { head, seeded, shaderPass } from './common.js';
 
 const clearTo = (renderer, targets, colour) => {
@@ -193,6 +192,7 @@ export class Meters {
   pass(mode = this.engine.shared.uMode.value) { return (this.passes[mode] ??= shaderPass(this.engine, this.uniforms, `#define uMode ${mode}\n${this.code}`)); }      // one program per mode, as in fields.js
   reset() { this.data.fill(0); this.owed = 0; }
   render(renderer, target, { dt }) {
+    const { audio } = this.engine;
     this.uniforms.uXY.value.forEach((v, i) => v.set((0.5 - audio.side[i + 16]) * 2, (audio.wave[i + 16] - 0.5) * 2));
     this.owed = (this.owed ?? 0) + dt * 45;
     for (; this.owed >= 1; this.owed--) {

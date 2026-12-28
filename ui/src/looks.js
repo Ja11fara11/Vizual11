@@ -1,104 +1,194 @@
 import { audio, clock } from './audio.js';
-import { byId, defs, values } from './params.js';
+import { byId, defaults, defs, fromUnit, toUnit, values } from './params.js';
 import { PALETTES } from './palettes.js';
 import { SCENE_INFO } from './scenes/index.js';
 import { allPresets, library } from './library.js';
+import { Listener } from './listener.js';
 
-/** These describe the source or the show, not the look, so presets, dice and undo leave them alone. */
-const KEEP = new Set([...defs.filter((d) => d.group === 'Listens to').map((d) => d.id), 'inputGain', 'kickSens', 'fade', 'fadeStyle', 'textLine', 'presetSlot']);
-const LOGO_PLACE = ['logoX', 'logoY'];
+/** These describe the source or the show, not the look, so presets and shuffle leave them alone. */
+const KEEP = new Set([...defs.filter((d) => ['Listens to', 'Knobs', 'Safety', 'Energy'].includes(d.group)).map((d) => d.id), 'inputGain', 'kickSens', 'fade', 'fadeStyle', 'textLine', 'presetSlot']);
+/** Where you put things stays, unless a look has a place of its own for them. */
+const PLACES = new Set(['logoX', 'logoY', 'textX', 'textY', 'textSize', 'textRotation', 'textOpacity']);
+const STEPS = 100;
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const between = (a, b) => a + Math.random() * (b - a);
+const maybe = (chance, value, rest) => (Math.random() < chance ? value : rest);
 
 /** The picture scene has a parameter of its own, because its list outgrew Mode. */
 const anyMode = (scene) => { const n = SCENE_INFO[scene].modes?.length ?? 1; return scene === 4 ? { picture: 2 + Math.floor(Math.random() * (n - 1)) } : { mode: 1 + Math.floor(Math.random() * n) }; };
+const anyColours = () => pick(PALETTES).colours;
+const anyEffects = () => ({
+  bloom: between(0.25, 1.2), hue: 0, trails: maybe(0.45, between(0.1, 0.8), 0), chaos: maybe(0.3, between(0.1, 0.6), 0), brightness: between(0.9, 1.25), vignette: between(0.2, 0.8),
+  mirror: maybe(0.33, pick([1, 2, 4, 6, 8]), 0), tiles: maybe(0.12, pick([2, 3]), 1), twist: maybe(0.2, between(-0.6, 0.6), 0), slice: maybe(0.12, between(0.2, 0.7), 0),
+  lens: maybe(0.3, between(0.2, 0.8), 0), lensStyle: pick([...byId.lensStyle.options.keys()]),
+  shake: maybe(0.25, between(0.1, 0.5), 0), punch: maybe(0.4, between(0.1, 0.5), 0), sway: maybe(0.25, between(0.2, 0.6), 0), split: maybe(0.25, between(0.2, 0.6), 0), time: maybe(0.2, 1 + Math.floor(Math.random() * 6), 0),
+});
+const anyLogo = () => ({
+  logoMaterial: maybe(0.6, 1 + Math.floor(Math.random() * (byId.logoMaterial.options.length - 1)), 0), logoMotion: maybe(0.55, 1 + Math.floor(Math.random() * (byId.logoMotion.options.length - 1)), 0),
+  logoMaterialAmount: between(0.6, 1), logoMotionAmount: between(0.3, 0.7), logoGrain: between(0.2, 0.8),
+});
+/** Every value a look plays with, whether it lists it or not. */
+export const complete = (look) => ({ ...defaults, ...look.params });
 
-export function createLooks(app, { change, document, dissolve }) {
-  const history = [];
+/** A relative of a look. `far` runs from 0.1, hardly different, to 1. */
+export function relative(look, far = 0.4) {
+  const p = complete(look), info = SCENE_INFO[p.scene];
+  const nudge = (id, spread = 1) => { const d = byId[id]; p[id] = fromUnit(d, toUnit(d, p[id]) + (Math.random() * 2 - 1) * far * 0.6 * spread); };
+  for (const id of info.uses) nudge(id, id === 'speed' ? 0.5 : 1);
+  nudge('bloom', 0.4);
+  if (p.logoOpacity > 0) nudge('logoScale', 0.2);
+  let { palette } = look;
+  const ideas = [
+    () => { Object.assign(p, anyMode(p.scene)); },
+    () => { palette = Math.random() < 0.5 && palette ? [...palette.slice(1, 4), palette[0], palette[4]] : anyColours(); },
+    () => { palette = anyColours(); },
+    () => { p.mirror = p.mirror ? maybe(0.4, 0, pick([1, 2, 4, 6, 8])) : pick([1, 2, 3, 4, 6]); },
+    () => { p.lens = p.lens ? 0 : between(0.2, 0.7); p.lensStyle = pick([...byId.lensStyle.options.keys()]); },
+    () => { p.trails = p.trails ? 0 : between(0.2, 0.7); },
+    () => { p.twist = p.twist ? 0 : between(-0.7, 0.7); },
+    () => { p.punch = between(0.1, 0.5); p.sway = maybe(0.4, between(0.2, 0.6), 0); p.split = maybe(0.4, between(0.2, 0.6), 0); },
+    () => { p.time = p.time ? 0 : 1 + Math.floor(Math.random() * 6); },
+    () => { Object.assign(p, anyLogo()); },
+    () => { p.tiles = p.tiles > 1 ? 1 : pick([2, 3]); },
+    () => { p.layer = p.layer ? 0 : pick([4, 6, 8, 12]); p.layerMode = 1; p.layerOpacity = between(0.3, 0.7); },
+  ];
+  for (let n = far < 0.25 ? 0 : far < 0.6 ? 1 + Math.floor(Math.random() * 2) : 2 + Math.floor(Math.random() * 2); n > 0; n--) ideas.splice(Math.floor(Math.random() * ideas.length), 1)[0]();
+  return { name: '', params: p, mods: structuredClone(look.mods ?? {}), palette };
+}
+
+export function createLooks(app, { change, document, dissolve, logo, prepare }) {
+  const past = [], future = [], ears = new Listener();
   let previous = null, glide = null, bag = [], cycle = { every: 'off', what: 'presets' }, since = 0, kicks = 0, lastKick = 0, lastBar = null;
 
-  const snapshot = () => structuredClone({ name: app.doc.preset, params: { ...values }, mods: app.doc.mods, palette: app.doc.palette,
-    extras: { text: app.doc.text, media: app.doc.media, model: app.doc.model, shader: app.doc.shader, logoClean: app.doc.logoClean } });
-  /** Words, photo and model are only put back by undo if the step being undone replaced them. */
-  const moment = (extras) => { const s = snapshot(); if (!extras) delete s.extras; return s; };
-  const remember = (extras = false) => { previous = moment(extras); history.push(previous); if (history.length > 20) history.shift(); };
+  // ------------------------------------------------------------ one step back
+  /** What can be put back, by part. Large things are kept by reference, because they are replaced and never changed. */
+  const parts = {
+    look: { get: () => ({ name: app.doc.preset, edited: !!app.edited, params: { ...values }, mods: structuredClone(app.doc.mods), palette: app.doc.palette }) },
+    extras: { get: () => ({ text: structuredClone(app.doc.text), media: structuredClone(app.doc.media), model: app.doc.model, shader: structuredClone(app.doc.shader), logoClean: app.doc.logoClean, marks: structuredClone(app.doc.marks ?? []) }), put: (x) => Object.assign(app.doc, structuredClone(x)) },
+    knobs: { get: () => structuredClone(app.doc.knobs), put: (x) => { app.doc.knobs = structuredClone(x); } },
+    logo: { get: () => ({ logo: app.doc.logo, ink: app.doc.ink }), put: (x) => { Object.assign(app.doc, x); return logo(); } },
+    song: { get: () => app.song?.copy(), put: (x) => app.song?.restore(x) },
+  };
+  const grab = (names) => Object.fromEntries(names.map((n) => [n, parts[n].get()]));
+  async function put(state, own) {
+    for (const n in state) if (n !== 'look') await parts[n].put(state[n]);
+    if (state.look) apply(state.look, { exact: true, own }); else document();
+  }
+  /** Call before something changes. `id` joins small steps of one control into a single one. */
+  function remember(name, { id, with: names = ['look'], big = false } = {}) {
+    const now = performance.now(), last = past.at(-1);
+    if (id && last?.id === id && now - last.at < 900) { last.at = now; return; }
+    const state = grab(names);
+    if (big) previous = state;
+    past.push({ name, id, at: now, state });
+    if (past.length > STEPS) past.shift();
+    future.length = 0;
+  }
+  function step(from, to) {
+    const last = from.pop();
+    if (!last) return '';
+    to.push({ name: last.name, id: last.id, at: 0, state: grab(Object.keys(last.state)) });
+    put(last.state, last.id);
+    return last.name;
+  }
 
-  function apply(look, { exact = false, fade = 0, quiet = false } = {}) {
+  // ------------------------------------------------------------ changing the look
+  function apply(look, { exact = false, own, fade = 0, quiet = false, glides = true } = {}) {
     const next = {};
     for (const d of defs) {
-      if (KEEP.has(d.id) || (!exact && LOGO_PLACE.includes(d.id) && look.params?.[d.id] === undefined)) continue;
+      if ((KEEP.has(d.id) && d.id !== own) || (!exact && PLACES.has(d.id) && look.params?.[d.id] === undefined)) continue;
       next[d.id] = Number(look.params?.[d.id] ?? d.default);
     }
     app.doc.mods = structuredClone(look.mods ?? {});
     app.doc.preset = look.name ?? '';
     if (exact) app.doc.palette = look.palette; else if (Array.isArray(look.palette) && look.palette.length === 5) app.doc.palette = look.palette.map(String);
     const extras = structuredClone(look.extras ?? {});
-    if (!exact && !extras.text?.lines) delete extras.text;          // a look without words leaves yours alone
-    for (const k in extras) if (exact || extras[k]) app.doc[k] = extras[k];
+    if (!extras.text?.lines) delete extras.text;                    // a look without words leaves yours alone
+    for (const k in extras) if (extras[k]) app.doc[k] = extras[k];
     const ms = app.doc.morph ?? 0;
     if (next.scene !== undefined && next.scene !== values.scene && fade) dissolve(fade);
-    if (ms > 0 && !quiet) {
+    if (ms > 0 && !quiet && glides && !exact) {
       const steps = Object.fromEntries(Object.entries(next).filter(([id]) => byId[id].type !== 'float'));
       glide = { from: { ...values }, to: next, t: 0, ms };
       change(steps);
     } else { glide = null; change(next, quiet); }
-    app.edited = false;
+    app.edited = exact ? !!look.edited : false;
     document(quiet);
   }
+  const usable = (i) => i !== 14 && (i !== 4 || app.doc.media) && (i !== 13 || app.doc.model);
 
   const looks = {
-    snapshot, apply, remember,
+    apply, remember,
+    /** The whole look, with the words, picture and model that belong to it. */
+    snapshot: () => structuredClone({ name: app.doc.preset, params: { ...values }, mods: app.doc.mods, palette: app.doc.palette, extras: { text: app.doc.text, media: app.doc.media, model: app.doc.model, shader: app.doc.shader, logoClean: app.doc.logoClean, marks: app.doc.marks } }),
+    /** Only what makes this look differ from the plainest one. */
+    compact(all = false) {
+      const params = {};
+      for (const d of defs) if (!KEEP.has(d.id) && (all || !PLACES.has(d.id)) && Math.abs(values[d.id] - d.default) > 1e-6) params[d.id] = Math.round(values[d.id] * 1e4) / 1e4;
+      const mods = Object.fromEntries(Object.entries(app.doc.mods).filter(([, m]) => m.source !== 'off'));
+      return structuredClone({ name: app.doc.preset, params, mods, palette: app.doc.palette });
+    },
+    /** Has a look's shaders built before anyone asks for it. */
+    prepare: (look) => prepare(complete(look), look.mods ?? {}),
     get cycle() { return cycle; },
-    canUndo: () => history.length > 0,
-    load(preset, options) { remember(!!preset.extras); apply(preset, options); },
-    undo() { const last = history.pop(); if (last) apply(last, { exact: true }); },
-    swap() { if (!previous) return; const now = moment(previous.extras); apply(previous, { exact: true }); previous = now; },
+    get undoName() { return past.at(-1)?.name; },
+    get redoName() { return future.at(-1)?.name; },
+    undo: () => step(past, future),
+    redo: () => step(future, past),
+    swap() { if (!previous) return; const now = grab(Object.keys(previous)); put(previous); previous = now; },
+    canSwap: () => !!previous,
+    load(preset, options) { remember(preset.name || 'Look', { with: preset.extras ? ['look', 'extras'] : ['look'], big: true }); apply(preset, options); },
 
+    /** A new look. What the person keeps stays: scene, colours, logo or effects. */
     shuffle(fade = 0.6, scene) {
-      remember();
-      const others = SCENE_INFO.map((_, i) => i).filter((i) => i !== values.scene && i !== 14 && (i !== 4 || app.doc.media) && (i !== 13 || app.doc.model));
-      const next = scene ?? pick(others);
+      remember('Shuffle', { big: true });
+      const keep = library.ui.keep ?? { logo: true, effects: true }, next = {};
+      if (!keep.scene || scene !== undefined) {
+        const to = scene ?? pick(SCENE_INFO.map((_, i) => i).filter((i) => i !== values.scene && usable(i)));
+        Object.assign(next, { scene: to, picture: 0, picture2: 0 }, anyMode(to));
+      } else Object.assign(next, anyMode(values.scene));
+      if (!keep.effects) Object.assign(next, anyEffects());
+      if (!keep.logo) Object.assign(next, anyLogo());
+      if (!keep.colours) app.doc.palette = anyColours();
       dissolve(fade);
-      app.doc.palette = pick(PALETTES).colours;
       app.doc.preset = '';
-      change({ scene: next, picture: 0, picture2: 0, ...anyMode(next) });
+      change(next);
       document();
     },
     diceScene() {
-      remember();
-      const next = {}, info = SCENE_INFO[values.scene];
-      Object.assign(next, anyMode(values.scene));
+      remember('Vary scene', { big: true });
+      const next = anyMode(values.scene), info = SCENE_INFO[values.scene];
       if (values.scene === 4) next.picture2 = Math.random() < 0.3 ? 2 + Math.floor(Math.random() * (info.modes.length - 1)) : 0;
       for (const id of info.uses) next[id] = id === 'symmetry' ? Math.round(between(2, 16)) : id === 'speed' ? between(0.4, 1.5) : id === 'camera' ? between(0.1, 1.5) : between(0.1, 1);
       change(next); app.edited = true; document();
     },
     diceLook() {
-      remember();
-      const maybe = (chance, value, rest) => (Math.random() < chance ? value : rest);
-      app.doc.palette = pick(PALETTES).colours;
-      change({ bloom: between(0.25, 1.2), hue: 0, trails: maybe(0.45, between(0.1, 0.8), 0), chaos: maybe(0.3, between(0.1, 0.6), 0), brightness: between(0.9, 1.25), vignette: between(0.2, 0.8),
-        mirror: maybe(0.33, pick([1, 2, 4, 6, 8]), 0), tiles: maybe(0.12, pick([2, 3]), 1), twist: maybe(0.2, between(-0.6, 0.6), 0), slice: maybe(0.12, between(0.2, 0.7), 0),
-        lens: maybe(0.3, between(0.2, 0.8), 0), lensStyle: pick([...byId.lensStyle.options.keys()]),
-        logoMaterial: maybe(0.5, 1 + Math.floor(Math.random() * (byId.logoMaterial.options.length - 1)), 0), logoMotion: maybe(0.45, 1 + Math.floor(Math.random() * (byId.logoMotion.options.length - 1)), 0), logoMaterialAmount: between(0.6, 1), logoMotionAmount: between(0.3, 0.7), logoGrain: between(0.2, 0.8),
-        shake: maybe(0.25, between(0.1, 0.5), 0), punch: maybe(0.4, between(0.1, 0.5), 0), sway: maybe(0.25, between(0.2, 0.6), 0), split: maybe(0.25, between(0.2, 0.6), 0), time: maybe(0.2, 1 + Math.floor(Math.random() * 6), 0) });
+      remember('Vary effects', { big: true });
+      app.doc.palette = anyColours();
+      change({ ...anyEffects(), ...anyLogo() });
       app.edited = true; document();
     },
+    /** Relatives of the look as it is now. */
+    relatives: (count, far) => { const from = { ...looks.compact(), params: { ...values }, palette: app.doc.palette ?? app.autoPalette }; return Array.from({ length: count }, () => relative(from, far)); },
 
-    setCycle(next) { cycle = { ...cycle, ...next }; since = kicks = 0; lastBar = null; bag = []; },
+    setCycle(next) { cycle = { ...cycle, ...next }; since = kicks = 0; lastBar = null; bag = []; ears.reset(); },
     /** Shuffled, and nothing repeats until everything has had its turn. */
     next() {
       const { what } = cycle;
       if (what === 'scenes') {
-        if (!bag.length) bag = SCENE_INFO.map((_, i) => i).filter((i) => i !== 14 && (i !== 4 || app.doc.media) && (i !== 13 || app.doc.model)).sort(() => Math.random() - 0.5);
+        if (!bag.length) bag = SCENE_INFO.map((_, i) => i).filter(usable).sort(() => Math.random() - 0.5);
         return looks.shuffle(1.5, bag.pop());
       }
-      const from = allPresets().filter((p) => (what === 'favourites' ? library.favourites.includes(p.name) : what.startsWith('folder:') ? (p.folder || 'My presets') === what.slice(7) : true) && (p.params.scene !== 4 || app.doc.media || p.extras?.media));
+      const from = pool(what);
       if (!from.length) return;
       if (!bag.length) bag = from.map((p) => p.name).sort(() => Math.random() - 0.5);
       const name = bag.pop(), preset = from.find((p) => p.name === name);
       // Your logo, photo, model and words stay; only the look changes.
       if (preset && preset.name !== app.doc.preset) apply({ ...preset, extras: undefined }, { fade: 1.5 });
+      const after = from.find((p) => p.name === bag.at(-1));
+      if (after) setTimeout(() => looks.prepare(after), 2000);
     },
+    pool,
 
     tick(dt) {
       if (glide) {
@@ -113,7 +203,8 @@ export function createLooks(app, { change, document, dissolve }) {
       if (audio.kickCount !== lastKick) { lastKick = audio.kickCount; kicks++; }
       const [amount, unit] = cycle.every.split(' ');
       let due = since >= Number(amount);
-      if (unit === 'bars') {
+      if (cycle.every === 'music') due = ears.hear(audio, dt) && since > 7;
+      else if (unit === 'bars') {
         if (clock.playing) {
           const group = Math.floor(clock.beat / 4 / Number(amount));
           due = lastBar !== null && group !== lastBar;
@@ -124,5 +215,10 @@ export function createLooks(app, { change, document, dissolve }) {
     },
     stopGlide(id) { if (glide) delete glide.to[id]; },
   };
+  /** The presets that auto-change and the Director may use. */
+  function pool(what) {
+    return allPresets().filter((p) => (what === 'favourites' ? library.favourites.includes(p.name) : what.startsWith('folder:') ? (p.folder || 'My presets') === what.slice(7) : p.params.scene !== 14)
+      && (p.params.scene !== 4 || app.doc.media || p.extras?.media) && (p.params.scene !== 13 || app.doc.model || p.factory !== undefined));
+  }
   return looks;
 }

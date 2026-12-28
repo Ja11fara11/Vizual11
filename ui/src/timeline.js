@@ -95,6 +95,7 @@ export function createTimeline(root, app, { change, save, slot, toast, refresh }
     view = [start, start + next];
   }, { passive: false });
 
+  app.song = { copy: () => app.track.name && { name: app.track.name, lanes: structuredClone(lanes()) }, restore(x) { if (x) { app.doc.songs[x.name] = structuredClone(x.lanes); size = ''; } } };
   const timeline = {
     get position() { return position; }, set position(t) { position = t; },
     get writing() { return recording && app.track.playing; },

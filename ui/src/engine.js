@@ -3,7 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { audio, SPECTRUM, WAVE } from './audio.js';
-import { live, modulate, resetModulation, values } from './params.js';
+import { Motion, isMoving, values } from './params.js';
 import { SCENE_INFO } from './scenes/index.js';
 import { Effects } from './effects.js';
 import { Picture } from './media.js';
@@ -40,12 +40,17 @@ class Glow extends UnrealBloomPass {
   }
 }
 
-/** Owns the renderer. Time only moves through render(dt), so the same inputs give the same frames. */
+/** Draws the picture. Time only moves through render(dt), so the same inputs give the same frames.
+    A second engine can share the first one's graphics, for small pictures of other looks. */
 export class Engine {
-  constructor(canvas) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
+  constructor(canvas, parent = null) {
+    this.renderer = parent?.renderer ?? new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
     this.renderer.autoClear = false;
     this.renderer.toneMapping = THREE.NoToneMapping;
+    this.parent = parent;
+    this.values = parent ? { ...values } : values;
+    this.motion = new Motion();
+    this.audio = audio;
 
     this.hdr = new THREE.WebGLRenderTarget(4, 4, half);
     this.picture = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });     // sRGB-encoded, what you see and export
@@ -119,9 +124,9 @@ export class Engine {
     this.ages = { value: new THREE.Vector4(9, 9, 9, 9) };                         // seconds since each of the last four kicks
     /** Parts of the saved project that are drawn: text, media, model, shader, logoClean. */
     this.extras = { text: emptyText() };
-    this.photo = new Picture();
+    this.photo = parent?.photo ?? new Picture();
     this.swipe = { value: 1 };
-    this.text = new TextLayer((m) => this.onProblem?.(m));
+    this.text = new TextLayer(this);
     this.effects = new Effects(this);
     this.logoFx = new LogoFx(this);
     this.scenes = [];         // built on first use
@@ -140,7 +145,7 @@ export class Engine {
   }
 
   setLogo(logo) {
-    this.logo?.dispose();
+    if (!this.parent) this.logo?.dispose();
     this.logo = logo;
     this.logoFx.setLogo(logo);
     this.showLogo(logo.texture, 1, 96);
@@ -180,12 +185,13 @@ export class Engine {
   }
   /** A softly lit room for solid things to reflect. Made once, for every scene that needs it. */
   get room() {
+    if (this.parent) return this.parent.room;
     if (!this.roomTexture) { const maker = new THREE.PMREMGenerator(this.renderer); this.roomTexture = maker.fromScene(this.lamps ?? new RoomEnvironment(), 0.04).texture; maker.dispose(); }
     return this.roomTexture;
   }
   /** Gets the slowest things ready before anyone asks for them. */
   async warmUp() {
-    await this.prepare({ ...values, shake: 1, mirror: 1, time: 1, timeAmount: 1, trails: 1 });
+    await this.prepare({ ...this.values, shake: 1, mirror: 1, time: 1, timeAmount: 1, trails: 1 });
     await this.build((this.lamps = new RoomEnvironment()));
     this.room;
     this.lamps = null;
@@ -202,7 +208,7 @@ export class Engine {
   }
   /** What a look still needs, built in the background: null if it can be shown at once, or a promise that resolves when it can. */
   prepare(p, mods = {}) {
-    const passes = [], jobs = [], built = (this.built ??= new Set()), { effects: fx } = this, on = (id) => p[id] || (mods[id]?.source ?? 'off') !== 'off';
+    const passes = [], jobs = [], built = (this.built ??= new Set()), { effects: fx } = this, on = (id) => p[id] || isMoving(mods[id]);
     const effect = (mode) => [Math.min(p.picture || mode, PHOTO_MODES.length) - 1, p.picture2 > 1 && on('picture2Amount') ? Math.min(p.picture2, PHOTO_MODES.length) - 1 : 0];
     for (const [index, mode, slot] of [[p.scene, p.mode, 'main'], p.layer > 0 && on('layerOpacity') && [p.layer - 1, p.layerMode, 'layer']].filter(Boolean)) {
       const s = this.scene(index, slot);
@@ -214,8 +220,8 @@ export class Engine {
     }
     if (p.logoMaterial && on('logoMaterialAmount')) passes.push(this.logoFx.pass('material', p.logoMaterial));
     if (p.logoMotion && on('logoMotionAmount')) passes.push(this.logoFx.pass('motion', p.logoMotion));
-    if (MOVES.some(on)) passes.push(fx.moves);
-    if (WARPS.some(on) || p.tiles > 1 || (mods.tiles?.source ?? 'off') !== 'off') passes.push(fx.warp);
+    if (MOVES.some(on) || p.energy > 0.5 || isMoving(mods.energy)) passes.push(fx.moves);
+    if (WARPS.some(on) || p.tiles > 1 || isMoving(mods.tiles)) passes.push(fx.warp);
     if (p.time && on('timeAmount')) passes.push(fx.keep, fx.past);
     if (on('trails')) passes.push(fx.smear);
     passes.push(fx.blend, p.logoBlend ? fx.logoMix : fx.logo);
@@ -226,7 +232,7 @@ export class Engine {
   /** What to draw now: the look as it is set, or the one before it for as long as the graphics driver still builds the new one.
       So the picture never stops. An offline render (`exact`) waits instead. */
   current(mods) {
-    const key = PICKS.map((id) => values[id]).join() + AMOUNTS.map((id) => (values[id] || (mods[id]?.source ?? 'off') !== 'off' ? 1 : 0)).join('') + (values.tiles > 1);
+    const { values } = this, key = PICKS.map((id) => values[id]).join() + AMOUNTS.map((id) => (values[id] || isMoving(mods[id]) ? 1 : 0)).join('') + (values.tiles > 1) + (values.energy > 0.5);
     if (key !== this.key) {
       this.key = key;
       const job = this.exact || !this.before ? null : this.prepare(values, mods), turn = (this.turn = {});
@@ -260,7 +266,7 @@ export class Engine {
   /** Back to time zero, so that an offline render always starts the same way. */
   reset() {
     this.time = this.spin = this.frame = this.punch = this.hueTurn = this.hits = this.step = this.wish = 0;
-    resetModulation();
+    this.motion.reset();
     this.ages.value.set(9, 9, 9, 9);
     this.text.reset();
     this.logoFx.reset();
@@ -269,9 +275,9 @@ export class Engine {
   }
 
   render(dt, next) {
-    const { values: base, mods } = this.current(next), hit = modulate(mods, dt, this.time, base), r = live.reactivity, u = this.shared;
+    const { audio } = this, { live } = this.motion, { values: base, mods } = this.current(next), hit = this.motion.run(mods, dt, this.time, base, audio, this.extras.knobs), r = live.reactivity, u = this.shared;
     this.time += dt * live.speed;
-    if (base.logoSpin || (mods.logoSpin?.source ?? 'off') !== 'off') this.spin += dt * live.logoSpin * 2;
+    if (base.logoSpin || isMoving(mods.logoSpin)) this.spin += dt * live.logoSpin * 2;
     else {                                             // spinning was turned off: settle upright again
       this.spin -= Math.round(this.spin / (2 * Math.PI)) * 2 * Math.PI;
       this.spin *= Math.exp(-dt * 5);
@@ -338,7 +344,7 @@ export class Engine {
 
     const { text } = this.extras, words = this.text.update(dt, hit, text, live.textLine, this.palette) && live.textOpacity > 0;
     const drawLogo = () => { if (!logoShown && live.logoOpacity > 0) { if (live.logoBlend) out = fx.draw(fx.logoMix, fx.other(out), { tIn: out.texture, uKind: live.logoBlend }); else fx.draw(fx.logo, out = fx.flat(out), { uShadow: live.logoShadow }); } logoShown = true; };
-    const drawText = () => fx.draw(fx.words, out = fx.flat(out), { tText: this.text.texture, uAlpha: live.textOpacity, uSize: live.textSize * (1 + 0.04 * u.uKick.value), uAt: fx.words.material.uniforms.uAt.value.set(live.textX, live.textY) });
+    const drawText = () => fx.draw(fx.words, out = fx.flat(out), { tText: this.text.texture, uAlpha: live.textOpacity, uSize: live.textSize * (1 + 0.04 * u.uKick.value), uTurn: THREE.MathUtils.degToRad(live.textRotation), uAt: fx.words.material.uniforms.uAt.value.set(live.textX, live.textY) });
     if (this.extras.logoClean === false) drawLogo();         // through the effects, or on top of them
     if (words && !text.clean) drawText();
     out = fx.run(out, dt, live, hit);

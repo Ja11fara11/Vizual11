@@ -115,10 +115,10 @@ export class Effects {
                : mix(under, under * mix(0.06, 2.4 + 0.8 * uKick, logo.a), uOpacity);                    // the scene only shows inside the logo
         gl_FragColor = vec4(c, 1.0);
       }`);
-    this.words = quad({ tText: v(null), uAlpha: v(1), uSize: v(1), uAt: v(new THREE.Vector2()) }, /* glsl */`
-      uniform sampler2D tText; uniform float uAlpha, uSize; uniform vec2 uAt;
+    this.words = quad({ tText: v(null), uAlpha: v(1), uSize: v(1), uTurn: v(0), uAt: v(new THREE.Vector2()) }, /* glsl */`
+      uniform sampler2D tText; uniform float uAlpha, uSize, uTurn; uniform vec2 uAt;
       void main() {
-        vec2 span = uRes / min(uRes.x, uRes.y), l = (screen() - uAt * span) / (0.92 * uSize) * vec2(1.0, 2.0);
+        vec2 span = uRes / min(uRes.x, uRes.y), l = rot(uTurn) * (screen() - uAt * span) / (0.92 * uSize) * vec2(1.0, 2.0);
         gl_FragColor = texture2D(tText, l * 0.5 + 0.5) * step(max(abs(l.x), abs(l.y)), 1.0) * uAlpha;
       }`);
   }
