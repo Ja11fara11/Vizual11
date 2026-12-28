@@ -142,7 +142,7 @@ ui/src/
   video.js, capture.js     Record and render; reading the picture back as NV12
 ui/site/                   The website, with a live demo
 installer/                 Inno Setup script, Mac package, Microsoft Store package, signing notes
-tests/                     Engine and export tests; interface tests in ui/; a host test that loads the built VST3; WindowsTest, run by hand, for Spout and computer audio; mac-install.sh, which installs the package on clean Macs in CI and records a video
+tests/                     Engine and export tests; interface tests in ui/; a host test that loads the built VST3; WindowsTest, run by hand, for Spout and computer audio; mac-install.sh, which installs the package on clean Macs in CI, records and renders
 ```
 
 ## Design notes
