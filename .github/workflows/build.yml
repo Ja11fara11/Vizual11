@@ -13,7 +13,8 @@ jobs:
       matrix:
         include:
           - { os: windows-2022, preset: windows }
-          - { os: macos-15, preset: macos }
+          # The package is for both kinds of Mac wherever it is built, and GitHub runs out of the Apple ones first.
+          - { os: macos-15-intel, preset: macos }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, macos-26]
+        os: [macos-15, macos-15-intel, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
