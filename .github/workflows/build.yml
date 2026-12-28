@@ -46,7 +46,7 @@ jobs:
         with:
           name: Vizual11-${{ matrix.preset }}
           path: installer/output/*
-  # Nobody on the project has a Mac, so clean ones install the package, open it and record a video. Look at the pictures it uploads.
+  # Nobody on the project has a Mac, so clean ones install the package, open it, record and render. Look at the pictures it uploads.
   try-on-mac:
     needs: build
     strategy:
@@ -54,7 +54,7 @@ jobs:
       matrix:
         os: [macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
