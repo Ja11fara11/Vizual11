@@ -57,6 +57,7 @@ export class Engine {
 
     this.hdr = new THREE.WebGLRenderTarget(4, 4, half);
     this.picture = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });     // sRGB-encoded, what you see and export
+    this.last = parent ? null : this.picture.clone();                               // the one before, for the flash guard
     this.field = new THREE.WebGLRenderTarget(512, 512, half);
     this.bloom = new Glow(new THREE.Vector2(4, 4), 1, 0.55, 0.62);
 
@@ -116,20 +117,21 @@ export class Engine {
       ${measure('vec3 c = min(finished(uv), 1.0);')}
       #else
       ${luma}
-      uniform sampler2D tGuard;
+      uniform sampler2D tGuard, tLast;
       void main() {
-        vec3 c = finished(vUv); vec2 kept = texture2D(tGuard, vUv).rg;          // what the flash guard leaves
-        c = mix(c, vec3(luma(c)), 0.5 * kept.y) * kept.x;
+        vec3 c = finished(vUv); vec2 kept = texture2D(tGuard, vUv).rg;          // by the flash guard: of the last picture, and of too much red
+        c = mix(c, vec3(luma(c)), 0.5 * kept.y);
+        if (kept.x > 0.0) { vec3 o = texture2D(tLast, vUv).rgb; c = mix(c, mix(o / 12.92, pow((o + 0.055) / 1.055, vec3(2.4)), step(0.04045, o)), kept.x); }
         c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
         // One least-significant bit of noise stops dark gradients from banding in H.264.
         c += (fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 160.0 * uGrain;
         gl_FragColor = vec4(c, 1.0);
       }
       #endif`;
-    this.free = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1);          // nothing held back
+    this.free = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);          // nothing held back
     this.free.needsUpdate = true;
-    this.gradePass = pass({ ...finish, tGuard: { value: this.free } }, grade);
-    this.copyPass = pass({ tPicture: { value: this.picture.texture }, uClear: { value: false } }, /* glsl */`
+    this.gradePass = pass({ ...finish, tGuard: { value: this.free }, tLast: { value: this.dark } }, grade);
+    this.copyPass = pass({ tPicture: { value: null }, uClear: { value: false } }, /* glsl */`
       varying vec2 vUv; uniform sampler2D tPicture; uniform bool uClear;
       ${cover}
       void main() {
@@ -172,6 +174,8 @@ export class Engine {
     this.hdr.setSize(w, h);
     this.solid?.setSize(w, h);
     this.picture.setSize(w, h);
+    this.last?.setSize(w, h);
+    this.guard?.reset();            // the last picture is gone
     this.bloom.setSize(w, h);
     this.shared.uRes.value.set(w, h);
     this.effects.setSize(w, h);
@@ -416,6 +420,7 @@ export class Engine {
     const { guard } = this, watched = guard && (base.flashGuard > 0 || this.exact || this.watching);       // a video is always looked at, even if nothing is held back
     if (watched) guard.before(dt, base.flashGuard > 0, hit, (target) => { this.renderer.setRenderTarget(target); this.measurePass.render(this.renderer); });
     g.tGuard.value = watched ? guard.texture : this.free;
+    if (watched && base.flashGuard > 0) { [this.picture, this.last] = [this.last, this.picture]; g.tLast.value = this.last.texture; }
     this.renderer.setRenderTarget(this.picture);
     this.gradePass.render(this.renderer);
     if (watched) guard.after(dt);
@@ -435,7 +440,7 @@ export class Engine {
     r.setViewport(0, 0, width, height);
     r.clear();
     r.setViewport((width - w) >> 1, (height - h) >> 1, w, h);
-    this.copyPass.material.uniforms.uClear.value = this.overlay;
+    this.copyPass.material.uniforms.uClear.value = this.overlay; this.copyPass.material.uniforms.tPicture.value = this.picture.texture;
     this.copyPass.render(r);
   }
 }

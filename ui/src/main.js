@@ -513,7 +513,7 @@ async function sendSpout() {
 }
 new ResizeObserver(layout).observe(stage);
 
-/** The first time the flash guard dims a good part of the picture, it says so, and never again. */
+/** The first time the flash guard softens a good part of the picture, it says so, and never again. */
 let askedGuard = 6000, heldGuard = 0;
 async function tellGuard(at) {
   if (busy()) askedGuard = at + 4000;
