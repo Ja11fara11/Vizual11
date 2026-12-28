@@ -25,6 +25,13 @@ export const chips = (label, options, isOn, toggle) => h('div.chips', { role: 'g
   return b;
 }));
 
+/** Where a pointer is inside an element, in the element's own pixels, whatever size the interface is set to.
+    Older WebKit reports boxes as if nothing were scaled, which shows in the width. */
+export function inside(el, e) {
+  const b = el.getBoundingClientRect(), zoom = library.ui.zoom ?? 1, told = b.width / (el.offsetWidth || 1), k = zoom !== 1 && Math.abs(told - 1) < Math.abs(told - zoom) ? zoom : 1;
+  return [(e.clientX - b.left * k) / zoom, (e.clientY - b.top * k) / zoom];
+}
+
 // ------------------------------------------------------------ menus
 let menu = null;
 export const closeMenu = () => { const was = !!menu?.isConnected; menu?.remove(); menu = null; return was; };
@@ -42,11 +49,28 @@ export function openMenu(e, items, title) {
     k.stopPropagation();
     if (k.key !== 'Enter' && k.key !== ' ') k.preventDefault();
   };
-  document.body.append(menu);
-  const at = e.clientX || e.clientY ? [e.clientX, e.clientY] : (({ left, bottom }) => [left, bottom])(e.target.getBoundingClientRect());
-  menu.style.left = `${Math.max(4, Math.min(at[0], innerWidth - menu.offsetWidth - 8))}px`;
-  menu.style.top = `${Math.max(4, Math.min(at[1], innerHeight - menu.offsetHeight - 8))}px`;
+  show(e);
   menu.querySelector('button')?.focus({ preventScroll: true });
+}
+/** Puts the menu where it was asked for: at the pointer, or at the button. */
+function show(e) {
+  const zoom = library.ui.zoom ?? 1, by = e.currentTarget?.matches?.('button') ? e.currentTarget.getBoundingClientRect() : null;
+  menu.style.zoom = zoom;
+  document.body.append(menu);
+  const wide = menu.offsetWidth * zoom, high = menu.offsetHeight * zoom, at = by ? [by.left, by.bottom + 6 + high > innerHeight && by.top > high ? by.top - high - 6 : by.bottom + 6] : e.clientX || e.clientY ? [e.clientX, e.clientY] : (({ left, bottom }) => [left, bottom])(e.target.getBoundingClientRect());
+  menu.style.left = `${Math.max(4, Math.min(at[0], innerWidth - wide - 8)) / zoom}px`;
+  menu.style.top = `${Math.max(4, Math.min(at[1], innerHeight - high - 8)) / zoom}px`;
+}
+/** A few controls near what they belong to. Stays until you click elsewhere or press Escape. Returns what closes it. */
+export function openPanel(e, children, title) {
+  e.preventDefault();
+  e.stopPropagation();
+  closeMenu();
+  const from = document.activeElement, close = () => { closeMenu(); if (from?.isConnected) from.focus?.({ preventScroll: true }); };
+  menu = h('div.menu.sheet', { role: 'dialog', 'aria-label': title }, h('h3', {}, title), ...children.filter(Boolean));
+  menu.onkeydown = (k) => { if (k.key !== 'Escape') return; close(); k.stopPropagation(); k.preventDefault(); };
+  show(e);
+  return close;
 }
 addEventListener('pointerdown', (e) => { if (menu && !menu.contains(e.target)) closeMenu(); }, true);
 
@@ -95,9 +119,9 @@ export function slide({ name, label = name, get, set, reset, toU, fromU, text, r
   track.onpointerdown = (e) => {
     if (e.button) return;
     track.setPointerCapture(e.pointerId);
-    const box = track.getBoundingClientRect(), at = (e.clientX - box.left) / box.width, now = toU(get());
+    const wide = track.offsetWidth, [x] = inside(track, e), at = x / wide, now = toU(get());
     begin?.();
-    drag = { x: e.clientX, u: e.shiftKey || Math.abs(at - now) * box.width < 9 ? now : at, width: box.width };
+    drag = { x: e.clientX, u: e.shiftKey || Math.abs(at - now) * wide < 9 ? now : at, width: wide * (library.ui.zoom ?? 1) };
     if (drag.u !== now) put(drag.u);
     row.classList.add('held');
   };
@@ -218,7 +242,7 @@ export function createControls(app, actions, audio) {
   function bandPicker(mod, put) {
     const c = canvas('band', 48, 'Which part of the sound'), g = c.getContext('2d'), css = getComputedStyle(document.documentElement);
     let drag = null;
-    const at = (e) => { const b = c.getBoundingClientRect(); return clamp((e.clientX - b.left) / b.width) * 64; };
+    const at = (e) => clamp(inside(c, e)[0] / c.offsetWidth) * 64;
     c.onpointerdown = (e) => { c.setPointerCapture(e.pointerId); const x = at(e), low = mod.low, high = mod.high + 1; drag = Math.abs(x - low) < 2.5 ? { edge: 'low' } : Math.abs(x - high) < 2.5 ? { edge: 'high' } : x > low && x < high ? { move: x - low, size: high - low } : { edge: 'high' }; if (drag.edge === 'high' && x < low) put({ low: Math.floor(x), high: Math.floor(x) }); };
     c.onpointermove = (e) => {
       const x = at(e);

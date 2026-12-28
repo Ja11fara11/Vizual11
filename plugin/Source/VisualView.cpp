@@ -119,7 +119,7 @@ void VisualView::timerCallback()
     o->setProperty ("w", bytes (f.wave));
     o->setProperty ("d", bytes (f.side));
     if (due >= 0) o->setProperty ("rec", due);
-    if (processor.transport.known) o->setProperty ("c", Array<var> { processor.transport.bpm.load(), processor.transport.beat.load(), processor.transport.playing.load() });
+    if (processor.transport.known) o->setProperty ("c", Array<var> { processor.transport.bpm.load(), processor.transport.beat.load(), processor.transport.playing.load(), processor.transport.seconds.load() });
     if (processor.track.isLoaded()) o->setProperty ("t", processor.track.getPosition());
     if (role == Role::editor)
     {
@@ -160,10 +160,10 @@ void VisualView::timerCallback()
         send (m);
     }
     if (status.revision != sentStatus) { sentStatus = status.revision; sendExportStatus(); }
+    const bool playing = processor.isStandalone() && processor.track.isPlaying();
+    if (processor.trackRevision != sentTrack || playing != sentPlaying) { sentTrack = processor.trackRevision; sentPlaying = playing; sendTrack(); }
     if (role == Role::editor)
     {
-        const bool playing = processor.isStandalone() && (bool) processor.track.toVar()["playing"];
-        if (processor.trackRevision != sentTrack || playing != sentPlaying) { sentTrack = processor.trackRevision; sentPlaying = playing; sendTrack(); }
         if (processor.recovered.isNotEmpty())
         {
             auto* m = new DynamicObject();

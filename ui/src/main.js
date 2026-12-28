@@ -5,7 +5,7 @@ import { buildLogo, fromFile } from './logo.js';
 import { FLOATS, audio, clock, fromFeatures, fromMessage, tempoOf } from './audio.js';
 import { KNOBS, SCENES, byId, defs, format, parse, values } from './params.js';
 import { api, connect, frameChannel, native, on, role, send } from './bridge.js';
-import { nearestRatio, parseRatio, pixels } from './ratio.js';
+import { RATIOS, nearestRatio, parseRatio, pixels } from './ratio.js';
 import { createPanel, tabOf } from './panel.js';
 import { createBrowser } from './browser.js';
 import { createCommands } from './commands.js';
@@ -19,7 +19,6 @@ import { PHOTO_MODES } from './scenes/photo.js';
 import { MATERIALS, MOTIONS } from './logofx.js';
 import { SCENE_INFO } from './scenes/index.js';
 import { PALETTES } from './palettes.js';
-import { RATIOS } from './ratio.js';
 import { emptyText, linesOf } from './text.js';
 import { EXAMPLES } from './scenes/custom.js';
 import { PRESETS } from './presets.js';
@@ -27,6 +26,10 @@ import { allPresets, changeLibrary, findPreset, folders, library, presetInSlot, 
 import { createLooks } from './looks.js';
 import { createMidi } from './midi.js';
 import { createTimeline } from './timeline.js';
+import { createPictures } from './pictures.js';
+import { createTapper } from './tapper.js';
+import { mapSong, read, regrid } from './songmap.js';
+import { fromFile as lyricsFrom, isTimed, lineAt, parseLines } from './lyrics.js';
 import { h } from './dom.js';
 import THUMBS from './thumbs.jpg?inline';
 
@@ -37,10 +40,10 @@ const isOutput = role === 'output';
 /** What is saved with the project, besides host parameters. */
 const emptyDoc = () => ({
   version: 1, logo: null, ink: 'auto', palette: null, mods: {}, preset: '', panel: true, tab: 'Look',
-  text: emptyText(), media: null, model: null, shader: null, logoClean: true, songs: {}, cues: {}, knobs: [], marks: [], morph: 0, side: 'right',
+  text: emptyText(), media: null, model: null, shader: null, logoClean: true, songs: {}, cues: {}, grids: {}, knobs: [], marks: [], morph: 0, side: 'right',
   export: { size: 1080, ratio: '16:9', fps: 60, encoder: 'auto', framing: true },
 });
-const app = { doc: emptyDoc(), hello: {}, track: {}, exporting: { state: 'idle' }, autoPalette: [], outputOpen: false };
+const app = { doc: emptyDoc(), hello: {}, track: {}, exporting: { state: 'idle' }, autoPalette: [], outputOpen: false, position: 0, map: null };
 
 function startEngine() {
   try { return new Engine(canvas); } catch (e) {
@@ -94,8 +97,9 @@ async function loadDocument() {
   applyPalette();
   applyExtras();
   layout();
+  timeline?.restart();
+  remap();
   panel?.refresh();
-  timeline?.refresh();
 }
 
 let logoRequest = 0;
@@ -118,7 +122,8 @@ function applyPalette() {
   engine.setPalette(palette);
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const score = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b > 0.32 ? 1 : 0) + Math.max(r, g, b) - Math.min(r, g, b);
-  document.documentElement.style.setProperty('--accent', palette.reduce((a, b) => (score(rgb(b)) > score(rgb(a)) ? b : a)));
+  const own = app.song?.hasParts ? app.doc.cues[app.track.name].base ?? app.autoPalette : palette;       // parts change the picture, not the interface
+  document.documentElement.style.setProperty('--accent', own.reduce((a, b) => (score(rgb(b)) > score(rgb(a)) ? b : a)));
 }
 
 async function loadLogo(file) {
@@ -140,7 +145,7 @@ function change(next, quiet = false) {
   for (const id in next) sent[id] = values[id] = Math.min(byId[id].max, Math.max(byId[id].min, next[id]));
   if (!quiet) { send('params', { values: sent }); panel?.showValues(sent); }
 }
-function touched() { const first = !app.edited; app.edited = true; if (first) panel?.refreshQuick(); else panel?.refreshTools(); }
+function touched() { const first = !app.edited; app.edited = true; timeline?.touched(); if (first) panel?.refreshQuick(); else panel?.refreshTools(); }
 function setParam(id, value) {
   looks.stopGlide(id);
   change({ [id]: value });
@@ -152,9 +157,9 @@ function setParam(id, value) {
 const looks = createLooks(app, {
   change, dissolve: (s) => engine.dissolve(s), prepare: (p, mods) => engine.prepare(p, mods),
   async logo() { await applyLogo(); applyPalette(); },
-  document(quiet) { applyPalette(); applyExtras(); if (quiet) return; save(); panel?.refresh(); browser?.draw(); },
+  document(quiet) { applyPalette(); applyExtras(); if (quiet) return; save(); timeline?.touched(); panel?.refresh(true); browser?.draw(); },
 });
-let timeline = null, browser = null, find = null, lastSlot = 0;
+let timeline = null, browser = null, find = null, tapper = null, pictures = null, lastSlot = 0;
 const taps = [], controlsOf = () => panel.controls;
 function loadSlot(n, quiet = false) {
   if (n === lastSlot) return;
@@ -192,20 +197,39 @@ const actions = {
   nameKnob(i, name) { looks.remember('Knob name', { with: ['knobs'] }); const knobs = Array.from({ length: KNOBS.length }, (_, n) => ({ name: '', links: {}, ...app.doc.knobs?.[n] })); knobs[i] = { ...knobs[i], name }; app.doc.knobs = knobs; applyExtras(); save(); panel.refresh(); },
   /** The beat by hand, for music whose kicks are hard to hear. */
   tap() {
-    const now = performance.now() / 1000;
-    if (now - (taps.at(-1) ?? 0) > 2) taps.length = 0;
+    const inSong = app.map && app.track.playing, now = inSong ? app.position : performance.now() / 1000, last = taps.at(-1) ?? -9;
+    if (now - last > 2 || now < last) taps.length = 0;
     taps.push(now);
     if (taps.length > 8) taps.shift();
     if (taps.length < 4) return toast('Keep tapping…', 1500);
-    actions.setTempo((60 * (taps.length - 1)) / (now - taps[0]), true);
+    const tapped = (60 * (taps.length - 1)) / (now - taps[0]), { map } = app;
+    if (!inSong) return actions.setTempo(tapped, true);
+    // The computer hears the exact tempo and a finger knows which beat is meant, so each decides one thing.
+    const bpm = [1, 2, 0.5, 1.5, 2 / 3, 4 / 3, 0.75].map((k) => map.bpm * k).find((b) => Math.abs(b / tapped - 1) < 0.04) ?? tapped, beat = 60 / bpm, one = map.timeAt(map.downbeat);
+    const turns = taps.map((t) => ((t - one) / beat) * 2 * Math.PI), late = (Math.atan2(turns.reduce((s, a) => s + Math.sin(a), 0), turns.reduce((s, a) => s + Math.cos(a), 0)) / (2 * Math.PI)) * beat;
+    actions.setGrid(regrid(bpm, one + (Math.abs(late) < 0.09 ? 0 : late)));
+    toast(`${bpm.toFixed(1)} BPM`, 1500);
   },
-  setTempo(bpm, quiet) { if (clock.host && !app.track.name) return toast('The tempo comes from your DAW.', 2500); app.tempo = bpm ? Math.min(300, Math.max(30, bpm)) : 0; if (app.tempo) clock.bpm = app.tempo; toast(app.tempo ? `${app.tempo.toFixed(1)} BPM` : 'The tempo follows the music.', 1500); if (!quiet) panel.refresh(); },
-  zoom() { for (const id of ['panel', 'browser', 'timeline', 'find', 'help', 'welcome', 'toast']) $(id).style.zoom = library.ui.zoom ?? 1; layout(); },
+  setTempo(bpm, quiet) {
+    if (app.map) { actions.setGrid(bpm && regrid(Math.min(300, Math.max(30, bpm)), app.map.timeAt(app.map.downbeat))); return toast(`${app.map.bpm.toFixed(1)} BPM`, 1500); }
+    if (clock.host) return toast('The tempo comes from your DAW.', 2500);
+    app.tempo = bpm ? Math.min(300, Math.max(30, bpm)) : 0;
+    if (app.tempo) clock.bpm = app.tempo;
+    toast(app.tempo ? `${app.tempo.toFixed(1)} BPM` : 'The tempo follows the music.', 1500);
+    if (!quiet) panel.refresh();
+  },
+  /** Corrects the beat grid of this song, or goes back to what was heard. */
+  setGrid(own) { looks.remember('Tempo', { id: 'tempo', with: ['song'] }); app.doc.grids ??= {}; if (own) app.doc.grids[app.track.name] = own; else delete app.doc.grids[app.track.name]; remap(); save(); },
+  remap: () => remap(),
+  get pictures() { return (pictures ??= createPictures(app, actions)); },
+  /** A small picture of a look, or null while a video is being made. */
+  pictureOf(look) { const all = actions.pictures, key = all.keyOf(look), have = all.ready(key); return have ? Promise.resolve(have) : all.make(look, key, () => !busy()); },
+  zoom() { for (const id of ['panel', 'browser', 'timeline', 'find', 'help', 'welcome', 'tapper', 'toast']) $(id).style.zoom = library.ui.zoom ?? 1; layout(); },
   saveLook: () => browser.save(),
   palette: () => app.doc.palette ?? app.autoPalette,
   logoPalette: () => app.autoPalette,
   setPalette(colours) { looks.remember('Colours', { big: true }); app.doc.palette = colours && [...colours]; applyPalette(); touched(); save(); panel.refresh(); },
-  extrasChanged() { applyExtras(); touched(); save(); },
+  extrasChanged() { app.moved = true; applyExtras(); touched(); save(); },
   async setInk(ink) { looks.remember('Ink', { with: ['logo'] }); app.doc.ink = ink; await applyLogo(); applyPalette(); save(); panel.refresh(); },
   async clearLogo() { looks.remember('Logo', { with: ['logo', 'look'] }); app.doc.logo = null; app.doc.palette = null; await applyLogo(); applyPalette(); save(); panel.refresh(); },
 
@@ -283,7 +307,25 @@ const actions = {
   clearModel() { actions.edit('Model', () => { app.doc.model = null; }); panel.refresh(); },
   useCamera(on) { looks.remember('Camera', { with: ['extras', 'look'] }); app.doc.media = on ? { kind: 'camera', id: '', name: 'Camera', fit: false } : null; if (on && values.scene !== 4 && values.layer !== 5) change({ scene: 4, picture: 1, logoOpacity: 0, punch: 0.3, split: 0.2 }); actions.extrasChanged(); panel.refresh(); },
 
+  /** Words with times, from a file. */
+  async useLyrics(file) {
+    const lines = lyricsFrom(await file.text());
+    if (!lines) return toast('There are no words in this file.');
+    actions.edit(file.name, () => { Object.assign(app.doc.text, { lines, on: 1 }); });
+    app.doc.tab = 'Text';
+    panel.refresh();
+    toast(isTimed(lines) ? `${file.name}: ${parseLines(lines).filter((l) => l.text).length} lines, in time with the song.` : `${file.name}: ${parseLines(lines).length} lines. “Tap along” puts them in time.`, 7000);
+  },
+  tapLyrics: () => tapper.open(),
+  /** Is there a song whose position is known, here or in the DAW? */
+  hasSong: () => !!app.track.name || clock.seconds !== undefined,
+
   stepLine(by) {
+    if (actions.hasSong() && isTimed(app.doc.text.lines) && !values.textLine) {       // the words follow the song, so the song goes to the words
+      const timed = parseLines(app.doc.text.lines).filter((l) => l.t !== undefined && l.text).sort((a, b) => a.t - b.t), to = by > 0 ? timed.find((l) => l.t > app.position + 0.05) : timed.filter((l) => l.t < app.position - 1).at(-1);
+      if (to && app.track.name) send('seek', { to: to.t + 0.01 });
+      return;
+    }
     const t = app.doc.text, n = linesOf(t).length, from = values.textLine || t.on, next = Math.max(0, Math.min(n, from + by));
     if (timeline.writing || values.textLine) setParam('textLine', next);          // timing lyrics to the song
     else { t.on = next; actions.extrasChanged(); }
@@ -346,11 +388,39 @@ const actions = {
   },
   render() {
     const length = app.part ?? 0;
-    app.renderFrom = length ? Math.max(0, Math.min(timeline.position, app.track.length - length)) : 0;
+    app.renderFrom = length ? Math.max(0, Math.min(app.position, app.track.length - length)) : 0;
     send('render', { ...actions.exportSize(), start: app.renderFrom, length });
   },
   cancel() { send('cancel'); },
 };
+
+// ---------------------------------------------------------------- the song
+let mapping = 0;
+/** Hears the whole song at once, to know its beats, bars and parts before they come. */
+async function listen() {
+  const { name, loading } = app.track;
+  if (loading || !name) { app.mapped = ''; mapping++; if (!loading) app.map = app.raw = null; return; }
+  if (app.mapped === name) return;
+  app.mapped = name;
+  app.map = app.raw = null;
+  const mine = ++mapping;
+  try {
+    const raw = read(await (await api('analysis')).arrayBuffer());
+    if (mine !== mapping || !raw) return;
+    app.raw = raw;
+    remap();
+    if (!isOutput && !app.song.hasParts && !app.playSoon) toast(`${name}: ${app.map.bpm.toFixed(app.map.bpm % 1 ? 1 : 0)} BPM.`, 10000, { text: 'Cut the video to the song', run: () => timeline.cutToSong() });
+  } catch { /* the app goes on without knowing what comes */ }
+}
+function remap() { if (app.raw) app.map = mapSong(app.raw, app.doc.grids?.[app.track.name]); app.moved = true; timeline?.refresh(); }
+
+/** Everything that depends on where the song is: its beat, its words, its parts and its curves. */
+function follow(t, quiet = false) {
+  const { lines } = app.doc.text;
+  engine.line = actions.hasSong() && isTimed(lines) ? lineAt(lines, t) : undefined;
+  if (app.map && !clock.host) Object.assign(clock, { bpm: app.map.bpm, beat: app.map.beatAt(t) - app.map.downbeat, playing: quiet || !!app.track.playing });
+  timeline?.apply(t, quiet);
+}
 
 const commands = createCommands(app, actions, { browser: () => browser, find: () => find, toggleDebug() { app.debug = !app.debug; $('debug').hidden = !app.debug; } });
 /** Everything Find knows. */
@@ -432,10 +502,11 @@ function tick(now) {
     seenKicks = audio.kickCount;
     kickTimes.push(now / 1000);
     if (kickTimes.length > 24) kickTimes.shift();
-    if (!clock.host && !app.tempo) clock.bpm = tempoOf(kickTimes) || clock.bpm;
+    if (!clock.host && !app.tempo && !app.map) clock.bpm = tempoOf(kickTimes) || clock.bpm;
   }
-  if (!isOutput) { midi.poll(); if (!busy()) { if (app.track.playing || app.moved) timeline.apply(timeline.position); app.moved = false; } if (app.exporting.state !== 'rendering') looks.tick(dt); }
-  if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip()) engine.photo.follow(timeline.position, app.track.playing, app.doc.media, engine.hits);
+  if (!busy()) { if (app.track.playing || app.moved || (clock.host && clock.playing)) follow(app.position); app.moved = false; }
+  if (!isOutput) { midi.poll(); if (app.exporting.state !== 'rendering') looks.tick(dt); }
+  if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip()) engine.photo.follow(app.position, app.track.playing, app.doc.media, engine.hits);
   else if (app.doc.media?.kind === 'video' && app.exporting.state !== 'rendering' && !(isOutput && app.doc.media.song)) engine.photo.wander(app.doc.media, engine.hits);
   if (!busy() && !app.paused) {
     const draw = () => { engine.render(dt, app.doc.mods); engine.present(canvas.width, canvas.height); };
@@ -444,6 +515,7 @@ function tick(now) {
   }
   panel?.meters();
   timeline?.draw();
+  tapper?.draw();
   if (app.debug) $('debug').textContent = `${fps.toFixed(0)} fps   ${engine.picture.width} × ${engine.picture.height}   ${clock.bpm.toFixed(1)} bpm${clock.host ? ' (DAW)' : ''}\nsub ${audio.bands[0].toFixed(2)}   low-mid ${audio.bands[1].toFixed(2)}   high-mid ${audio.bands[2].toFixed(2)}   highs ${audio.bands[3].toFixed(2)}\nkick ${audio.kick.toFixed(2)}   loudness ${audio.rms.toFixed(2)}   peak ${audio.peak.toFixed(2)}`;
 }
 
@@ -461,7 +533,7 @@ async function recordFrame(index) {
   const dt = lastRecorded < 0 ? 1 / fps : (index - lastRecorded) / fps;
   if (lastRecorded < 0) { app.started = true; panel?.refreshExport(); }
   lastRecorded = index;
-  if (app.track.playing) timeline?.apply(timeline.position);
+  if (app.track.playing || (clock.host && clock.playing)) follow(app.position);
   engine.render(Math.min(0.25, dt), app.doc.mods);
   engine.present(canvas.width, canvas.height);
   pending++;
@@ -475,18 +547,19 @@ async function renderOffline({ session, fps, totalFrames }) {
   const active = () => app.exporting.session === session && app.exporting.state === 'rendering';
   try {
     const features = new Float32Array(await (await api('features')).arrayBuffer());
-    const from = app.renderFrom ?? 0, kicks = [], began = performance.now(), before = { ...values }, doc = structuredClone({ mods: app.doc.mods, palette: app.doc.palette, preset: app.doc.preset });
+    const from = app.renderFrom ?? 0, kicks = [], began = performance.now(), before = { ...values }, { edited } = app, doc = structuredClone({ mods: app.doc.mods, palette: app.doc.palette, preset: app.doc.preset });
     for (let i = 1; i < totalFrames; i++) if (features[i * FLOATS + 5] !== features[(i - 1) * FLOATS + 5]) kicks.push(i / fps);
     const live = { ...clock };
     Object.assign(clock, { bpm: tempoOf(kicks) || 120, playing: false });
     const usesPhoto = () => engine.photo.video && (values.scene === 4 || values.layer === 5 || values.logoMaterial === 7);
     engine.exact = true;
     engine.reset();
+    timeline.restart();
     // A few frames are in flight at once, which hides the latency of reading back and sending.
     const flight = [];
     let grabbed = Promise.resolve();
     for (let i = 0; i < totalFrames && active(); i++) {
-      timeline.apply(from + i / fps, true);
+      follow(from + i / fps, true);
       if (usesPhoto()) await engine.photo.seek(from + i / fps, app.doc.media, engine.hits);
       fromFeatures(features, i);
       engine.render(1 / fps, app.doc.mods);
@@ -503,6 +576,9 @@ async function renderOffline({ session, fps, totalFrames }) {
     Object.assign(app.doc, doc);
     Object.assign(clock, live);
     lastSlot = values.presetSlot;
+    app.edited = edited;
+    app.moved = true;
+    timeline.restart();
     app.timeLeft = '';
     engine.photo.resume();
     applyPalette();
@@ -537,9 +613,10 @@ on('frame', (m) => {
     panel?.showValues(m.p);
     if (!isOutput && m.p.presetSlot !== undefined) loadSlot(m.p.presetSlot);
   }
-  if (m.c) Object.assign(clock, { bpm: m.c[0], beat: m.c[1], playing: m.c[2], host: true });
+  if (m.c) Object.assign(clock, { bpm: m.c[0], beat: m.c[1], playing: m.c[2], seconds: m.c[3], host: true });
   if (isOutput && m.t !== undefined && app.doc.media?.song) { engine.photo.follow(m.t, m.t !== app.lastT, app.doc.media, engine.hits); app.lastT = m.t; }
-  if (m.t !== undefined && timeline) { if (Math.abs(m.t - timeline.position) > 0.2) app.moved = true; timeline.position = m.t; }
+  const where = m.t ?? m.c?.[3];
+  if (where !== undefined) { if (!app.track.playing && !(clock.host && clock.playing) ? where !== app.position : Math.abs(where - app.position) > 0.2) app.moved = true; app.position = where; }
   if (m.m && !isOutput) m.m.forEach(midi.receive);
   if (app.exporting.state === 'rendering' && !isOutput) return;      // features come from the file instead
   fromMessage(m);
@@ -548,7 +625,7 @@ on('frame', (m) => {
 on('recovered', (m) => toast(`The last recording was cut off. It was saved as ${m.file}`, 20000));
 on('spout', (m) => { app.spout = m.on; layout(); });
 on('hello', (m) => { app.hello = m; app.computerAudio = m.computerAudioOn; panel?.refresh(); });
-on('track', (m) => { app.track = m.track; timeline?.refresh(); if (m.track.error) toast(app.playSoon ? 'This clip has no sound that can be read. Drop a song to go with it.' : m.track.error, 9000);
+on('track', (m) => { app.track = m.track; listen(); timeline?.refresh(); if (isOutput) return; if (m.track.error) toast(app.playSoon ? 'This clip has no sound that can be read. Drop a song to go with it.' : m.track.error, 9000);
   if (app.playSoon && !m.track.loading) { app.playSoon = false; if (!m.track.error && m.track.name && !m.track.playing) send('play'); }
   panel?.refreshExport(); });
 on('output', (m) => { app.outputOpen = m.open; layout(); panel?.refreshExport(); });
@@ -598,6 +675,7 @@ addEventListener('drop', async (e) => {
   const file = e.dataTransfer.files[0];
   if (!file || isOutput) return;
   if (!isAudio(file)) {
+    if (/\.(lrc|srt|vtt|txt)$/i.test(file.name)) return actions.useLyrics(file);
     // A PNG or SVG is a logo. Everything else is a picture, clip, model or font.
     const logo = /\.(svg|png)$/i.test(file.name) && !(values.scene === 4 && /png$/i.test(file.name));
     return logo ? loadLogo(file) : actions.useMedia(file);
@@ -612,7 +690,7 @@ const outputKeys = { KeyO: () => send('windowClose'), Escape: () => send('window
 function escape() {
   if (midi.cancel()) return toast('Cancelled.', 900);
   if (closeMenu()) return;
-  if (find.isOpen) find.close(); else if (!$('help').hidden) $('help').hidden = true; else if (!$('editor').hidden) $('editor').hidden = true; else if (browser.isOpen) browser.close(); else if (panel.page) panel.goPage('');
+  if (tapper.isOpen) tapper.close(); else if (find.isOpen) find.close(); else if (!$('help').hidden) $('help').hidden = true; else if (!$('editor').hidden) $('editor').hidden = true; else if (browser.isOpen) browser.close(); else if (panel.page) panel.goPage('');
 }
 
 const typing = (e) => e.target.matches?.('input[type=text], input[type=number], select, textarea');
@@ -655,7 +733,8 @@ if (isOutput) {
 
 // ---------------------------------------------------------------- start
 if (!isOutput) {
-  timeline = createTimeline($('timeline'), app, { change, save, slot: loadSlot, toast, refresh: () => timeline.refresh() });
+  timeline = createTimeline($('timeline'), app, actions, { change, slot: loadSlot });
+  tapper = createTapper($('tapper'), app, actions);
   panel = createPanel($('panel'), app, actions, audio);
   browser = createBrowser($('browser'), app, actions, { url: URL.createObjectURL(new Blob([Uint8Array.from(atob(THUMBS.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' })), rows: Math.ceil(PRESETS.length / 6) });
   find = createFind($('find'), { items: findable, answer: setBySaying, recent: () => library.ui.recent ?? [], menu: actions.menu,
@@ -671,4 +750,4 @@ layout();
 panel?.refresh();
 requestAnimationFrame(tick);
 setTimeout(() => (window.requestIdleCallback ?? setTimeout)(() => engine.warmUp()), 1500);
-if (import.meta.env.DEV) window.viz = { commands, find, app, engine, actions, audio, capture, looks, midi, timeline, browser, panel, quality, change, clock, values, defs, byId };
+if (import.meta.env.DEV) window.viz = { send, commands, find, tapper, follow, app, engine, actions, audio, capture, looks, midi, timeline, browser, panel, quality, change, clock, values, defs, byId };

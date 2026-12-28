@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { blobOf } from './media.js';
+import { parseLines } from './lyrics.js';
 
 export const FONTS = { Sans: '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif', Condensed: '"Bahnschrift Condensed", "Arial Narrow", sans-serif', Heavy: 'Impact, "Arial Black", sans-serif', Serif: 'Georgia, "Times New Roman", serif', Mono: 'Consolas, Menlo, monospace', Script: '"Segoe Script", "Brush Script MT", cursive' };
 export const LOOKS = ['Still', 'Rise', 'Spell', 'Stack', 'Sweep', 'Ring'];
 export const HANDOVERS = ['Cut', 'Fade', 'Spring'];
 export const emptyText = () => ({ lines: '', on: 0, look: 'Still', handover: 'Fade', font: 'Sans', own: null, weight: 700, every: 1, colour: 'light', clean: true });
-export const linesOf = (text) => text.lines.split('\n').map((l) => l.trim().slice(0, 64)).filter(Boolean).slice(0, 128);
+/** The words of every line. A line with a time and nothing else is empty: it clears the picture. */
+export const linesOf = (text) => parseLines(text.lines).map((l) => l.text);
 
 const loaded = new Set();
 const W = 1280, H = 640, spring = (t) => (t <= 0 ? 0 : 1 - Math.exp(-7 * t) * Math.cos(11 * t));
@@ -35,9 +37,9 @@ export class TextLayer {
     return `${name}, ${FONTS.Sans}`;
   }
 
-  /** Returns false when there is nothing to show. */
+  /** Returns false when there is nothing to show. A pinned line comes first, then the one whose time has come, then the one stepped to by hand. */
   update(dt, hit, text, line, palette) {
-    const all = linesOf(text), now = line > 0 ? all[line - 1] ?? '' : all[text.on - 1] ?? '';
+    const all = parseLines(text.lines), now = all[(line || (this.engine.line ?? text.on)) - 1]?.text ?? '';
     if (now !== this.shown) { this.last = this.shown; this.shown = now; this.since = 0; this.count = 0; } else this.since += dt;
     if (hit) this.count++;
     const settled = this.since > 1.5;

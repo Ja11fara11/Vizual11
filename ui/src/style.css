@@ -86,23 +86,53 @@ canvas.picture { width: 100%; }
 
 /* ---- menus ---- */
 .menu { position: fixed; z-index: 9; display: flex; flex-direction: column; min-width: 180px; max-width: 320px; padding: 5px; background: var(--raised); border-radius: 8px; box-shadow: 0 8px 30px #000a; }
-.menu button { display: flex; justify-content: space-between; gap: 20px; background: none; text-align: left; min-height: 28px; }
-.menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--line); outline: none; }
+.menu > button { display: flex; justify-content: space-between; gap: 20px; background: none; text-align: left; min-height: 28px; }
+.menu > button:hover:not(:disabled), .menu > button:focus-visible { background: var(--line); outline: none; }
 .menu kbd, .menu .note { color: var(--dim); }
 .menu .note { padding: 4px 10px 3px; }
 .menu [aria-checked=true] span::after { content: " ✓"; }
+.sheet { gap: 6px; width: 290px; padding: 12px 14px; }
+.sheet h3 { margin-bottom: 4px; font-size: 12.5px; font-weight: 600; }
+.sheet .field { margin: 0; }
+.sheet .field, .sheet .segmented, .sheet select { --raised: #141413; }
+.sheet select { background-color: var(--ground); }
+.sheet .links { margin: 0; }
+.sheet .note { padding: 0; }
+.sheet .custom { justify-content: flex-end; }
+.sheet .custom input { width: 78px; background: var(--ground); color: var(--text); }
 
 /* ---- timeline ---- */
 #timeline { flex: none; max-height: 55%; display: flex; flex-direction: column; background: var(--ground); }
-.tools { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
-.tools output { min-width: 84px; font-variant-numeric: tabular-nums; }
-.tools .play { margin: 0; border: 0; min-width: 62px; }
-.tools .note { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; }
+.tools { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 50px 8px 14px; }
+.tools .shut { position: absolute; right: 12px; top: 12px; }
+.tools output { min-width: 86px; margin-left: 2px; font-variant-numeric: tabular-nums; }
+.tools .space { flex: 1; }
+.tools .rec { flex: none; background: var(--accent); color: #141413; }
+.tools .rec:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
+.tools .link { padding: 0 5px; font-variant-numeric: tabular-nums; }
+.tools select { max-width: 124px; }
+.overview { position: relative; flex: none; height: 14px; margin-left: 150px; cursor: grab; touch-action: none; }
+.overview::before { content: ""; position: absolute; left: 0; right: 0; top: 5px; height: 4px; background: var(--raised); }
+.overview i { position: absolute; top: 5px; height: 4px; min-width: 12px; border-radius: 2px; background: var(--dim); pointer-events: none; }
+.overview:hover i { background: var(--text); }
 .body { display: flex; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.lanes { width: 150px; flex: none; padding-top: 54px; }
-.lanes > div { height: 58px; display: grid; grid-template-columns: 1fr auto; align-content: center; gap: 0 8px; padding: 0 12px 0 14px; }
-.lanes output { grid-row: 2; color: var(--dim); }
-.body canvas { display: block; touch-action: none; }
+.names { width: 150px; flex: none; }
+.names > div { display: grid; grid-template-columns: 1fr auto; align-content: center; align-items: center; gap: 0 6px; padding: 0 6px 0 14px; }
+.names span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.names output { grid-row: 2; color: var(--dim); font-variant-numeric: tabular-nums; }
+.names .icon-button { grid-row: 1 / 3; grid-column: 2; opacity: 0; }
+.names > div:hover .icon-button, .names .icon-button:focus-visible { opacity: 1; }
+.lanesview { position: relative; flex: 1; min-width: 0; }
+.lanesview canvas { display: block; touch-action: none; }
+.lanesview canvas:focus-visible { outline-offset: -2px; }
+.tip { position: absolute; left: 0; top: 0; padding: 1px 7px; border-radius: 5px; background: var(--raised); pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ---- tapping lyrics along ---- */
+#tapper { position: absolute; z-index: 4; left: 50%; top: 20px; transform: translateX(-50%); width: min(560px, calc(100% - 40px)); padding: 14px 20px 16px; background: var(--ground); border-radius: 12px; }
+#tapper header .note { flex: 1; font-variant-numeric: tabular-nums; }
+.lines { padding: 8px 0 14px; }
+.lines p { min-height: 20px; overflow: hidden; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+.lines p:nth-child(2) { min-height: 36px; font-size: 22px; line-height: 36px; color: var(--text); }
 
 /* ---- the panel ---- */
 #panel { width: 300px; flex: none; display: flex; flex-direction: column; background: var(--ground); }
@@ -184,6 +214,8 @@ optgroup, option { background: var(--raised); color: var(--text); font-weight: 4
 .keep { margin-bottom: 14px; gap: 8px; }
 .keep > span { color: var(--dim); }
 .keep .chips { flex-wrap: nowrap; }
+.part { margin-bottom: 12px; }
+.part b { color: var(--text); font-weight: 600; }
 .wide { width: 100%; min-height: 36px; margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette { display: flex; width: 100%; padding: 0; min-height: 28px; margin-bottom: 14px; overflow: hidden; }
 .palette i { flex: 1; align-self: stretch; min-height: 28px; }

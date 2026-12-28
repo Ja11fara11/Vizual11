@@ -53,8 +53,8 @@ public:
 
     void setComputerAudio (bool);
 
-    /** Where the DAW is in the song, for bar-synced changes and waves. */
-    struct Transport { std::atomic<double> bpm { 120 }, beat { 0 }; std::atomic<bool> playing { false }, known { false }; } transport;
+    /** Where the DAW is in the song, for bar-synced changes, waves and timed words. */
+    struct Transport { std::atomic<double> bpm { 120 }, beat { 0 }, seconds { 0 }; std::atomic<bool> playing { false }, known { false }; } transport;
 
     /** Notes, controllers and program changes, for MIDI learn. Message thread. */
     template <typename Fn> void readMidi (Fn&& fn)
@@ -78,11 +78,15 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     LocalServer::Response handle (const LocalServer::Request&);
+    juce::MemoryBlock listenToSong();
 
     mutable juce::CriticalSection documentLock;
     juce::String document;
     std::atomic<int> documentRevision { 0 };
     juce::File uploadDir;
+    juce::CriticalSection heardLock;
+    juce::String heardFile;                 // the song that `heardSong` describes
+    juce::MemoryBlock heardSong;
     std::unique_ptr<OutputWindow> output;
     juce::AbstractFifo midiFifo { 512 };
     std::array<std::array<juce::uint8, 3>, 512> midiEvents {};

@@ -77,10 +77,12 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
   async function put(state, own) {
     for (const n in state) if (n !== 'look') await parts[n].put(state[n]);
     if (state.look) apply(state.look, { exact: true, own }); else document();
+    if (state.song) app.song?.enter();
   }
   /** Call before something changes. `id` joins small steps of one control into a single one. */
   function remember(name, { id, with: names = ['look'], big = false } = {}) {
     const now = performance.now(), last = past.at(-1);
+    if (app.song?.hasParts && names.includes('look') && !names.includes('song')) names = [...names, 'song'];       // a look belongs to the part of the song it was changed in
     if (id && last?.id === id && now - last.at < 900) { last.at = now; return; }
     const state = grab(names);
     if (big) previous = state;
@@ -97,7 +99,8 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
   }
 
   // ------------------------------------------------------------ changing the look
-  function apply(look, { exact = false, own, fade = 0, quiet = false, glides = true } = {}) {
+  /** `base` is the palette for looks without one of their own; without it, the colours stay. `always` fades even between two looks of the same scene. */
+  function apply(look, { exact = false, own, fade = 0, quiet = false, glides = true, always = false, base } = {}) {
     const next = {};
     for (const d of defs) {
       if ((KEEP.has(d.id) && d.id !== own) || (!exact && PLACES.has(d.id) && look.params?.[d.id] === undefined)) continue;
@@ -105,12 +108,12 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
     }
     app.doc.mods = structuredClone(look.mods ?? {});
     app.doc.preset = look.name ?? '';
-    if (exact) app.doc.palette = look.palette; else if (Array.isArray(look.palette) && look.palette.length === 5) app.doc.palette = look.palette.map(String);
+    if (exact) app.doc.palette = look.palette; else if (Array.isArray(look.palette) && look.palette.length === 5) app.doc.palette = look.palette.map(String); else if (base !== undefined) app.doc.palette = base;
     const extras = structuredClone(look.extras ?? {});
     if (!extras.text?.lines) delete extras.text;                    // a look without words leaves yours alone
     for (const k in extras) if (extras[k]) app.doc[k] = extras[k];
     const ms = app.doc.morph ?? 0;
-    if (next.scene !== undefined && next.scene !== values.scene && fade) dissolve(fade);
+    if (fade && (always || (next.scene !== undefined && next.scene !== values.scene))) dissolve(fade);
     if (ms > 0 && !quiet && glides && !exact) {
       const steps = Object.fromEntries(Object.entries(next).filter(([id]) => byId[id].type !== 'float'));
       glide = { from: { ...values }, to: next, t: 0, ms };
@@ -221,7 +224,7 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
   };
   /** The presets that auto-change and the Director may use. */
   function pool(what) {
-    return allPresets().filter((p) => (what === 'favourites' ? library.favourites.includes(p.name) : what.startsWith('folder:') ? (p.folder || 'My presets') === what.slice(7) : p.params.scene !== 14)
+    return allPresets().filter((p) => (what === 'favourites' ? library.favourites.includes(p.name) : what.startsWith('folder:') ? (p.folder || 'My presets') === what.slice(7) : what === 'picture' ? p.params.scene === 4 || p.params.layer === 5 : p.params.scene !== 14)
       && (p.params.scene !== 4 || app.doc.media || p.extras?.media) && (p.params.scene !== 13 || app.doc.model || p.factory !== undefined));
   }
   return looks;

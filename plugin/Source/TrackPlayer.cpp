@@ -89,7 +89,7 @@ void TrackPlayer::finishLoading (const File& originalFile, const File& decodedFi
             if (! readAhead.isThreadRunning()) readAhead.startThread();
             transport.setSource (source.get(), 65536, &readAhead, rate, 2);
             original = originalFile;
-            decoded = decodedFile;
+            { const ScopedLock hold (fileLock); decoded = decodedFile; }
             peaks = shape;
         }
         else error = "Could not open this file.";

@@ -50,6 +50,7 @@ juce_add_plugin(Vizual11
 set(engine_sources
     plugin/Source/AudioAnalyzer.cpp
     plugin/Source/FFmpeg.cpp
+    plugin/Source/SongMap.cpp
     plugin/Source/VideoExporter.cpp)
 
 target_sources(Vizual11 PRIVATE

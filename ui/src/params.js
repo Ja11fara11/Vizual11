@@ -17,7 +17,7 @@ export const KNOBS = ['knob1', 'knob2', 'knob3', 'knob4'];
 
 const random = (n) => Math.abs(Math.sin(n * 12.9898 + 78.233) * 43758.5453) % 1;
 const shapes = {
-  sine: (x) => 0.5 - 0.5 * Math.cos(2 * Math.PI * x), rise: (x) => x % 1, fall: (x) => 1 - (x % 1), square: (x) => (x % 1 < 0.5 ? 1 : 0),
+  sine: (x) => 0.5 - 0.5 * Math.cos(2 * Math.PI * x), rise: (x) => x - Math.floor(x), fall: (x) => 1 - x + Math.floor(x), square: (x) => (x - Math.floor(x) < 0.5 ? 1 : 0),
   random: (x) => { const n = Math.floor(x), k = Math.min(1, (x - n) * 6); return random(n - 1) + (random(n) - random(n - 1)) * k * k * (3 - 2 * k); },
 };
 
@@ -36,18 +36,19 @@ function energise(live, energy) {
 /** What moves with the sound. Every engine has one of its own, so that small previews never disturb the big picture. */
 export class Motion {
   constructor() { this.live = { ...values }; this.reset(); }
-  reset() { this.envelopes = {}; this.lastKick = -1; }
+  reset() { this.envelopes = {}; this.lastKick = -1; this.beat = 0; }
 
   /** Advances every "Move with" envelope and writes the results to `live`. Returns true on a kick. */
-  run(mods, dt, time, from, audio, knobs) {
+  run(mods, dt, from, audio, knobs) {
     const { live, lastKick } = this, hit = lastKick >= 0 && audio.kickCount !== lastKick;
     this.lastKick = audio.kickCount;
+    this.beat = clock.playing ? clock.beat : this.beat + (dt * clock.bpm) / 60;       // goes on counting when the song or the DAW stops
     for (const d of defs) {           // `reactivity` comes before everything it scales
       let v = from[d.id];
       if (d.mod) {
         const span = d.max - d.min;
         if (knobs) for (let i = 0; i < knobs.length; i++) v += (knobs[i]?.links?.[d.id] ?? 0) * span * from[KNOBS[i]];
-        if (isMoving(mods[d.id])) v += mods[d.id].amount * span * this.follow(d.id, mods[d.id], dt * 1000, hit, time, audio) * (d.id === 'reactivity' ? 1 : live.reactivity);
+        if (isMoving(mods[d.id])) v += mods[d.id].amount * span * this.follow(d.id, mods[d.id], dt * 1000, hit, audio) * (d.id === 'reactivity' ? 1 : live.reactivity);
         v = Math.min(d.max, Math.max(d.min, v));
       }
       live[d.id] = d.type === 'float' ? v : Math.round(v);
@@ -57,12 +58,9 @@ export class Motion {
   }
 
   /** Where one control's envelope is now, 0 to 1. */
-  follow(id, m, ms, kick, time, audio) {
+  follow(id, m, ms, kick, audio) {
     const e = (this.envelopes[id] ??= { v: 0, now: 0, floor: 1, rising: false });
-    if (m.source === 'wave') {
-      const beats = clock.playing ? clock.beat : (time * clock.bpm) / 60;
-      return (e.now = e.v = (shapes[m.shape] ?? shapes.sine)(beats / (m.beats || 4)));
-    }
+    if (m.source === 'wave') return (e.now = e.v = (shapes[m.shape] ?? shapes.sine)(this.beat / (m.beats || 4)));
     let now = m.source === 'kick' ? audio.kick : audio.rms, hit = kick;
     if (m.source === 'range') {
       const low = m.low ?? 0, high = Math.max(low, m.high ?? 12);

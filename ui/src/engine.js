@@ -275,7 +275,7 @@ export class Engine {
   }
 
   render(dt, next) {
-    const { audio } = this, { live } = this.motion, { values: base, mods } = this.current(next), hit = this.motion.run(mods, dt, this.time, base, audio, this.extras.knobs), r = live.reactivity, u = this.shared;
+    const { audio } = this, { live } = this.motion, { values: base, mods } = this.current(next), hit = this.motion.run(mods, dt, base, audio, this.extras.knobs), r = live.reactivity, u = this.shared;
     this.time += dt * live.speed;
     if (base.logoSpin || isMoving(mods.logoSpin)) this.spin += dt * live.logoSpin * 2;
     else {                                             // spinning was turned off: settle upright again

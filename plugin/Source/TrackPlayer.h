@@ -24,7 +24,7 @@ public:
     juce::var toVar() const;
     bool isLoaded() const { return source != nullptr; }
     juce::File getOriginal() const { return original; }
-    juce::File getDecoded() const { return decoded; }
+    juce::File getDecoded() const { const juce::ScopedLock hold (fileLock); return decoded; }      // any thread
     std::function<void()> onChange;
 
 private:
@@ -36,6 +36,7 @@ private:
     juce::AudioTransportSource transport;
     juce::AudioBuffer<float> scratch;
     juce::File original, decoded, tempDir;
+    juce::CriticalSection fileLock;
     juce::String error;
     juce::Array<juce::var> peaks;           // loudness outline, 0..100, for drawing the song
     bool loading = false;

@@ -22,8 +22,8 @@ export function createBrowser(root, app, actions, thumbs) {
     effects: [['picture', 'First effect', PHOTO_MODES, () => (Math.round(values.picture) || (values.scene === 4 ? Math.round(values.mode) : 0)) - 1], ['picture2', 'On top of it', ['None', ...PHOTO_MODES.slice(1)], () => Math.max(0, Math.round(values.picture2) - 1)]],
     logo: [['logoMaterial', 'Made of', MATERIALS, () => Math.round(values.logoMaterial)], ['logoMotion', 'Moves like', MOTIONS, () => Math.round(values.logoMotion)]],
   };
-  const parts = { effects: 0, logo: 0 }, shots = new Map(), made = new Map();
-  let filling = 0, hovering = 0, watcher = null, queue = [], working = false;
+  const parts = { effects: 0, logo: 0 }, shots = new Map();
+  let filling = 0, hovering = 0, watcher = null;
 
   // ------------------------------------------------------------ single effects
   /** Pictures appear one by one, as their effects get ready. Those already made are kept until the photo or logo changes. */
@@ -73,42 +73,26 @@ export function createBrowser(root, app, actions, thumbs) {
   const cell = (index) => { const i = h('i.picture'); if (index >= 0) { i.style.backgroundImage = `url(${thumbs.url})`; i.style.backgroundSize = '600% auto'; i.style.backgroundPosition = `${(index % 6) * 20}% ${thumbs.rows > 1 ? (Math.floor(index / 6) * 100) / (thumbs.rows - 1) : 0}%`; } return i; };
   /** The factory pictures show the factory logo. With a logo, photo or palette of your own, every look is drawn with those. */
   const personal = () => !!(app.doc.logo || app.doc.palette || app.doc.media || app.doc.model);
+  const paint = (canvas, picture) => { canvas.getContext('2d').drawImage(picture, 0, 0); canvas.dataset.ready = true; };
   /** A picture of a look: what is known at once, then your own, then live under the pointer. */
-  function pictureOf(look, id, stand) {
-    if (stand && !personal() && look.factory !== undefined) return { shot: stand, play() {}, stop() {} };
-    const canvas = h('canvas.picture', { width: W, height: H }), key = `${id}|${actions.sourceKey('picture')}|${look.palette ? '' : actions.palette()}|${look.params?.scene === 14 ? app.doc.shader?.code : ''}`;
-    const done = made.get(key), shot = h('i.picture', stand ? { style: stand.getAttribute('style') ?? '' } : {}, canvas);
-    if (done) { canvas.getContext('2d').putImageData(done, 0, 0); canvas.dataset.ready = true; } else { canvas.want = { look, key }; watcher?.observe(canvas); }
-    return { shot, canvas };
+  function pictureOf(look, stand) {
+    if (stand && !personal() && look.factory !== undefined) return { shot: stand };
+    const key = actions.pictures.keyOf(look), done = actions.pictures.ready(key), canvas = Object.assign(h('canvas.picture', { width: W, height: H }), { key, look });
+    if (done) paint(canvas, done); else watcher?.observe(canvas);
+    return { shot: h('i.picture', stand ? { style: stand.getAttribute('style') ?? '' } : {}, canvas), canvas };
   }
-  async function work() {
-    if (working) return;
-    working = true;
-    while (queue.length && kind) {
-      const canvas = queue.shift(), { look, key } = canvas.want ?? {};
-      if (!look || !canvas.isConnected) continue;
-      const image = made.get(key) ?? await actions.miniature.still(look, actions.palette(), () => canvas.isConnected && !!kind).catch(() => null);
-      if (!image) continue;
-      made.set(key, image);
-      if (made.size > 260) made.delete(made.keys().next().value);
-      canvas.want = null;
-      if (canvas.isConnected && !canvas.dataset.playing) canvas.getContext('2d').putImageData(image, 0, 0);
-      canvas.dataset.ready = true;
-      canvas.still = image;
-    }
-    working = false;
-  }
+  const fetchPicture = (canvas) => actions.pictures.make(canvas.look, canvas.key, () => canvas.isConnected && !!kind).then((picture) => { if (picture && !canvas.dataset.playing) paint(canvas, picture); });
   /** What a card does under the pointer: it plays, and its shaders are ready before the click. */
   function lively(card, look, canvas) {
     let timer = 0;
-    card.onpointerenter = () => { looks.prepare(look); if (!canvas) return; timer = setTimeout(() => { canvas.still ??= canvas.dataset.ready ? canvas.getContext('2d').getImageData(0, 0, W, H) : null; canvas.dataset.playing = canvas.dataset.ready = true; actions.miniature.play(look, actions.palette(), canvas); }, 120); };
-    card.onpointerleave = () => { clearTimeout(timer); if (!canvas?.dataset.playing) return; delete canvas.dataset.playing; actions.miniature.stop(); if (canvas.still) canvas.getContext('2d').putImageData(canvas.still, 0, 0); };
+    card.onpointerenter = () => { looks.prepare(look); if (!canvas) return; timer = setTimeout(() => { canvas.dataset.playing = canvas.dataset.ready = true; actions.miniature.play(look, actions.palette(), canvas); }, 120); };
+    card.onpointerleave = () => { clearTimeout(timer); if (!canvas?.dataset.playing) return; delete canvas.dataset.playing; actions.miniature.stop(); const still = actions.pictures.ready(canvas.key); if (still) paint(canvas, still); };
     return card;
   }
 
   function presetCard(p) {
     const stand = p.thumb ? h('i.picture', { style: `background-image:url(${p.thumb})` }) : cell(p.factory ?? -1);
-    const { shot, canvas } = p.thumb ? { shot: stand } : pictureOf(p, p.name, stand);
+    const { shot, canvas } = p.thumb ? { shot: stand } : pictureOf(p, stand);
     const star = library.favourites.includes(p.name), slot = slotOf(p.name), own = p.factory === undefined;
     const favour = () => changeLibrary((l) => { l.favourites = star ? l.favourites.filter((x) => x !== p.name) : [...l.favourites, p.name]; }).then(draw);
     const menu = (e) => openMenu(e, [
@@ -141,22 +125,22 @@ export function createBrowser(root, app, actions, thumbs) {
 
   function variations() {
     if (!kids) more();
-    return kids.map((look, i) => { const { shot, canvas } = pictureOf(look, `kid ${look.key}`); return card(i ? `${i}` : 'As it was', chosen === i, () => { chosen = i; looks.remember('Variation', { big: true }); looks.apply(look, { fade: 0.4 }); app.edited = true; actions.refresh(); draw(); }, shot, look, canvas); });
+    return kids.map((look, i) => { const { shot, canvas } = pictureOf(look); return card(i ? `${i}` : 'As it was', chosen === i, () => { chosen = i; looks.remember('Variation', { big: true }); looks.apply(look, { fade: 0.4 }); app.edited = true; actions.refresh(); draw(); }, shot, look, canvas); });
   }
   /** Twelve relatives of the look as it is now. */
   function more() {
     const now = { ...looks.compact(), palette: app.doc.palette ? [...app.doc.palette] : undefined, name: app.doc.preset };
     kids = [now, ...looks.relatives(11, far)];
-    for (const k of kids) { k.key = Math.random(); k.name = now.name; }
+    for (const k of kids) k.name = now.name;
     chosen = 0;
   }
 
   // ------------------------------------------------------------ drawing
   function draw(top = false) {
     if (!kind) return;
-    hovering++; queue = [];
+    hovering++;
     watcher?.disconnect();
-    watcher = new IntersectionObserver((seen) => { for (const s of seen) if (s.isIntersecting && s.target.want) { watcher.unobserve(s.target); queue.push(s.target); } work(); }, { root, rootMargin: '80px' });
+    watcher = new IntersectionObserver((seen) => { for (const s of seen) if (s.isIntersecting) { watcher.unobserve(s.target); fetchPicture(s.target); } }, { root, rootMargin: '80px' });
     const scroll = top === true ? 0 : root.querySelector('.grid')?.scrollTop ?? 0, match = (s) => s.toLowerCase().includes(query.toLowerCase());
     const places = [['all', 'All'], ['favourites', 'Favourites'], ...actions.folders().map((f) => [`folder:${f}`, f]), ...SCENES.map((s, i) => [`scene:${i}`, s])];
     let items = [], bar = [], empty = 'Nothing found.';
@@ -178,7 +162,7 @@ export function createBrowser(root, app, actions, thumbs) {
         h('span', {}, kind === 'logo' ? 'Pick one of each. They work in every scene.' : actions.hasPicture() ? 'Pick one, or one of each.' : 'Shown on your logo until you drop a photo or video.')];
     } else if (kind === 'scenes') {
       const first = SCENES.map((_, i) => actions.factory.findIndex((p) => p.params.scene === i));
-      items = SCENES.map((s, i) => { if (!match(s)) return null; const look = { ...actions.factory[first[i]], factory: first[i] }, { shot, canvas } = pictureOf(look, look.name, cell(first[i])), el = card(s, i === Math.round(values.scene), () => { actions.goScene(i); draw(); }, shot, look, canvas); el.oncontextmenu = (e) => actions.menu(e, `scene:${i}`); return el; }).filter(Boolean);
+      items = SCENES.map((s, i) => { if (!match(s)) return null; const look = { ...actions.factory[first[i]], factory: first[i] }, { shot, canvas } = pictureOf(look, cell(first[i])), el = card(s, i === Math.round(values.scene), () => { actions.goScene(i); draw(); }, shot, look, canvas); el.oncontextmenu = (e) => actions.menu(e, `scene:${i}`); return el; }).filter(Boolean);
     } else {
       items = [{ name: 'Logo colours', colours: actions.logoPalette(), own: true }, ...PALETTES].filter((p) => match(p.name)).map((p) => card(p.name, JSON.stringify(actions.palette()) === JSON.stringify(p.colours), () => { actions.setPalette(p.own ? null : p.colours); draw(); }, h('i.picture.strip', {}, ...p.colours.map((c) => h('b', { style: `background:${c}` })))));
     }
@@ -225,6 +209,6 @@ export function createBrowser(root, app, actions, thumbs) {
     if (kind !== next) { query = ''; if (next === 'variations') kids = null; }
     kind = next; root.hidden = false; size(); draw(true);
   };
-  const close = () => { kind = ''; root.hidden = true; queue = []; actions.miniature.stop(); watcher?.disconnect(); };
+  const close = () => { kind = ''; root.hidden = true; actions.miniature.stop(); watcher?.disconnect(); };
   return { open, close, draw, save, get isOpen() { return !!kind; }, toggle(next) { if (kind && kind === next.replace(/2$/, '')) close(); else open(next); } };
 }

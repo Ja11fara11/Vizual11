@@ -1,3 +1,4 @@
+#include "SongMap.h"
 #include "VideoExporter.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_events/juce_events.h>
@@ -285,12 +286,68 @@ struct ExportTests : UnitTest
     }
 };
 
+struct SongMapTests : UnitTest
+{
+    SongMapTests() : UnitTest ("Song map") {}
+    void runTest() override
+    {
+        beginTest ("every beat of a drum is found where it is");
+        constexpr double rate = 44100, bpm = 126;
+        AudioBuffer<float> song (2, (int) (rate * 20));
+        for (int i = 0; i < song.getNumSamples(); ++i)
+        {
+            const double t = i / rate, beat = t * bpm / 60, since = (beat - std::floor (beat)) * 60 / bpm;
+            const auto x = (float) (0.8 * std::exp (-since * 18) * std::sin (MathConstants<double>::twoPi * (50 * since + 4 * (1 - std::exp (-since * 60)))));
+            song.setSample (0, i, x); song.setSample (1, i, x);
+        }
+        TemporaryFile wav (".wav");
+        {
+            WavAudioFormat format;
+            std::unique_ptr<OutputStream> stream (wav.getFile().createOutputStream());
+            const auto writer = format.createWriterFor (stream, AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (2).withBitsPerSample (16));
+            expect (writer != nullptr && writer->writeFromAudioSampleBuffer (song, 0, song.getNumSamples()));
+        }
+        WavAudioFormat format;
+        const std::unique_ptr<AudioFormatReader> reader (format.createReaderFor (wav.getFile().createInputStream().release(), true));
+        const auto map = songmap::listen (*reader, {});
+        const auto* head = static_cast<const float*> (map.getData());
+        const auto steps = (int) head[1], columns = (int) head[2];
+        expectWithinAbsoluteError (head[0], (float) (rate / songmap::hop), 0.001f);
+        expectEquals (steps, song.getNumSamples() / songmap::hop);
+        expectEquals ((int) map.getSize(), 16 + steps * 2 + columns * (songmap::numBands + 1));
+
+        const auto* low = static_cast<const uint8*> (map.getData()) + 16 + steps;
+        int right = 0, beats = 0;
+        for (double t = 1; t < 19; ++beats)
+        {
+            const double at = std::ceil (t * bpm / 60 - 1.0e-6) * 60 / bpm;
+            const int from = (int) ((at - 0.2) * head[0]);
+            int best = from;
+            for (int i = from; i < from + (int) (0.4 * head[0]); ++i) if (low[i] > low[best]) best = i;
+            right += std::abs (best / head[0] - at) < 0.03 ? 1 : 0;
+            t = at + 0.01;
+        }
+        expect (right >= beats - 1, String (right) + " of " + String (beats));
+        expect (songmap::listen (*reader, [] { return true; }).isEmpty(), "can be stopped");
+    }
+};
+
 static AnalyzerTests analyzerTests;
+static SongMapTests songMapTests;
 static FifoTests fifoTests;
 static ExportTests exportTests;
 
-int main()
+int main (int argc, char** argv)
 {
+    // --map song.wav map.bin writes what the interface gets to find the beats and parts, for tests/ui.
+    if (argc == 4 && String (argv[1]) == "--map")
+    {
+        AudioFormatManager formats;
+        formats.registerBasicFormats();
+        const std::unique_ptr<AudioFormatReader> reader (formats.createReaderFor (File (String::fromUTF8 (argv[2]))));
+        const auto map = reader != nullptr ? songmap::listen (*reader, {}) : MemoryBlock();
+        return ! map.isEmpty() && File (String::fromUTF8 (argv[3])).replaceWithData (map.getData(), map.getSize()) ? 0 : 1;
+    }
     struct Runner : UnitTestRunner { void logMessage (const String& m) override { std::cout << m << std::endl; } } runner;
     runner.runAllTests();
     int failures = 0;

@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include <juce_cryptography/juce_cryptography.h>
 #include "OutputWindow.h"
+#include "SongMap.h"
 #include "PluginEditor.h"
 #include <BinaryData.h>
 
@@ -113,6 +114,7 @@ void VizualProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi
             playing = p->getIsPlaying();
             if (const auto bpm = p->getBpm()) transport.bpm = *bpm;
             if (const auto ppq = p->getPpqPosition()) transport.beat = *ppq;
+            if (const auto seconds = p->getTimeInSeconds()) transport.seconds = *seconds;
             transport.playing = playing;
             transport.known = true;
         }
@@ -211,6 +213,24 @@ static bool saveBody (const LocalServer::Request& r, const File& file)
     return out.openedOk() && out.getStatus().wasOk();
 }
 
+/** What songmap::listen() hears in the loaded song. Both windows ask for it, so it is kept. */
+MemoryBlock VizualProcessor::listenToSong()
+{
+    const ScopedLock hold (heardLock);
+    const auto file = track.getDecoded();
+    const auto name = file.getFullPathName() + String (file.getLastModificationTime().toMilliseconds());
+    if (name == heardFile) return heardSong;
+    AudioFormatManager formats;
+    formats.registerBasicFormats();
+    const std::unique_ptr<AudioFormatReader> reader (formats.createReaderFor (file));
+    if (reader == nullptr) return {};
+    auto described = songmap::listen (*reader, [this] { return closing.load(); });
+    if (closing) return {};
+    heardFile = name;
+    heardSong = described;
+    return described;
+}
+
 LocalServer::Response VizualProcessor::handle (const LocalServer::Request& r)
 {
     using R = LocalServer::Response;
@@ -239,6 +259,13 @@ LocalServer::Response VizualProcessor::handle (const LocalServer::Request& r)
         const auto f = exporter.getFeatures();
         if (f == nullptr) return R::text (409, "{}");
         return { 200, "application/octet-stream", MemoryBlock (f->data(), f->size() * sizeof (float)) };
+    }
+
+    if (r.path == "/api/analysis")      // the whole song at once, for its beats and parts
+    {
+        auto described = listenToSong();
+        if (described.isEmpty()) return R::text (409, "{}");
+        return { 200, "application/octet-stream", std::move (described) };
     }
 
     if (r.path == "/api/media")

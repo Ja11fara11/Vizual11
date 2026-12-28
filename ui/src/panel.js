@@ -1,7 +1,7 @@
 import MARK from '../../assets/mark.svg?raw';
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { activeOf, button, check, chips, choice, createControls, field, iconButton, link, openMenu, section, segmented, slide } from './controls.js';
+import { activeOf, button, check, chips, choice, createControls, field, iconButton, inside, link, openMenu, section, segmented, slide } from './controls.js';
 import { RATIOS, SIZES } from './ratio.js';
 import { KNOBS, SCENES, byId, defs, values } from './params.js';
 import { SCENE_INFO } from './scenes/index.js';
@@ -9,6 +9,7 @@ import { PHOTO_MODES } from './scenes/photo.js';
 import { MATERIALS, MOTIONS } from './logofx.js';
 import { EXAMPLES, knobsOf } from './scenes/custom.js';
 import { FONTS, HANDOVERS, LOOKS, linesOf } from './text.js';
+import { isTimed, parseLines, withoutTimes } from './lyrics.js';
 import { changeLibrary, library } from './library.js';
 import { clock } from './audio.js';
 import { native, send } from './bridge.js';
@@ -78,7 +79,7 @@ export function createPanel(root, app, actions, audio) {
       const colour = ['bloom', 'brightness', 'hue', 'hueDrift'].map((id) => byId[id]);
       return [
         stepper({ name: app.doc.preset || 'Choose a preset', what: 'preset', open: () => actions.browse('presets'), previous: { onclick: () => actions.stepPreset(-1) }, next: { onclick: () => actions.stepPreset(1) } }),
-        (quick = h('div.quick', {})), refreshQuick(),
+        (quick = h('div.quick', {})), refreshQuick(), partNote(),
         h('div.field.keep', {}, h('span', { title: 'What Shuffle may change' }, 'Shuffles'), chips('Shuffle changes', [['scene', 'Scene'], ['colours', 'Colours'], ['logo', 'Logo'], ['effects', 'Effects']], (id) => !(library.ui.keep ?? keep)[id],
           (id) => { library.ui.keep = { ...(library.ui.keep ?? keep), [id]: !(library.ui.keep ?? keep)[id] }; const now = library.ui.keep; changeLibrary((l) => { l.ui.keep = now; }).catch(() => {}); })),
         slider(byId.energy),
@@ -118,13 +119,16 @@ export function createPanel(root, app, actions, audio) {
 
     Text() {
       const t = app.doc.text, set = (key, name, number) => (v) => { actions.edit(name, () => { t[key] = number ? Number(v) : v; }); if (key === 'look' || key === 'font') refresh(); };
-      const input = filePicker('.ttf,.otf,.woff,.woff2', actions.useMedia), count = h('p.note');
-      const showCount = () => { const n = linesOf(t).length; count.textContent = n ? `Showing ${t.on ? `line ${Math.min(t.on, n)}` : 'nothing'} of ${n}` : 'Your name, a track title or lyrics, one line per row.'; };
+      const input = filePicker('.ttf,.otf,.woff,.woff2', actions.useMedia), lyrics = filePicker('.lrc,.srt,.vtt,.txt', actions.useLyrics), count = h('p.note'), timing = () => { const said = parseLines(t.lines).filter((l) => l.text); return [said.filter((l) => l.t !== undefined).length, said.length]; };
+      const showCount = () => { const n = linesOf(t).length, [done, all] = timing(); count.textContent = !n ? 'Your name, a track title or lyrics, one line per row.' : done && actions.hasSong() ? `${done} of ${all} lines come with the song.` : `Showing ${t.on ? `line ${Math.min(t.on, n)}` : 'nothing'} of ${n}`; groups.lyrics?.tell(); };
       const place = ['textSize', 'textX', 'textY', 'textRotation', 'textOpacity', 'textLine'].map((id) => byId[id]);
       showCount();
-      return [input,
+      return [input, lyrics,
         h('textarea', { rows: 5, value: t.lines, spellcheck: false, placeholder: 'Type your words here', 'aria-label': 'Words', oninput() { looks.remember('Words', { id: 'words', with: ['extras'] }); t.lines = this.value; if (!t.on && t.lines.trim()) t.on = 1; showCount(); actions.extrasChanged(); } }), count,
         h('div.quick', {}, action('Previous', 'action:previousLine', () => { actions.stepLine(-1); showCount(); }), action('Next line', 'action:nextLine', () => { actions.stepLine(1); showCount(); }), button('Clear', () => { t.on = 0; actions.extrasChanged(); showCount(); })),
+        fold('lyrics', 'In time with the song', [h('div.quick', {}, button('Tap along', actions.tapLyrics, { title: 'Play the song and press Space when a line begins' }), button('Open lyrics…', () => lyrics.click(), { title: 'LRC, SRT, VTT or plain text' })),
+          h('p.note', {}, isTimed(t.lines) ? 'Each time stands before its line, like [01:23.45]. Drag the words in the timeline to move them.' : 'Give every line its moment, and the words come with the song, also in the finished video.'),
+          isTimed(t.lines) && h('div.links', {}, link('Take all times off', () => { actions.edit('Lyrics', () => { t.lines = withoutTimes(t.lines); t.on = 1; }); refresh(); }))], { summary: () => { const [done, all] = timing(); return done ? `${done} of ${all} lines` : ''; } }),
         fold('textstyle', 'Style', [
           field('Movement', choice('Movement', LOOKS.map((x) => [x, x]), t.look, set('look', 'Movement'))), field('Line change', choice('Line change', HANDOVERS.map((x) => [x, x]), t.handover, set('handover', 'Line change'))),
           ['Spell', 'Stack'].includes(t.look) && field('Step on', choice('Step on', [[1, 'Every kick'], [2, 'Every 2 kicks'], [4, 'Every 4 kicks']], t.every, set('every', 'Step on', true))),
@@ -176,6 +180,14 @@ export function createPanel(root, app, actions, audio) {
       app.hello.version && h('p.note', {}, `Vizual11 ${app.hello.version}`)]],
   };
 
+  /** With a song: the way to a finished cut, and later which part it is that changes. */
+  function partNote() {
+    if (!app.hello.standalone || !app.track.name) return null;
+    const { timeline } = actions, i = timeline.parts.indexOf(timeline.part);
+    if (!app.song.hasParts) return button('Cut the video to the song', () => timeline.cutToSong(), { className: 'wide', title: 'Finds the parts of the song and gives each one a look (W)' });
+    return i >= 0 && h('p.note.part', {}, h('b', {}, `${timeline.part.label}, part ${i + 1} of ${timeline.parts.length}`), ' keeps what you change here.');
+  }
+
   /** A knob with a name of its own and the controls it turns. */
   function knobRow(id, i) {
     const knob = app.doc.knobs?.[i], links = Object.entries(knob?.links ?? {}), name = h('input.plain', { type: 'text', value: knob?.name ?? '', placeholder: `Knob ${i + 1}`, 'aria-label': `Name of knob ${i + 1}`, maxLength: 24, onchange() { actions.nameKnob(i, this.value.trim()); } });
@@ -210,7 +222,7 @@ export function createPanel(root, app, actions, audio) {
       children.push(h('div.song', {},
         t.name && h('button.round', { type: 'button', onclick: () => send('play'), 'aria-label': t.playing ? 'Pause' : 'Play', title: 'Space' }, h(t.playing ? 'i.pause' : 'i.play')),
         h('button.link.name', { type: 'button', onclick: () => send('openTrack'), disabled: t.loading, title: t.name ? 'Open another song' : '' }, t.loading ? 'Opening…' : t.name || 'Open a song…'), t.name && clock));
-      if (t.name) { const bar = h('canvas.seek', { width: 520, height: 56, 'aria-hidden': true }); seekBar = { bar, clock, key: '' }; bar.onpointerdown = (e) => { bar.setPointerCapture(e.pointerId); bar.onpointermove(e, true); }; bar.onpointermove = (e, down) => { if (down === true || bar.hasPointerCapture(e.pointerId)) { const b = bar.getBoundingClientRect(); send('seek', { to: Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * t.length }); } }; children.push(bar); }
+      if (t.name) { const bar = h('canvas.seek', { width: 520, height: 56, 'aria-hidden': true }); seekBar = { bar, clock, key: '' }; bar.onpointerdown = (e) => { bar.setPointerCapture(e.pointerId); bar.onpointermove(e, true); }; bar.onpointermove = (e, down) => { if (down === true || bar.hasPointerCapture(e.pointerId)) send('seek', { to: Math.max(0, Math.min(1, inside(bar, e)[0] / bar.offsetWidth)) * t.length }); }; children.push(bar); }
     }
     if (x.totalFrames && active) {
       children.push(h('div.song', {}, h('span.name', { role: 'status' }, x.state === 'rendering' ? `Rendering ${Math.round(x.progress * 100)}%${app.timeLeft ?? ''}` : 'Finishing…'), link('Cancel', actions.cancel)), h('progress', { max: 1, value: x.progress }));
@@ -231,7 +243,7 @@ export function createPanel(root, app, actions, audio) {
   const shape = () => { const { width, height, fps } = actions.exportSize(); return `${width} × ${height}, ${fps} fps`; };
   /** The song in small, with where it is. */
   function drawSeek(force) {
-    const { bar, clock } = seekBar, t = actions.timeline?.position ?? 0, all = app.track.length || 1, x = Math.round((t / all) * 130), key = `${x} ${time(t)}`;
+    const { bar, clock } = seekBar, t = app.position, all = app.track.length || 1, x = Math.round((t / all) * 130), key = `${x} ${time(t)}`;
     if (key === seekBar.key && !force) return;
     seekBar.key = key;
     clock.textContent = `${time(t)} / ${time(all)}`;
@@ -240,8 +252,17 @@ export function createPanel(root, app, actions, audio) {
     for (let i = 0; i < 130; i++) { const v = (peaks[Math.floor((i / 130) * peaks.length)] ?? 0) / 100, high = Math.max(2, v * 50); g.fillStyle = i <= x ? '#f2f2ee' : '#55554f'; g.fillRect(i * 4, 28 - high / 2, 2.4, high); }
   }
 
-  let shownTab = '';
-  function refresh() {
+  let shownTab = '', late = false;
+  /** Is somebody dragging a slider or typing here? Then what changes by itself has to wait. */
+  const inHand = () => !!root.querySelector('.held') || (root.contains(document.activeElement) && document.activeElement.matches('textarea, input[type=text], input[type=number]'));
+  const soon = () => setTimeout(() => { if (late && !inHand()) refresh(); });
+  addEventListener('pointerup', soon);
+  root.addEventListener('focusout', soon);
+  /** `gently` waits until nobody is busy with the panel. */
+  function refresh(gently = false) {
+    if (gently === true && inHand()) { late = true; return; }
+    late = false;
+    const had = root.contains(document.activeElement) ? document.activeElement : null, label = had?.getAttribute('aria-label') || had?.textContent;
     root.hidden = !app.doc.panel;
     document.body.classList.toggle('left', app.doc.side === 'left');
     const tab = page || (tabs[app.doc.tab] ? app.doc.tab : 'Look'), scroll = shownTab === tab ? root.querySelector('.scroll')?.scrollTop ?? 0 : 0;
@@ -263,6 +284,7 @@ export function createPanel(root, app, actions, audio) {
     root.querySelector('.scroll').scrollTop = scroll;
     refreshQuick();
     refreshExport();
+    if (had && !had.isConnected) [...root.querySelectorAll(had.tagName)].find((x) => (x.getAttribute('aria-label') || x.textContent) === label)?.focus({ preventScroll: true });       // the keyboard stays where it was
   }
 
   // Buttons must not keep focus, or the space bar would press them again instead of reaching the host.
