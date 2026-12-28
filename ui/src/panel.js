@@ -11,8 +11,8 @@ import { EXAMPLES, knobsOf } from './scenes/custom.js';
 import { FONTS, HANDOVERS, LOOKS, linesOf } from './text.js';
 import { isTimed, parseLines, withoutTimes } from './lyrics.js';
 import { changeLibrary, library } from './library.js';
-import { clock } from './audio.js';
-import { native, send } from './bridge.js';
+import { PARTS, clock } from './audio.js';
+import { api, native, send } from './bridge.js';
 
 const TABS = ['Look', 'Effects', 'Logo', 'Text', 'Sound', 'Export'];
 /** Where each control is, for Find. */
@@ -22,7 +22,7 @@ const time = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart
 
 export function createPanel(root, app, actions, audio) {
   const { looks } = actions, controls = createControls(app, actions, audio), { slider, action, rows } = controls;
-  let meterBars = [], kickLight, meterNote, dock, quick, tempo, tools, seekBar = null, page = '', groups = {};
+  let meterBars = [], kickLight, meterNote, dock, quick, tempo, tools, seekBar = null, page = '', groups = {}, ears = [], fonts = null;
 
   const group = (name) => defs.filter((d) => d.group === name);
   const sliders = (list) => list.map((d) => slider(d));
@@ -45,7 +45,7 @@ export function createPanel(root, app, actions, audio) {
   function sceneExtras() {
     const uses = (i) => Math.round(values.scene) === i || Math.round(values.layer) === i + 1, out = [];
     if (uses(4)) {
-      const input = filePicker('image/*,video/mp4,video/quicktime,video/webm', actions.useMedia), m = app.doc.media, edit = (name, fn) => actions.edit(name, () => fn(app.doc.media));
+      const input = filePicker('image/*,video/*,.mkv,.avi,.mts,.m2ts,.mxf', actions.useMedia), m = app.doc.media, edit = (name, fn) => actions.edit(name, () => fn(app.doc.media));
       out.push(input, h('button.wide', { type: 'button', onclick: () => input.click() }, m?.kind === 'camera' ? 'Camera is on' : m?.name ?? 'Choose a photo or video…'),
         h('div.links', {}, link(m?.kind === 'camera' ? 'Turn camera off' : 'Use camera', () => actions.useCamera(m?.kind !== 'camera')), m?.kind === 'video' && app.hello.standalone && link('Play its sound', actions.useClipSound, { title: 'Use the sound of this clip as the song' }), m && m.kind !== 'camera' && link('Remove', actions.clearMedia), m && link('Use its shape', actions.useClipShape, { title: 'Give the video the shape of this picture' })));
       out.push(effectPicker('effects', PHOTO_MODES, pictureIndex(), (i) => actions.useEffect('picture', i), 'Effect'));
@@ -72,6 +72,35 @@ export function createPanel(root, app, actions, audio) {
   }
   /** A slider for something saved with the project that is no parameter. */
   const percent = (name, get, set, home, undoName = name) => slide({ name, get, set, reset: () => set(home), home, begin: () => looks.remember(undoName, { id: `own:${undoName}`, with: ['extras'] }), toU: (v) => v, fromU: (u) => u, text: (v) => `${Math.round(v * 100)}%`, read: (t) => { const n = parseFloat(t); return Number.isFinite(n) ? Math.min(1, Math.max(0, n / 100)) : null; } });
+
+  // ---------------------------------------------------------- instruments
+  /** Who can be heard alone, and what each one moves. */
+  function instruments() {
+    const alone = app.hello.standalone, song = alone && !!app.track.name, { stems } = actions, playing = stems.playing(), { on } = app.doc.instruments, tells = app.hello.tells ?? -1;
+    const input = h('input', { type: 'file', accept: 'audio/*,.wav,.mp3,.flac,.aif,.aiff,.m4a,.ogg', multiple: true, hidden: true, onchange() { if (this.files.length) stems.add([...this.files]); this.value = ''; } });
+    const change = (next) => { actions.edit('Instruments', () => Object.assign(app.doc.instruments, next)); refresh(); }, names = (part) => stems.moves(part).map((id) => link(byId[id].name, () => actions.reveal(id), { title: 'Go to this control' }));
+    const row = ({ part, stem, i }) => {
+      const light = h('b'), moves = names(part);
+      ears.push([part, light]);
+      return h('div.ear', {}, light, stem ? choice(`What ${stem.name} is`, PARTS.map((name, p) => [p, name]), part, (v) => stems.set(i, Number(v))) : h('span', {}, PARTS[part]), h('span.note', { title: stem?.name ?? '' }, stem ? stem.name : 'from your DAW'),
+        stem && iconButton('close', `Remove ${stem.name}`, () => stems.remove(i)), h('p.note', {}, ...(moves.length ? ['moves ', ...moves] : ['moves nothing yet'])));
+    };
+    const hint = song ? 'Add the separate tracks of this song (its stems), and each one moves something of its own. They are only listened to, never played.' : alone ? 'With a song open you can add its separate tracks here. Vizual11 on single tracks of a DAW is heard here too.'
+      : tells >= 0 ? `Every other Vizual11 on this computer now hears the ${PARTS[tells].toLowerCase()} by itself.` : 'Put another Vizual11 on a single track and choose there what it is on. Here, that instrument then moves something of its own.';
+    return fold('instruments', 'Instruments', [
+      !alone && field('This plugin is on', choice('This plugin is on', [[-1, 'The whole mix'], ...PARTS.map((name, i) => [i, name])], tells, (v) => { app.hello.tells = Number(v); send('tells', { part: Number(v) }); refresh(); })),
+      input, ...playing.map(row), !playing.length && h('p.note', {}, hint), !!playing.length && tells >= 0 && h('p.note', {}, hint),
+      song && h('div.quick', {}, button('Add stems…', () => input.click(), { title: 'WAV, FLAC or MP3, from the start of the song. You can also drop them here.' })),
+      !!playing.length && check('Each one moves something', on, (v) => change({ on: v })), !!playing.length && on && h('div.links', {}, link('Share it out differently', () => change({ turn: (app.doc.instruments.turn + 1) % 6 }))),
+    ], { summary: () => [...new Set(playing.map((p) => PARTS[p.part]))].join(', ') });
+  }
+  /** The fonts of this computer are asked for once, when somebody looks at the words. */
+  function fontPicker(t) {
+    fonts ??= api('fonts').then((r) => r.json()).then((list) => { fonts = list.filter((f) => !/^[.@]/.test(f)); if (shownTab === 'Text') refresh(true); }, () => { fonts = null; });
+    const option = (value, text, now) => h('option', { value, selected: value === now }, text), now = t.own ? 'own' : t.system ? `here:${t.system}` : t.font, there = Array.isArray(fonts) ? fonts : [];
+    return h('select', { 'aria-label': 'Font', onchange() { const v = this.value; actions.edit('Font', () => { if (v !== 'own') { t.own = null; t.system = v.startsWith('here:') ? v.slice(5) : ''; if (!t.system) t.font = v; } }); refresh(); } },
+      t.own && option('own', t.own.name, now), ...Object.keys(FONTS).map((x) => option(x, x, now)), t.system && !there.includes(t.system) && option(now, there.length ? `${t.system} (not on this computer)` : t.system, now), there.length > 0 && h('optgroup', { label: 'On this computer' }, ...there.map((f) => option(`here:${f}`, f, now))));
+  }
 
   const tabs = {
     Look() {
@@ -132,16 +161,15 @@ export function createPanel(root, app, actions, audio) {
         fold('textstyle', 'Style', [
           field('Movement', choice('Movement', LOOKS.map((x) => [x, x]), t.look, set('look', 'Movement'))), field('Line change', choice('Line change', HANDOVERS.map((x) => [x, x]), t.handover, set('handover', 'Line change'))),
           ['Spell', 'Stack'].includes(t.look) && field('Step on', choice('Step on', [[1, 'Every kick'], [2, 'Every 2 kicks'], [4, 'Every 4 kicks']], t.every, set('every', 'Step on', true))),
-          field('Font', choice('Font', [...Object.keys(FONTS).map((x) => [x, x]), ...(t.own ? [['own', t.own.name]] : [])], t.own ? 'own' : t.font, (v) => { actions.edit('Font', () => { if (v !== 'own') { t.own = null; t.font = v; } }); refresh(); })),
-          h('div.links', {}, link('Use your own font…', () => input.click())),
+          field('Font', fontPicker(t)), h('div.links', {}, link('Use a font file…', () => input.click())),
           field('Weight', segmented('Weight', [[300, 'Light'], [500, 'Medium'], [800, 'Bold']], () => ([300, 500, 800].includes(t.weight) ? t.weight : 800), set('weight', 'Weight', true))),
           field('Colour', choice('Colour', [['light', 'White'], ...[0, 1, 2, 3, 4].map((i) => [i, `Palette ${i + 1}`])], t.colour, set('colour', 'Text colour'))),
-          check('Keep clear of effects', t.clean, (v) => set('clean', 'Keep clear of effects')(v))], { summary: () => `${t.look}, ${t.own ? t.own.name : t.font}` }),
+          check('Keep clear of effects', t.clean, (v) => set('clean', 'Keep clear of effects')(v))], { summary: () => `${t.look}, ${t.own ? t.own.name : t.system || t.font}` }),
         fold('textplace', 'Place and size', [slider(byId.textSize), slider(byId.textX, 'Across'), slider(byId.textY, 'Up and down'), slider(byId.textRotation), slider(byId.textOpacity), slider(byId.textLine, 'Pin to line')], { summary: activeOf(controls, place) })];
     },
 
     Sound: () => [app.hello.computerAudio && check('Listen to this computer', !!app.computerAudio, actions.setComputerAudio), app.hello.computerAudio && h('p.note', {}, 'Reacts to anything playing on this computer, such as Spotify or a browser. No cable needed.'),
-      fold('response', 'Response', sliders(group('Response')), { summary: activeOf(controls, group('Response')) }), fold('listens', 'Listens to', sliders(group('Listens to')), { summary: activeOf(controls, group('Listens to')) })],
+      instruments(), fold('response', 'Response', sliders(group('Response')), { summary: activeOf(controls, group('Response')) }), fold('listens', 'Listens to', sliders(group('Listens to')), { summary: activeOf(controls, group('Listens to')) })],
 
     Export() {
       const e = app.doc.export, alone = app.hello.standalone, { video } = actions, plan = video.plan(), again = () => { actions.save(); actions.layout(); refresh(); }, set = (key) => (v) => { e[key] = v; again(); };
@@ -288,7 +316,7 @@ export function createPanel(root, app, actions, audio) {
     const tab = page || (tabs[app.doc.tab] ? app.doc.tab : 'Look'), scroll = shownTab === tab ? root.querySelector('.scroll')?.scrollTop ?? 0 : 0;
     shownTab = tab;
     controls.clear();
-    quick = null; groups = {};
+    quick = null; groups = {}; ears = [];
     meterBars = ['Sub', 'Low-mid', 'High-mid', 'Highs'].map(() => h('i'));
     kickLight = h('b');
     meterNote = h('div.quiet', { hidden: true });
@@ -332,11 +360,14 @@ export function createPanel(root, app, actions, audio) {
       if (page) return;
       if ((has('scene', 'picture', 'picture2') && shownTab === 'Look') || (has('logoMaterial', 'logoMotion') && shownTab === 'Logo') || (has('time') && shownTab === 'Effects') || (has('layer') && shownTab !== 'Logo')) { if (!root.contains(document.activeElement) || !document.activeElement.matches('input, textarea, [role=slider]')) refresh(); }
     },
+    /** Another instrument can be heard, or one less. */
+    showHeard() { if ((shownTab === 'Sound' && !page) || root.querySelector('.mod')) refresh(true); },
     showBadges() { for (const id in rows) rows[id].badge?.(); },
     meters() {
       if (root.hidden || !meterBars.length) return;
       audio.bands.forEach((v, i) => meterBars[i].style.setProperty('--v', v));
       kickLight.style.opacity = 0.15 + 0.85 * audio.kick;
+      for (const [part, light] of ears) light.style.opacity = 0.15 + 0.85 * ((audio.heard >> part) & 1 ? audio.parts[part] : 0);
       const bpm = clock.bpm ? String(Math.round(clock.bpm)) : '–';
       if (tempo.textContent !== bpm) tempo.textContent = bpm;
       tempo.classList.toggle('own', !!app.tempo);

@@ -3,7 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { audio, SPECTRUM, WAVE } from './audio.js';
-import { Motion, isMoving, values } from './params.js';
+import { MOVES, Motion, isMoving, values } from './params.js';
 import { SCENE_INFO } from './scenes/index.js';
 import { Effects } from './effects.js';
 import { Picture } from './media.js';
@@ -20,7 +20,7 @@ const pass = (uniforms, fragmentShader) => new FullScreenQuad(new THREE.ShaderMa
 const half = { type: THREE.HalfFloatType, depthBuffer: false };
 /** Which programs a look runs on: these as they are, and the rest by whether they are used at all. */
 const PICKS = ['scene', 'mode', 'layer', 'layerMode', 'picture', 'picture2', 'logoMaterial', 'logoMotion', 'logoBlend', 'time', 'symmetry'];
-const MOVES = ['shake', 'punch', 'sway', 'buzz', 'split', 'flash'], WARPS = ['mirror', 'twist', 'slice', 'chaos', 'lens', 'spin'];
+const WARPS = ['mirror', 'twist', 'slice', 'chaos', 'lens', 'spin'];
 const AMOUNTS = [...MOVES, ...WARPS, 'layerOpacity', 'picture2Amount', 'logoMaterialAmount', 'logoMotionAmount', 'timeAmount', 'trails'];
 
 /** three's bloom without its last step: the final pass adds the light itself, which saves a draw over the whole picture. */

@@ -5,7 +5,7 @@ import { parseLines } from './lyrics.js';
 export const FONTS = { Sans: '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif', Condensed: '"Bahnschrift Condensed", "Arial Narrow", sans-serif', Heavy: 'Impact, "Arial Black", sans-serif', Serif: 'Georgia, "Times New Roman", serif', Mono: 'Consolas, Menlo, monospace', Script: '"Segoe Script", "Brush Script MT", cursive' };
 export const LOOKS = ['Still', 'Rise', 'Spell', 'Stack', 'Sweep', 'Ring'];
 export const HANDOVERS = ['Cut', 'Fade', 'Spring'];
-export const emptyText = () => ({ lines: '', on: 0, look: 'Still', handover: 'Fade', font: 'Sans', own: null, weight: 700, every: 1, colour: 'light', clean: true });
+export const emptyText = () => ({ lines: '', on: 0, look: 'Still', handover: 'Fade', font: 'Sans', system: '', own: null, weight: 700, every: 1, colour: 'light', clean: true });
 /** The words of every line. A line with a time and nothing else is empty: it clears the picture. */
 export const linesOf = (text) => parseLines(text.lines).map((l) => l.text);
 
@@ -27,6 +27,7 @@ export class TextLayer {
   reset() { this.shown = this.last = ''; this.since = 9; this.count = 0; this.drawn = ''; }
 
   family(text) {
+    if (text.system && !text.own) return `"${text.system.replace(/["\\]/g, '')}", ${FONTS.Sans}`;
     if (!text.own) return FONTS[text.font] ?? FONTS.Sans;
     const name = `own-${text.own.id.replace(/\W/g, '')}`;
     if (!loaded.has(name)) {

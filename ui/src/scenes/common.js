@@ -31,6 +31,12 @@ export const head = /* glsl */`
   /** The palette as a continuous loop. */
   vec3 ramp(float x) { x = fract(x) * 5.0; int i = int(x); return mix(uPal[i], uPal[(i + 1) % 5], smoothstep(0.0, 1.0, fract(x))); }
   vec4 over(vec4 top, vec4 under) { return top + under * (1.0 - top.a); }
+  /** A colour of the person's picture, as light. Photos (1) come that way. Clips (2) come as they are stored, and HDR (3) in wider colours too. */
+  vec3 fitted(vec3 c, float has) {
+    if (has < 1.5) return c;
+    c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+    return has < 2.5 ? c : max(mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187) * c, 0.0) * 1.5;
+  }
 `;
 
 export function shaderPass(engine, uniforms, fragmentShader) {

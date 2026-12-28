@@ -56,10 +56,11 @@ LocalServer::Response LocalServer::Response::text (int status, const String& s, 
     return { status, type, MemoryBlock (s.toRawUTF8(), s.getNumBytesAsUTF8()), {} };
 }
 
-bool LocalServer::start (Handler h, MessageHandler m)
+bool LocalServer::start (Handler h, MessageHandler m, UploadHandler u)
 {
     handler = std::move (h);
     messageHandler = std::move (m);
+    uploadHandler = std::move (u);
     if (! listener.createListener (0, "127.0.0.1")) return false;
     running = true;
     acceptThread = std::thread ([this] { acceptLoop(); });
@@ -100,7 +101,7 @@ void LocalServer::acceptLoop()
     }
 }
 
-void LocalServer::serveWebSocket (const Reader& read, const Writer& write)
+void LocalServer::serveWebSocket (const Reader& read, const Writer& write, const MessageHandler& take)
 {
     std::vector<char> message;
     for (;;)
@@ -136,7 +137,7 @@ void LocalServer::serveWebSocket (const Reader& read, const Writer& write)
 
         if (final)
         {
-            const uint8 reply[] { 0x82, 1, (uint8) (messageHandler (std::exchange (message, {})) ? 1 : 0) };
+            const uint8 reply[] { 0x82, 1, (uint8) (take (std::exchange (message, {})) ? 1 : 0) };
             if (! write (reply, sizeof (reply))) return;
         }
     }
@@ -280,11 +281,13 @@ void LocalServer::serve (StreamingSocket& socket)
         };
 
         // Browsers cannot add headers to a WebSocket request, so here the token is in the query.
-        if (request.path == "/api/socket" && socketKey.isNotEmpty() && request.query["token"] == token)
+        const bool uploads = request.path == "/api/upload" && uploadHandler != nullptr;
+        if ((request.path == "/api/socket" || uploads) && socketKey.isNotEmpty() && request.query["token"] == token)
         {
             const auto accept = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
                                 + webSocketAccept (socketKey) + "\r\n\r\n";
-            if (send (accept.toRawUTF8(), accept.getNumBytesAsUTF8())) serveWebSocket (readExact, send);
+            if (send (accept.toRawUTF8(), accept.getNumBytesAsUTF8()))
+                serveWebSocket (readExact, send, uploads ? MessageHandler ([this, id = request.query["id"]] (std::vector<char> piece) { return uploadHandler (id, piece); }) : messageHandler);
             return;
         }
 

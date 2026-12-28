@@ -10,7 +10,7 @@ const KINDS = { mp4: 'MP4', gif: 'GIF', overlay: 'see-through MOV' };
 
 /** Makes the videos: live, one picture for each frame of the sound, or from the song, where every picture gets the time it needs.
     `now()` gives the parts of the app that are made later: { timeline, panel }. The output window only watches. */
-export function createVideo(app, { engine, capture, canvas, follow, layout, toast, restored, now, output }) {
+export function createVideo(app, { engine, capture, canvas, follow, layout, toast, restored, now, output, stems }) {
   let channel = null, last = -1, waiting = 0, queue = null, check = null;
   /** Busy is whoever draws for the video. The output window goes on through a live take, and rests while a song is rendered. */
   const settings = () => app.doc.export, state = () => app.exporting.state, busy = () => state() === 'rendering' || (state() === 'recording' && !output);
@@ -57,6 +57,7 @@ export function createVideo(app, { engine, capture, canvas, follow, layout, toas
     const what = target?.id === 'canvas' ? ' Canvas' : loop ? ' loop' : cut === 'part' ? ` ${part.label}` : cut === 'whole' ? '' : ` ${cut.slice(1)}s`;
     queue = { at: 0, made: [], checks: [], began: performance.now(), jobs: shapes.map((ratio) => ({ ...size(ratio), fps, encoder, kind: type, silent: !!silent, start, length, lead, loop, suffix: what + (shapes.length > 1 ? ` ${ratio.replace(':', 'x')}` : '') })) };
     next();
+    now().panel?.refreshExport();
   }
   function next() {
     const mine = queue, { at } = queue;
@@ -76,7 +77,7 @@ export function createVideo(app, { engine, capture, canvas, follow, layout, toas
     if (last < 0) { app.started = true; now().panel?.refreshExport(); }
     last = index;
     if (app.track.playing || (clock.host && clock.playing)) follow(app.position);
-    engine.render(Math.min(0.25, dt), app.doc.mods);
+    engine.render(Math.min(0.25, dt), stems.mods());
     engine.present(canvas.width, canvas.height);
     waiting++;
     try { await post(session, index, await capture.grab(engine.picture)); } finally { waiting--; }
@@ -88,6 +89,7 @@ export function createVideo(app, { engine, capture, canvas, follow, layout, toas
     if (!job) return send('cancel');
     let seam = null, back = () => {};
     try {
+      await stems.ready();
       const rows = new Float32Array(await (await api('features')).arrayBuffer()), count = (row) => rows[row * FLOATS + 5], kicks = [];
       const was = { ...values }, { edited } = app, doc = structuredClone({ mods: app.doc.mods, palette: app.doc.palette, preset: app.doc.preset }), live = { ...clock };
       back = () => {                                      // automation moves things while a video is made
@@ -118,7 +120,8 @@ export function createVideo(app, { engine, capture, canvas, follow, layout, toas
         if (usesPhoto()) await engine.photo.seek(t, app.doc.media, engine.hits);
         fromFeatures(rows, lead + at);
         if (i < 0) audio.kickCount += again;
-        engine.render(1 / fps, app.doc.mods);
+        stems.hear(t, i < 0 && job.loop ? { from: job.start - 1 / fps, to: job.start + (total - 1) / fps } : {});
+        engine.render(1 / fps, stems.mods());
         if (seam && i < 0 && i >= -seam.size) seam.keep(i + seam.size);
         if (seam && i >= total - seam.size) seam.mix(i - total + seam.size);
         if (i % 30 === 29) { const done = mine.at * total + i + 1, left = ((performance.now() - mine.began) / done) * (mine.jobs.length * total - done) / 1000; app.timeLeft = `, ${left > 90 ? `${Math.round(left / 60)} min` : `${Math.ceil(left)} s`} left`; }
@@ -182,7 +185,7 @@ export function createVideo(app, { engine, capture, canvas, follow, layout, toas
     const { width, height } = size(), before = [engine.picture.width, engine.picture.height];
     engine.setSize(width, height);
     engine.exact = true;
-    for (let i = 0; i < 12; i++) engine.render(1 / 60, app.doc.mods);             // lets trails and feedback build up again
+    for (let i = 0; i < 12; i++) engine.render(1 / 60, stems.mods());             // lets trails and feedback build up again
     engine.exact = false;
     const grabbing = capture.grab(engine.picture, engine.overlay ? 'overlay' : 'rgba');
     engine.setSize(...before);

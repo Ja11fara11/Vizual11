@@ -41,4 +41,8 @@ namespace ffmpeg
     juce::StringArray encoderArgs (const juce::String& encoder, bool realtime);
 
     juce::String logTail (const juce::File& log);
+
+    /** Turns a clip that web views cannot play into an MP4 that all of them can. `progress` runs from 0 to 1. */
+    bool makePlayable (const juce::File& exe, const juce::File& from, const juce::File& to, std::atomic<float>& progress,
+                       const std::function<bool()>& cancelled = {});
 }

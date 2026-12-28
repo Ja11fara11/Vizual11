@@ -50,6 +50,13 @@ VizualProcessor::VizualProcessor()
                       message.erase (message.begin(), message.begin() + 8);
                       if (session == -2) return spout.push (index & 0xffff, (index >> 16) & 0xffff, message);
                       return exporter.pushFrame (session, index, std::move (message));
+                  },
+                  [this] (const String& id, const std::vector<char>& piece)
+                  {
+                      const auto file = uploaded (id);
+                      if (file == File() || ! file.getParentDirectory().createDirectory()) return false;
+                      FileOutputStream out (file);
+                      return out.openedOk() && out.getPosition() + (int64) piece.size() <= (int64) 4096 << 20 && out.write (piece.data(), piece.size());
                   });
 }
 
@@ -210,9 +217,16 @@ void VizualProcessor::setComputerAudio (bool on)
     else computer.stop();
 }
 
-/** Copies a request body to disk in pieces, so large clips never sit in memory. */
-static bool saveBody (const LocalServer::Request& r, const File& file)
+/** A file that came in pieces, by the id its sender chose. */
+File VizualProcessor::uploaded (const String& id) const
 {
+    return id.isNotEmpty() && id.length() < 64 && id.containsOnly ("0123456789abcdefghijklmnopqrstuvwxyz") ? uploadDir.getChildFile (id + ".part") : File();
+}
+
+/** Stores what came with a request: a file that was sent before it, or its own body. */
+bool VizualProcessor::saveBody (const LocalServer::Request& r, const File& file) const
+{
+    if (r.query["upload"].isNotEmpty()) return uploaded (r.query["upload"]).existsAsFile() && uploaded (r.query["upload"]).moveFileTo (file);
     FileOutputStream out (file);
     HeapBlock<char> chunk (1 << 18);
     for (auto left = r.contentLength; left > 0;)
@@ -342,6 +356,29 @@ LocalServer::Response VizualProcessor::handle (const LocalServer::Request& r)
         if (file.existsAsFile()) temporary.deleteFile();
         else if (! temporary.moveFileTo (file)) { temporary.deleteFile(); return R::text (500, "{}"); }
         return R::text (200, "{\"id\":\"" + id + "\"}");
+    }
+
+    if (r.path == "/api/convert")       // POST begins it, GET asks how far it is, until there is an id
+    {
+        const auto id = r.query["id"], playable = id.upToFirstOccurrenceOf (".", false, false) + "c.mp4";
+        const auto from = stored (id), to = stored (playable);
+        if (to.existsAsFile()) return R::text (200, "{\"id\":\"" + playable + "\"}");
+        const auto exe = ffmpeg::locate (exportSettings ({}).ffmpegOverride);
+        const ScopedLock hold (conversionLock);
+        auto& job = conversions[id];
+        if (r.method == "POST" && (job == nullptr || job->failed))
+        {
+            if (! from.existsAsFile() || exe == File()) return R::text (404, "{}");
+            for (auto& other : conversions) if (other.second != nullptr) other.second->dropped = true;      // the newest clip is the wanted one
+            job = std::make_shared<Conversion>();
+            warmUpPool.addJob ([this, job, from, to, exe]
+            {
+                if (ffmpeg::makePlayable (exe, from, to, job->progress, [this, job] { return closing || job->dropped; })) from.deleteFile();      // our own copy, which nothing could play
+                else job->failed = true;
+            });
+        }
+        if (job == nullptr || job->failed) return R::text (409, "{}");
+        return R::text (200, "{\"progress\":" + String (job->progress.load(), 3) + "}");
     }
 
     if (r.path == "/api/library")       // presets, favourites and MIDI assignments, shared by the app and every plugin

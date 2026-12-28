@@ -68,7 +68,7 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
   /** What can be put back, by part. Large things are kept by reference, because they are replaced and never changed. */
   const parts = {
     look: { get: () => ({ name: app.doc.preset, edited: !!app.edited, params: { ...values }, mods: structuredClone(app.doc.mods), palette: app.doc.palette }) },
-    extras: { get: () => ({ text: structuredClone(app.doc.text), media: structuredClone(app.doc.media), model: app.doc.model, shader: structuredClone(app.doc.shader), logoClean: app.doc.logoClean, marks: structuredClone(app.doc.marks ?? []) }), put: (x) => Object.assign(app.doc, structuredClone(x)) },
+    extras: { get: () => ({ text: structuredClone(app.doc.text), media: structuredClone(app.doc.media), model: app.doc.model, shader: structuredClone(app.doc.shader), logoClean: app.doc.logoClean, marks: structuredClone(app.doc.marks ?? []), instruments: { ...app.doc.instruments } }), put: (x) => Object.assign(app.doc, structuredClone(x)) },
     knobs: { get: () => structuredClone(app.doc.knobs), put: (x) => { app.doc.knobs = structuredClone(x); } },
     logo: { get: () => ({ logo: app.doc.logo, ink: app.doc.ink }), put: (x) => { Object.assign(app.doc, x); return logo(); } },
     song: { get: () => app.song?.copy(), put: (x) => app.song?.restore(x) },

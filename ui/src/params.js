@@ -12,6 +12,8 @@ export const defaultMod = () => ({ source: 'off', amount: 0.5, attack: 5, releas
 export const isMoving = (mod) => !!mod && mod.source !== 'off' && mod.source !== undefined;
 /** Parts of the 64-step spectrum, for "Part of the sound". */
 export const RANGES = { Sub: [0, 11], Kick: [6, 18], Snare: [18, 38], Vocal: [22, 46], Hats: [50, 63] };
+/** What stands in for an instrument while nobody plays it on a track of its own, in the order of PARTS. */
+const INSTEAD = ['kick', 'Snare', 'Hats', 'Hats', 'Sub', 'Vocal', 'Vocal', 'level'];
 export const WAVES = { sine: 'Smooth', rise: 'Rise', fall: 'Fall', square: 'On and off', random: 'Random' };
 export const KNOBS = ['knob1', 'knob2', 'knob3', 'knob4'];
 
@@ -21,21 +23,25 @@ const shapes = {
   random: (x) => { const n = Math.floor(x), k = Math.min(1, (x - n) * 6); return random(n - 1) + (random(n) - random(n - 1)) * k * k * (3 - 2 * k); },
 };
 
+/** Does this movement come with hits of its own? */
+export const hasHits = (mod) => mod.source === 'part' || (mod.source === 'range' && mod.by === 'hits');
 /** Energy: one control for how much happens. In the middle a look plays as it was made. */
-const LOUDER = { reactivity: 0.9, camera: 1, speed: 0.45, bloom: 0.5 }, MOVES = ['shake', 'punch', 'sway', 'buzz', 'split', 'flash'];
-function energise(live, energy) {
+const LOUDER = { reactivity: 0.9, camera: 1, speed: 0.45, bloom: 0.5 };
+export const MOVES = ['shake', 'punch', 'sway', 'buzz', 'split', 'flash'];
+function energise(live, own, energy) {
   const e = energy * 2 - 1;
   if (!e) return;
   const set = (id, v) => { live[id] = Math.min(byId[id].max, Math.max(byId[id].min, v)); };
   for (const id in LOUDER) set(id, live[id] * 2 ** (LOUDER[id] * e));
   set('intensity', live.intensity + 0.25 * e);
-  if (e < 0) for (const id of MOVES) live[id] *= 1 + e;
+  if (e < 0) for (const id of MOVES) { live[id] *= 1 + e; own[id] *= 1 + e; }
   else { set('punch', live.punch + 0.35 * e); set('split', live.split + 0.3 * Math.max(0, e - 0.3)); set('shake', live.shake + 0.3 * Math.max(0, e - 0.4)); }
 }
 
 /** What moves with the sound. Every engine has one of its own, so that small previews never disturb the big picture. */
 export class Motion {
-  constructor() { this.live = { ...values }; this.reset(); }
+  /** `own` is how much of a hit effect comes from an instrument's own hits, and so needs no kick to be seen. */
+  constructor() { this.live = { ...values }; this.own = Object.fromEntries(MOVES.map((id) => [id, 0])); this.reset(); }
   reset() { this.envelopes = {}; this.lastKick = -1; this.beat = 0; }
 
   /** Advances every "Move with" envelope and writes the results to `live`. Returns true on a kick. */
@@ -48,12 +54,13 @@ export class Motion {
       if (d.mod) {
         const span = d.max - d.min;
         if (knobs) for (let i = 0; i < knobs.length; i++) v += (knobs[i]?.links?.[d.id] ?? 0) * span * from[KNOBS[i]];
-        if (isMoving(mods[d.id])) v += mods[d.id].amount * span * this.follow(d.id, mods[d.id], dt * 1000, hit, audio) * (d.id === 'reactivity' ? 1 : live.reactivity);
-        v = Math.min(d.max, Math.max(d.min, v));
+        const mod = mods[d.id], push = isMoving(mod) ? mod.amount * span * this.follow(d.id, mod, dt * 1000, hit, audio) * (d.id === 'reactivity' ? 1 : live.reactivity) : 0;
+        v = Math.min(d.max, Math.max(d.min, v + push));
+        if (d.id in this.own) this.own[d.id] = push > 0 && hasHits(mod) ? Math.min(v, push) : 0;
       }
       live[d.id] = d.type === 'float' ? v : Math.round(v);
     }
-    energise(live, live.energy);
+    energise(live, this.own, live.energy);
     return hit;
   }
 
@@ -61,9 +68,15 @@ export class Motion {
   follow(id, m, ms, kick, audio) {
     const e = (this.envelopes[id] ??= { v: 0, now: 0, floor: 1, rising: false });
     if (m.source === 'wave') return (e.now = e.v = (shapes[m.shape] ?? shapes.sine)(this.beat / (m.beats || 4)));
-    let now = m.source === 'kick' ? audio.kick : audio.rms, hit = kick;
-    if (m.source === 'range') {
-      const low = m.low ?? 0, high = Math.max(low, m.high ?? 12);
+    let now = audio.rms, hit = kick, { source, low = 0, high = 12 } = m;
+    if (source === 'part') {
+      const i = m.part ?? 0;
+      if ((audio.heard >> i) & 1) { now = audio.parts[i]; hit = e.count !== undefined && audio.partHits[i] !== e.count; e.count = audio.partHits[i]; }
+      else { e.count = undefined; source = RANGES[INSTEAD[i]] ? 'range' : INSTEAD[i]; [low, high] = RANGES[INSTEAD[i]] ?? []; }
+    }
+    if (source === 'kick') now = audio.kick;
+    if (source === 'range') {
+      high = Math.max(low, high);
       now = 0;
       for (let i = low; i <= high; i++) now += audio.spectrum[i];
       now = Math.min(1, (now / (high - low + 1)) * 1.3);
@@ -73,7 +86,7 @@ export class Motion {
       if (hit) e.floor = now;
     }
     e.now = now;
-    if (m.source === 'kick' || (m.source === 'range' && m.by === 'hits')) {
+    if (m.source === 'kick' || ((m.source === 'range' || m.source === 'part') && m.by === 'hits')) {
       if (hit) e.rising = true;
       if (e.rising) {
         e.v += ms / Math.max(0.5, m.attack);

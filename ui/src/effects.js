@@ -24,19 +24,19 @@ export class Effects {
       }`);
 
     // The camera is hit, shaken and pushed by the sound. Five steps along the way give it a shutter.
-    this.moves = shaderPass(engine, { tIn: v(null), uShake: v(0), uZoom: v(0), uSway: v(0), uBuzz: v(0), uSplit: v(0), uFlash: v(0) }, /* glsl */`
-      uniform sampler2D tIn; uniform float uShake, uZoom, uSway, uBuzz, uSplit, uFlash; vec2 span;
+    this.moves = shaderPass(engine, { tIn: v(null), uShake: v(0), uZoom: v(0), uSway: v(0), uBuzz: v(0), uSplit: v(0), uFlash: v(0), uOwn: v(new THREE.Vector4()) }, /* glsl */`
+      uniform sampler2D tIn; uniform float uShake, uZoom, uSway, uBuzz, uSplit, uFlash; uniform vec4 uOwn; vec2 span;       // uOwn: shake, zoom, buzz and split by an instrument's own hits
       vec3 look(vec2 p) { return texture2D(tIn, 1.0 - abs(mod(p / span * 0.5 + 0.5, 2.0) - 1.0)).rgb; }
       vec2 at(vec2 p, float t) {
-        float hit = uPunch * 0.85 + uKick * 0.15, close = uShake * 0.045 + uSway * 0.035 + uBuzz * 0.012;
-        p *= 1.0 - close - uZoom * 0.30 * hit;
-        vec2 j = vec2(noise(vec2(t * 21.0, 1.0)), noise(vec2(t * 23.0, 7.0))) - 0.5; p = rot((noise(vec2(t * 17.0, 13.0)) - 0.5) * uShake * 0.16 * hit) * (p + j * uShake * (0.03 * uBands.x + 0.24 * hit));
+        float hit = uPunch * 0.85 + uKick * 0.15, close = (uShake + uOwn.x) * 0.045 + uSway * 0.035 + (uBuzz + uOwn.z) * 0.012, shake = uShake * hit + uOwn.x, buzz = uBuzz * uBands.x + uOwn.z;
+        p *= 1.0 - close - 0.30 * (uZoom * hit + uOwn.y);
+        vec2 j = vec2(noise(vec2(t * 21.0, 1.0)), noise(vec2(t * 23.0, 7.0))) - 0.5; p = rot((noise(vec2(t * 17.0, 13.0)) - 0.5) * 0.16 * shake) * (p + j * (0.03 * uShake * uBands.x + 0.24 * shake));
         p = rot(uSway * 0.045 * sin(uStep * PI * 0.5 + 0.4)) * p + uSway * 0.035 * vec2(sin(uStep * PI * 0.5), 0.6 * cos(uStep * PI));
-        float r = length(p); return p + p / max(r, 0.05) * uBuzz * 0.022 * uBands.x * sin(t * 105.0 - r * 9.0) + vec2(uBuzz * 0.010 * uBands.x * sin(t * 97.0), 0.0);
+        float r = length(p); return p + p / max(r, 0.05) * 0.022 * buzz * sin(t * 105.0 - r * 9.0) + vec2(0.010 * buzz * sin(t * 97.0), 0.0);
       }
       void main() {
-        span = uRes / min(uRes.x, uRes.y); vec2 p = screen(), q = at(p, uT), last = at(p, uT - 0.012); vec3 col = vec3(0.0); vec2 s = q * uSplit * (0.008 + 0.055 * uPunch + 0.02 * uBands.w) + vec2(uSplit * 0.004, 0.0);
-        for (int i = 0; i < 5; i++) { vec2 k = mix(q, last, float(i) / 4.0); col += uSplit > 0.0 ? vec3(look(k * 1.0 - s).r, look(k).g, look(k + s).b) : look(k); }
+        span = uRes / min(uRes.x, uRes.y); vec2 p = screen(), q = at(p, uT), last = at(p, uT - 0.012); vec3 col = vec3(0.0); vec2 s = q * (uSplit * (0.008 + 0.055 * uPunch + 0.02 * uBands.w) + 0.063 * uOwn.w) + vec2((uSplit + uOwn.w) * 0.004, 0.0);
+        for (int i = 0; i < 5; i++) { vec2 k = mix(q, last, float(i) / 4.0); col += uSplit + uOwn.w > 0.0 ? vec3(look(k * 1.0 - s).r, look(k).g, look(k + s).b) : look(k); }
         gl_FragColor = vec4(col / 5.0 * (1.0 + uFlash), 1.0);
       }`);
 
@@ -129,7 +129,7 @@ export class Effects {
     this.layer.setSize(Math.round(w * 0.7), Math.round(h * 0.7));
     this.fresh = true;
   }
-  reset() { this.fresh = true; this.angle = 0; this.dissolve = 0; this.have = this.head = this.since = 0; this.hitAge = this.flashAge = 9; }
+  reset() { this.fresh = true; this.angle = 0; this.dissolve = 0; this.have = this.head = this.since = 0; this.hitAge = this.flashAge = this.ownAge = 9; this.lit = this.asked = 0; this.mayRise = true; }
 
   draw(pass, target, uniforms) {
     for (const k in uniforms) pass.material.uniforms[k].value = uniforms[k];
@@ -164,6 +164,16 @@ export class Effects {
     return this.draw(this.past, this.other(input), { tIn: input.texture, tPast: this.film.texture, uHead: this.head, uHave: this.have, uKind: live.time, uAmt: live.timeAmount, uBack: Math.min(back, (DEPTH - 2) / 30) });
   }
 
+  /** Flashes that come with one instrument. They may only begin to rise three times a second. */
+  flashBy(wanted, dt) {
+    this.ownAge += dt;
+    const up = wanted > this.asked + 1e-4;
+    if (up && !this.goesUp && (this.mayRise = this.ownAge >= 0.36)) this.ownAge = 0;
+    this.goesUp = up;
+    this.asked = wanted;
+    return (this.lit = up && this.mayRise ? wanted : Math.min(this.lit, wanted));
+  }
+
   run(input, dt, live, hit) {
     this.hitAge = hit ? 0 : this.hitAge + dt;
     // Never more than three flashes a second, however fast the music is.
@@ -173,7 +183,9 @@ export class Effects {
     let t = input;
     if (live.time > 0 && live.timeAmount > 0) t = this.timeShift(t, dt, live); else this.have = 0;
     if (live.shake || live.punch || live.sway || live.buzz || live.split || live.flash) {
-      t = this.draw(this.moves, this.other(t), { tIn: t.texture, uShake: live.shake, uZoom: live.punch, uSway: live.sway, uBuzz: live.buzz, uSplit: live.split, uFlash: live.flash * 0.8 * Math.exp(-this.flashAge * 9) * Math.min(1, live.reactivity) });
+      const { own } = this.engine.motion, rest = (id) => Math.max(0, live[id] - own[id]);
+      t = this.draw(this.moves, this.other(t), { tIn: t.texture, uShake: rest('shake'), uZoom: rest('punch'), uSway: live.sway, uBuzz: rest('buzz'), uSplit: rest('split'), uOwn: this.moves.material.uniforms.uOwn.value.set(own.shake, own.punch, own.buzz, own.split),
+        uFlash: 0.8 * (rest('flash') * Math.exp(-this.flashAge * 9) * Math.min(1, live.reactivity) + this.flashBy(own.flash, dt)) });
     }
     if (live.mirror || live.tiles > 1 || live.twist || live.slice || live.chaos || live.lens || Math.abs(this.angle) > 0.0005) {
       t = this.draw(this.warp, this.other(t), { tIn: t.texture, uMirror: live.mirror, uTiles: live.tiles, uTwist: live.twist, uSlice: live.slice, uSpin: this.angle, uChaos: live.chaos, uLens: live.lens, uStyle: live.lensStyle });

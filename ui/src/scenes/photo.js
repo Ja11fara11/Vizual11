@@ -28,7 +28,7 @@ export class Photo {
         vec2 q = p / span; float frame = span.x / span.y, k = about.x / frame;
         q *= mix(k > 1.0 ? vec2(1.0 / k, 1.0) : vec2(1.0, k), k > 1.0 ? vec2(1.0, k) : vec2(1.0 / k, 1.0), about.z);
         vec2 uv = q * 0.5 + 0.5, at = about.z > 0.01 ? uv : 1.0 - abs(mod(uv, 2.0) - 1.0);
-        c = (lod < 0.0 ? texture2D(t, at).rgb : textureLod(t, at, lod).rgb) * (about.z > 0.01 ? step(max(abs(q.x), abs(q.y)), 1.0) : 1.0);
+        c = fitted(lod < 0.0 ? texture2D(t, at).rgb : textureLod(t, at, lod).rgb, about.y) * (about.z > 0.01 ? step(max(abs(q.x), abs(q.y)), 1.0) : 1.0);
         }
         return c;
       }
@@ -181,7 +181,7 @@ export class Photo {
 
   /** One effect: from a picture to a target. */
   draw(renderer, step, mode, source, wet, target) {
-    const at = this.steps[step], set = (p, prev) => { const u = p.material.uniforms; u.tPhoto.value = source.texture; u.uPhoto.value = source.aspect; u.uHas.value = source.texture ? 1 : 0; u.uFit.value = source.fit; u.uWet.value = wet; u.tPrev.value = prev; u.uFresh.value = at.fresh; return p; };
+    const at = this.steps[step], set = (p, prev) => { const u = p.material.uniforms; u.tPhoto.value = source.texture; u.uPhoto.value = source.aspect; u.uHas.value = source.has; u.uFit.value = source.fit; u.uWet.value = wet; u.tPrev.value = prev; u.uFresh.value = at.fresh; return p; };
     if (at.mode !== mode) { at.mode = mode; at.fresh = 1; }
     if (mode === PARTICLES) {
       this.sheet ??= new THREE.WebGLRenderTarget(this.between.width, this.between.height, this.half);      // without the smoothing of the main picture, which soft grains do not need
@@ -216,7 +216,7 @@ export class Photo {
           void main() {
             vUv = uv; vec2 span = uRes / min(uRes.x, uRes.y); float i = float(gl_VertexID); vec2 g = fract(vec2(0.5) + i * vec2(0.7548776662, 0.5698402910));      // spreads evenly at any count
             float k = uPhoto / (span.x / span.y); vec2 big = span * (uFit > 0.5 ? (k > 1.0 ? vec2(1.0, 1.0 / k) : vec2(k, 1.0)) : (k > 1.0 ? vec2(k, 1.0) : vec2(1.0, 1.0 / k)));
-            vec3 c = uHas > 0.5 ? textureLod(tPhoto, g, 1.0).rgb : textureLod(tLogo, (g - 0.5) * 2.0 * big / 1.1 / uRoom * 0.5 + 0.5, 1.0).rgb; vec2 at = uHas > 0.5 ? (g - 0.5) * 2.0 * big : (g - 0.5) * 2.0 * big;
+            vec3 c = uHas > 0.5 ? fitted(textureLod(tPhoto, g, 1.0).rgb, uHas) : textureLod(tLogo, (g - 0.5) * 2.0 * big / 1.1 / uRoom * 0.5 + 0.5, 1.0).rgb; vec2 at = uHas > 0.5 ? (g - 0.5) * 2.0 * big : (g - 0.5) * 2.0 * big;
             float v = pow(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.4545); vec3 p = vec3(at, (v - 0.35) * mix(0.1, 0.9, uShape) * uWet * (0.5 + 0.7 * uBands.x));
             vec3 w = vec3(noise(p.xy * 2.2 + uT * 0.3), noise(p.yx * 2.2 - uT * 0.27 + 5.0), noise(p.xy * 2.6 + uT * 0.33 + 9.0)) - 0.5; float loose = pow(seed.x, 3.0);
             p += w * uWet * (0.10 + 0.8 * uBands.y * loose + 1.1 * uPunch * (0.15 + loose)); p.xy += normalize(p.xy + 1e-3) * uPunch * uWet * 0.35 * seed.y * (0.3 + loose);
@@ -231,7 +231,7 @@ export class Photo {
       this.grainCamera = new THREE.Camera();
     }
     const u = this.grainUniforms;
-    u.tPhoto.value = source.texture; u.uPhoto.value = source.aspect; u.uHas.value = source.texture ? 1 : 0; u.uFit.value = source.fit; u.uWet.value = wet;
+    u.tPhoto.value = source.texture; u.uPhoto.value = source.aspect; u.uHas.value = source.has; u.uFit.value = source.fit; u.uWet.value = wet;
     renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 1);
     renderer.clear();
@@ -239,13 +239,13 @@ export class Photo {
   }
 
   render(renderer, target, { dt, u, picture }) {
-    const { photo, extras } = this.engine, source = { texture: photo.texture, aspect: photo.aspect, fit: extras.media?.fit ? 1 : 0 }, own = this.uniforms;
+    const { photo, extras } = this.engine, source = { texture: photo.texture, has: photo.has, aspect: photo.aspect, fit: extras.media?.fit ? 1 : 0 }, own = this.uniforms;
     own.uHits.value = this.engine.hits; own.uFrames.value = Math.min(4, dt * 60);
-    own.tFirst.value = source.texture; own.uFirst.value.set(source.aspect, source.texture ? 1 : 0, source.fit);
+    own.tFirst.value = source.texture; own.uFirst.value.set(source.aspect, source.has, source.fit);
     const { first, second, amount } = picture;
     if (!second || amount <= 0) return this.draw(renderer, 0, first, source, u.uIntensity.value, target);
     this.draw(renderer, 0, first, source, u.uIntensity.value, this.between);
     renderer.setRenderTarget(null);                            // finishes the smaller copies the next effect reads
-    return this.draw(renderer, 1, second, { texture: this.between.texture, aspect: target.width / target.height, fit: 0 }, amount, target);
+    return this.draw(renderer, 1, second, { texture: this.between.texture, has: 1, aspect: target.width / target.height, fit: 0 }, amount, target);
   }
 }

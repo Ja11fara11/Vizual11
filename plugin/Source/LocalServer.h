@@ -33,12 +33,15 @@ public:
     using Handler = std::function<Response (const Request&)>;
     /** Gets each binary message sent to /api/socket. The result is returned to the page as one byte. */
     using MessageHandler = std::function<bool (std::vector<char>)>;
+    /** Gets the pieces of a file, in order, sent to /api/upload?id=… A request can name the finished file by that id.
+        The web view on Windows shows every request to its app first, body and all, which is slow and stops at 512 MB. A socket goes straight through. */
+    using UploadHandler = std::function<bool (const juce::String& id, const std::vector<char>& piece)>;
 
     LocalServer();
     ~LocalServer() { stop(); }
 
-    /** Both handlers run on connection threads. */
-    bool start (Handler, MessageHandler);
+    /** All handlers run on connection threads. */
+    bool start (Handler, MessageHandler, UploadHandler = {});
     void stop();
     juce::String getUrl (const juce::String& extraQuery) const;
 
@@ -48,7 +51,7 @@ private:
     void serve (juce::StreamingSocket&);
     using Reader = std::function<bool (void*, size_t)>;
     using Writer = std::function<bool (const void*, size_t)>;
-    void serveWebSocket (const Reader&, const Writer&);
+    static void serveWebSocket (const Reader&, const Writer&, const MessageHandler&);
     static bool sendFile (const Response&, const juce::String& range, bool keepAlive, const Writer&);
 
     juce::StreamingSocket listener;
@@ -57,5 +60,6 @@ private:
     std::list<Connection> connections;      // only touched by the accept thread, then by stop()
     Handler handler;
     MessageHandler messageHandler;
+    UploadHandler uploadHandler;
     juce::String token;
 };

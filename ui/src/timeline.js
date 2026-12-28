@@ -28,11 +28,11 @@ export function createTimeline(root, app, actions, { change, slot }) {
   const changed = (again = false) => { save(); revision++; if (again) timeline.refresh(); };
   const length = () => app.track.length || 1;
   app.song = {
-    copy() { keepNow(); return song() && { name: song(), lanes: structuredClone(lanes()), cues: structuredClone(app.doc.cues?.[song()]), grid: structuredClone(app.doc.grids?.[song()]) }; },
+    copy() { keepNow(); return song() && { name: song(), lanes: structuredClone(lanes()), cues: structuredClone(app.doc.cues?.[song()]), grid: structuredClone(app.doc.grids?.[song()]), stems: structuredClone(app.doc.stems?.[song()]) }; },
     restore(x) {
       if (!x) return;
       const put = (key, value) => { const all = (app.doc[key] ??= {}), same = JSON.stringify(all[x.name]) === JSON.stringify(value); if (value) all[x.name] = structuredClone(value); else delete all[x.name]; return !same; };
-      put('songs', x.lanes); put('cues', x.cues);
+      put('songs', x.lanes); put('cues', x.cues); put('stems', x.stems);
       if (put('grids', x.grid)) actions.remap();
       forget(); picked.clear(); chosen = -1;
       timeline.refresh();

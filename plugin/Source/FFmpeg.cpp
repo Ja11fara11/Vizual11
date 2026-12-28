@@ -248,6 +248,42 @@ bool run (const File& exe, const StringArray& args, String& error, const std::fu
     return false;
 }
 
+bool makePlayable (const File& exe, const File& from, const File& to, std::atomic<float>& progress, const std::function<bool()>& cancelled)
+{
+    // Without an output FFmpeg only says what it sees: "Duration: 00:01:02.50, start: …", and the kind of colours.
+    TemporaryFile seen (".log"), report (".txt"), made (to);
+    PipeProcess look;
+    if (! look.start ({ exe.getFullPathName(), "-hide_banner", "-i", from.getFullPathName() }, seen.getFile())) return false;
+    look.wait (20000, cancelled);
+    const auto about = seen.getFile().loadFileAsString();
+    const auto length = StringArray::fromTokens (about.fromFirstOccurrenceOf ("Duration: ", false, false).upToFirstOccurrenceOf (",", false, false), ":", {});
+    const double seconds = length.size() == 3 ? length[0].getDoubleValue() * 3600 + length[1].getDoubleValue() * 60 + length[2].getDoubleValue() : 0;
+    const auto watch = [&]
+    {
+        FileInputStream in (report.getFile());
+        if (seconds > 0 && in.openedOk())
+        {
+            in.setPosition (jmax ((int64) 0, in.getTotalLength() - 600));
+            progress = jlimit (0.0f, 0.99f, (float) ((double) in.readEntireStreamAsString().fromLastOccurrenceOf ("out_time_us=", false, false).getLargeIntValue() / 1.0e6 / seconds));
+        }
+        return cancelled && cancelled();
+    };
+
+    // Phones and cameras may record more brightness than a screen shows. Where FFmpeg was built without the filter for that, colours stay a little pale.
+    const String size ("scale='trunc(min(iw,3840)/2)*2':-2,format=yuv420p"), tones ("zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,");
+    const auto encoder = encoderArgs (chooseEncoder (exe, "auto", cancelled), true);
+    for (auto& filter : about.contains ("arib-std-b67") || about.contains ("smpte2084") ? StringArray { tones + size, size } : StringArray { size })
+    {
+        StringArray args { "-progress", report.getFile().getFullPathName(), "-i", from.getFullPathName(), "-map", "0:v:0", "-map", "0:a:0?", "-vf", filter };
+        args.addArray (encoder);
+        args.addArray (StringArray { "-g", "15", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", made.getFile().getFullPathName() });
+        String error;
+        if (run (exe, args, error, watch)) return made.overwriteTargetFileWithTemporary();
+        if (cancelled && cancelled()) break;
+    }
+    return false;
+}
+
 String chooseEncoder (const File& exe, const String& requested, const std::function<bool()>& cancelled)
 {
     if (requested.isNotEmpty() && requested != "auto") return requested;

@@ -15,7 +15,7 @@ export function beat(a, t, bpm = 126) {
   for (let i = 0; i < SPECTRUM; i++) a.spectrum[i] = Math.max(0, (i < 14 ? k : 0.55) * (0.95 - i / 110) * (0.65 + 0.35 * Math.sin(i * 1.7 + t * 5)));
   for (let i = 0; i < WAVE; i++) { a.wave[i] = 0.5 + 0.3 * k * Math.sin(i * 0.2 + t * 20) + 0.1 * Math.sin(i * 0.9 + t * 9); a.side[i] = 0.5 + 0.2 * Math.sin(i * 0.31 + t * 13); }
 }
-export const quietAudio = () => ({ bands: new Float32Array(4), kick: 0, kickCount: 0, rms: 0, peak: 0, correlation: 1, width: 0, spectrum: new Float32Array(SPECTRUM), wave: new Float32Array(WAVE).fill(0.5), side: new Float32Array(WAVE).fill(0.5) });
+export const quietAudio = () => ({ bands: new Float32Array(4), kick: 0, kickCount: 0, rms: 0, peak: 0, correlation: 1, width: 0, spectrum: new Float32Array(SPECTRUM), wave: new Float32Array(WAVE).fill(0.5), side: new Float32Array(WAVE).fill(0.5), heard: 0, parts: [], partHits: [] });
 
 /** Small moving pictures of whole looks, with your own logo, photo and colours. A second engine draws them, so the big picture is never disturbed. */
 export class Miniature {

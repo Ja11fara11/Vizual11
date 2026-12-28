@@ -104,7 +104,7 @@ const material = /* glsl */`
     }
     if (m == 7) {                                             // your photo or clip, seen through the logo
       vec2 q = p * (0.98 - 0.10 * k) + 0.05 * vec2(sin(uT * 0.4), cos(uT * 0.33)); q *= uPhotoAspect > 1.0 ? vec2(1.0 / uPhotoAspect, 1.0) : vec2(1.0, uPhotoAspect);
-      vec3 c = uHasPhoto > 0.5 ? texture2D(tPhoto, 1.0 - abs(mod(q * mix(1.0, 0.45, uGrain) * 0.5 + 0.5, 2.0) - 1.0)).rgb : ramp(p.y * 0.25 + 0.2 * fbm(p * 2.0 + uT * 0.2) + uT * 0.05) * (0.7 + 0.6 * k);
+      vec3 c = uHasPhoto > 0.5 ? fitted(texture2D(tPhoto, 1.0 - abs(mod(q * mix(1.0, 0.45, uGrain) * 0.5 + 0.5, 2.0) - 1.0)).rgb, uHasPhoto) : ramp(p.y * 0.25 + 0.2 * fbm(p * 2.0 + uT * 0.2) + uT * 0.05) * (0.7 + 0.6 * k);
       return vec4(mix(s.rgb, (c * (1.0 + 0.35 * k) + 0.45 * exp(-abs(d) * 60.0) * bright(uPal[0]) * (0.3 + k)) * s.a, A), s.a);
     }
     if (m == 8) {                                             // soaks into paper and pulls back
@@ -233,7 +233,7 @@ export class LogoFx {
     if (!(made && madeAmount > 0) && !(moved && movedAmount > 0)) return null;
     const { uniforms: u, engine } = this, { photo, renderer } = engine;
     u.tDist.value ??= distances(this.logo.texture.image);
-    u.uGrain.value = grain; u.tPhoto.value = photo.texture; u.uHasPhoto.value = photo.texture ? 1 : 0; u.uPhotoAspect.value = photo.aspect; u.uFrames.value = Math.min(4, dt * 60);
+    u.uGrain.value = grain; u.tPhoto.value = photo.texture; u.uHasPhoto.value = photo.has; u.uPhotoAspect.value = photo.aspect; u.uFrames.value = Math.min(4, dt * 60);
     for (let left = Math.min(dt, 0.1); left > 0; left -= 1 / 120) {        // a spring, in small steps so that every frame rate gives the same swing
       const h = Math.min(left, 1 / 120);
       this.jellySpeed += (-190 * this.jelly - 7 * this.jellySpeed) * h;

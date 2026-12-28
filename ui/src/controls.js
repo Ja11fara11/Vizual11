@@ -1,6 +1,6 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { KNOBS, RANGES, WAVES, byId, defaultMod, format, fromUnit, isMoving, parse, toUnit, values } from './params.js';
+import { KNOBS, MOVES, RANGES, WAVES, byId, defaultMod, format, fromUnit, isMoving, parse, toUnit, values } from './params.js';
 import { changeLibrary, library } from './library.js';
 import { send } from './bridge.js';
 
@@ -211,7 +211,7 @@ export function createControls(app, actions, audio) {
     }
     /** How far the sound may push this control, and where it is now. */
     function moved() {
-      const mod = app.doc.mods[d.id], on = d.mod && isMoving(mod);
+      const mod = app.doc.mods[d.id] ?? actions.stems.given()[d.id], on = d.mod && isMoving(mod);
       toggle?.classList.toggle('on', on);
       const u = toUnit(d, values[d.id]), to = on ? clamp(toUnit(d, clamp(values[d.id] + mod.amount * (d.max - d.min), d.min, d.max))) : u;
       row.track.style.setProperty('--from', Math.min(u, to));
@@ -227,13 +227,16 @@ export function createControls(app, actions, audio) {
 
   /** What moves one control, with the sound it listens to drawn live. */
   function movement(d, redraw, moved) {
-    const mod = { ...defaultMod(), ...app.doc.mods[d.id] };
+    const mod = { ...defaultMod(), ...(app.doc.mods[d.id] ?? actions.stems.given()[d.id]) };
     const put = (next, again) => { looks.remember(`Movement of ${plain(d)}`, { id: `mod:${d.id}` }); Object.assign(mod, next); app.doc.mods[d.id] = { ...mod }; actions.touched(); actions.save(); moved(); if (again) redraw(); };
     const small = (key, name, min, max, curve, text) => number({ name, min, max, curve, get: () => mod[key], set: (v) => put({ [key]: v }), reset: () => put({ [key]: defaultMod()[key] }), text, ...(key === 'amount' && { read: (t) => { const n = parseFloat(t.replace('−', '-')); return Number.isFinite(n) ? clamp(n / 100, -1, 1) : null; } }) });
-    const ms = (v) => `${Math.round(v)} ms`, out = [segmented('Move with', [['off', 'Off'], ['kick', 'Kick'], ['level', 'Volume'], ['range', 'Part'], ['wave', 'Wave']], () => mod.source, (v) => put({ source: v }, true))];
+    const ms = (v) => `${Math.round(v)} ms`, out = [segmented('Move with', [['off', 'Off'], ['kick', 'Kick'], ['level', 'Volume'], ['range', 'Part'], ['wave', 'Wave']], () => (mod.source === 'part' ? 'range' : mod.source), (v) => put({ source: v, ...(v === 'range' && MOVES.includes(d.id) && !mod.by && { by: 'hits' }) }, true))];
     if (mod.source === 'off') return [...out, h('p.note', {}, 'Pick what should move it.')];
-    if (mod.source === 'range') {
-      out.push(bandPicker(mod, put), h('div.chips', {}, ...Object.entries(RANGES).map(([name, [low, high]]) => button(name, () => put({ low, high }, true), { 'aria-pressed': low === mod.low && high === mod.high }))),
+    if (mod.source === 'range' || mod.source === 'part') {
+      const own = actions.stems.names(mod.source === 'part' ? mod.part : -1), alone = mod.source === 'part';
+      if (own.length) out.push(h('p.note', {}, 'One instrument by itself'), h('div.chips', {}, ...own.map(([i, name]) => button(name, () => put({ source: 'part', part: i }, true), { 'aria-pressed': alone && mod.part === i }))), h('p.note', {}, 'Or a range of the whole mix'));
+      if (!alone) out.push(bandPicker(mod, put));
+      out.push(h('div.chips', {}, ...Object.entries(RANGES).map(([name, [low, high]]) => button(name, () => put({ source: 'range', low, high }, true), { 'aria-pressed': !alone && low === mod.low && high === mod.high, title: 'This part of the whole sound' }))),
         field('Follow', segmented('Follow', [['level', 'Its level', 'Louder pushes further'], ['hits', 'Its hits', 'Every hit pushes once']], () => mod.by ?? 'level', (v) => put({ by: v }))));
     }
     if (mod.source === 'wave') {

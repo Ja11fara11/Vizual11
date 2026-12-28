@@ -80,6 +80,8 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     LocalServer::Response handle (const LocalServer::Request&);
+    juce::File uploaded (const juce::String& id) const;
+    bool saveBody (const LocalServer::Request&, const juce::File&) const;
     juce::MemoryBlock listenToSong();
     juce::MemoryBlock listenToPart (const juce::File& recording, int part);
 
@@ -97,6 +99,9 @@ private:
     std::array<std::atomic<float>*, 10> analysisParams {};
     std::atomic<bool> closing { false }, warmedUp { false };
     bool outputRestored = false;
+    struct Conversion { std::atomic<float> progress { 0.0f }; std::atomic<bool> failed { false }, dropped { false }; };
+    std::map<juce::String, std::shared_ptr<Conversion>> conversions;
+    juce::CriticalSection conversionLock;
     juce::ThreadPool warmUpPool { 1 };
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (VizualProcessor)

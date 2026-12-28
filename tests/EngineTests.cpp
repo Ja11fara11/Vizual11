@@ -234,6 +234,21 @@ struct ExportTests : UnitTest
             }
         }
 
+        beginTest ("A clip that web views cannot play becomes one that they can");
+        {
+            const auto exe = ffmpeg::locate();
+            TemporaryFile odd (".avi"), good (".mp4");
+            std::atomic<float> progress { 0.0f };
+            String error;
+            expect (ffmpeg::run (exe, { "-f", "lavfi", "-i", "testsrc=s=321x241:r=25:d=2", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-vf", "scale=322:242", odd.getFile().getFullPathName() }, error), error);
+            expect (ffmpeg::makePlayable (exe, odd.getFile(), good.getFile(), progress));
+            TemporaryFile raw (".raw");
+            expect (ffmpeg::run (exe, { "-i", good.getFile().getFullPathName(), "-map", "0:v:0", "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", raw.getFile().getFullPathName() }, error), error);
+            expectEquals ((int) (raw.getFile().getSize() / (322 * 242)), 50);
+            expect (! ffmpeg::makePlayable (exe, raw.getFile(), good.getFile(), progress), "nonsense is refused");
+            expect (! ffmpeg::makePlayable (exe, odd.getFile(), good.getFile(), progress, [] { return true; }), "can be given up");
+        }
+
         beginTest ("Live: reports an error when no audio arrives");
         {
             VideoExporter e;
@@ -456,6 +471,40 @@ struct ServerTests : UnitTest
         expect (beyond.startsWith ("HTTP/1.1 416"), beyond);
         expect (ask ("/api/media?id=x", {}).startsWith ("HTTP/1.1 403") && ask ("/api/document?token=" + token, {}).startsWith ("HTTP/1.1 403"), "strangers get nothing");
         server.stop();
+
+        beginTest ("takes a file in pieces through a socket");
+        LocalServer other;
+        String from, content;
+        expect (other.start ([] (const LocalServer::Request&) { return LocalServer::Response::text (200, "{}"); }, [] (std::vector<char>) { return false; },
+                             [&] (const String& id, const std::vector<char>& data) { from = id; content << String::fromUTF8 (data.data(), (int) data.size()); return content.length() < 9; }));
+        const auto address = other.getUrl ({});
+        const auto shake = [&] (StreamingSocket& socket, const String& key)
+        {
+            expect (socket.connect ("127.0.0.1", address.fromFirstOccurrenceOf ("127.0.0.1:", false, false).getIntValue()));
+            const auto text = "GET /api/upload?id=abc1&token=" + key + " HTTP/1.1\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+            socket.write (text.toRawUTF8(), (int) text.getNumBytesAsUTF8());
+            char data[512];
+            const int n = socket.waitUntilReady (true, 1000) == 1 ? socket.read (data, sizeof (data), false) : 0;
+            return String::fromUTF8 (data, n);
+        };
+        StreamingSocket sender, stranger;
+        expect (shake (sender, address.fromFirstOccurrenceOf ("token=", false, false)).contains ("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));       // the example of RFC 6455
+        const auto post = [&] (const char* four)
+        {
+            const uint8 mask[] { 1, 2, 3, 4 };
+            uint8 frame[] { 0x82, 0x84, mask[0], mask[1], mask[2], mask[3], 0, 0, 0, 0 }, reply[3] {};
+            for (int i = 0; i < 4; ++i) frame[6 + i] = (uint8) four[i] ^ mask[i];
+            sender.write (frame, sizeof (frame));
+            return sender.read (reply, 3, true) == 3 ? (int) reply[2] : -1;
+        };
+        expectEquals (post ("abcd"), 1);
+        expectEquals (post ("efgh"), 1);
+        expectEquals (post ("ijkl"), 0);
+        expectEquals (from + " " + content, String ("abc1 abcdefghijkl"));
+        expect (! shake (stranger, "wrong").contains ("101"));
+        sender.close();
+        stranger.close();
+        other.stop();
     }
 };
 

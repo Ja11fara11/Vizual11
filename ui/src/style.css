@@ -300,6 +300,13 @@ input::-webkit-inner-spin-button { display: none; }
 .swatches input::-webkit-color-swatch-wrapper { padding: 0; }
 .swatches input::-webkit-color-swatch { border: 0; border-radius: 6px; }
 
+.ear { display: grid; grid-template-columns: 7px auto minmax(0, 1fr) auto; align-items: center; gap: 0 9px; margin-bottom: 8px; }
+.ear > b { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.ear > .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ear > p.note { grid-column: 2 / -1; }
+.ear p .link { display: inline; min-height: 0; color: var(--text); }
+.ear p .link + .link::before { content: ", "; color: var(--dim); }
+
 /* ---- the dock ---- */
 .song, .result { width: 100%; display: flex; align-items: center; gap: 10px; }
 .song select { flex: none; }

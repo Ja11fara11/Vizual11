@@ -16,9 +16,21 @@ export function analysis() {
   return out;
 }
 
+/** What Parts.cpp would hear in a recording of one instrument. */
+export function partOf(part) {
+  const rate = 44100 / 512, steps = Math.floor(LENGTH * rate), out = new ArrayBuffer(8 + 2 * steps), bytes = new Uint8Array(out, 8), every = [1, 2, 0.5, 0.75, 1, 4, 2, 16][part], late = part === 1 ? 1 : 0;
+  new Float32Array(out, 0, 2).set([rate, steps]);
+  for (let i = 0; i < steps; i++) {
+    const t = i / rate, [, loud, kick] = partAt(t), beat = (t * BPM) / 60 - late, on = part < 4 ? kick : loud, phase = ((beat / every) % 1 + 1) % 1;
+    bytes[i] = 255 * on * (part < 4 ? Math.exp(-phase * every * 7) : 0.5 - 0.5 * Math.cos(2 * Math.PI * phase));
+    bytes[steps + i] = on && Math.floor(beat / every) !== Math.floor((((i - 1) / rate) * BPM / 60 - late) / every) ? 1 : 0;
+  }
+  return out;
+}
+
 export function createMock(dispatch) {
-  const saved = {}, song = typeof location !== 'undefined' && new URLSearchParams(location.search).has('song');
-  let doc = 'null', count = 0, lastBeat = -1, playing = true, from = 0, since = performance.now();
+  const asked = new URLSearchParams(typeof location === 'undefined' ? '' : location.search), saved = {}, song = asked.has('song'), daw = asked.has('daw');
+  let told = null, doc = 'null', count = 0, lastBeat = -1, playing = true, from = 0, since = performance.now();
   const at = () => (from + (playing ? (performance.now() - since) / 1000 : 0)) % LENGTH;
   const tellTrack = () => dispatch('track', { track: { name: song ? 'Demo song.wav' : '', length: LENGTH, playing, peaks: Array.from({ length: 1200 }, (_, i) => partAt((i / 1200) * LENGTH)[1] * (70 + 30 * (((i * 7919) % 13) / 13))) } });
   setInterval(() => {
@@ -31,17 +43,21 @@ export function createMock(dispatch) {
       s: Array.from({ length: 64 }, (_, i) => 255 * Math.max(0, (i < 14 ? k : pad) * (0.9 - i / 90) * (0.6 + 0.4 * Math.sin(i * 1.7 + t * 5)))),
       d: Array.from({ length: 128 }, (_, i) => 127 + 60 * pad * Math.sin(i * 0.31 + t * 13) * Math.cos(i * 0.05)),
       w: Array.from({ length: 128 }, (_, i) => 127 + 90 * k * Math.sin(i * 0.2 + t * 20) + 25 * on * Math.sin(i * 0.9 + t * 9)),
+      ...(daw && { t: undefined, c: [BPM, beat, playing, t] }), ...(told && { q: told(t) }),
     });
   }, 16);
   return {
     receive(type, data) {
       if (type === 'ready') {
-        dispatch('hello', { standalone: true, computerAudio: true, spout: true, version: 'dev', ffmpeg: '', outputDir: '(browser preview)' });
+        dispatch('hello', { standalone: !daw, computerAudio: !daw, spout: true, tells: -1, version: 'dev', ffmpeg: '', outputDir: '(browser preview)' });
         tellTrack();
+        if (daw) { const curves = [0, 1, 4].map((p) => [p, new Uint8Array(partOf(p), 8)]), steps = curves[0][1].length / 2; told = (t) => { const q = [0, ...new Array(16).fill(0)], i = Math.min(steps - 1, Math.floor(t * 44100 / 512)); for (const [p, c] of curves) { q[0] |= 1 << p; q[1 + p] = c[i] / 255; let n = 0; for (let k = 0; k <= i; k++) n += c[steps + k]; q[9 + p] = n; } return q; }; }
       } else if (type === 'seek') { from = Math.max(0, Math.min(LENGTH - 0.1, data.to)); since = performance.now(); } else if (type === 'play') { from = at(); since = performance.now(); playing = !playing; tellTrack(); }
     },
     async api(path, body) {
       if (path === 'library') { if (body) saved.library = body; const text = saved.library ?? 'null'; return { text: async () => text, json: async () => JSON.parse(text) }; }
+      if (path === 'fonts') return { json: async () => ['Arial', 'Bahnschrift', 'Calibri', 'Cambria', 'Comic Sans MS', 'Courier New', 'Franklin Gothic Medium', 'Garamond', 'Palatino Linotype', 'Rockwell', 'Tahoma', 'Trebuchet MS', 'Verdana'] };
+      if (path.startsWith('part?')) return { arrayBuffer: async () => partOf(Number(new URLSearchParams(path.slice(5)).get('part'))) };
       if (path === 'analysis') return { arrayBuffer: async () => (song ? analysis() : new ArrayBuffer(0)) };
       if (path === 'document' && body !== undefined) doc = body;
       return { json: async () => JSON.parse(doc), text: async () => doc, arrayBuffer: async () => new ArrayBuffer(0) };
