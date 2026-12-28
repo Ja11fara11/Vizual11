@@ -53,25 +53,41 @@ function cleanSvg(text) {
   return { doc, box, k, text: new XMLSerializer().serializeToString(svg) };
 }
 
-/** Serialised logo (or null for the built-in mark) -> everything the scenes need. */
-export async function buildLogo(source, ink = 'auto') {
-  const s = source ?? { name: '', type: 'svg', data: DEFAULT_SVG };
-  const svg = s.type === 'svg' ? cleanSvg(s.data) : null;
-  const image = await loadImage(svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.text)}` : s.data);
-
-  // Trim empty margins, so Logo Scale means the same thing for every file.
-  const probeScale = Math.min(1, 512 / Math.max(image.width, image.height));
-  const probe = canvasOf(Math.max(1, Math.round(image.width * probeScale)), Math.max(1, Math.round(image.height * probeScale)));
-  const pctx = probe.getContext('2d', { willReadFrequently: true });
-  pctx.drawImage(image, 0, 0, probe.width, probe.height);
-  const px = pctx.getImageData(0, 0, probe.width, probe.height).data;
+const svgUrl = (text) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`;
+/** The part of a picture that is not see-through: left, top, right, bottom. */
+function visible(image) {
+  const k = Math.min(1, 512 / Math.max(image.width, image.height)), probe = canvasOf(Math.max(1, Math.round(image.width * k)), Math.max(1, Math.round(image.height * k)));
+  const g = probe.getContext('2d', { willReadFrequently: true });
+  g.drawImage(image, 0, 0, probe.width, probe.height);
+  const px = g.getImageData(0, 0, probe.width, probe.height).data;
   let x0 = probe.width, y0 = probe.height, x1 = 0, y1 = 0;
   for (let y = 0, i = 3; y < probe.height; y++)
     for (let x = 0; x < probe.width; x++, i += 4)
       if (px[i] > 8) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
   if (x1 <= x0) throw new Error('This image is completely transparent.');
-  [x0, x1, y0, y1] = [x0, x1, y0, y1].map((v) => v / probeScale);
+  return [x0, y0, x1, y1].map((v) => v / k);
+}
 
+/** Any picture for beside the logo, without its empty margins. */
+export async function cutOut(file, longest) {
+  const svg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+  const image = await loadImage(svg ? svgUrl(cleanSvg(await readText(file)).text) : await readDataUrl(file)), [x0, y0, x1, y1] = visible(image);
+  const k = Math.min(1, longest / Math.max(x1 - x0, y1 - y0)), canvas = canvasOf(Math.max(1, Math.round((x1 - x0) * k)), Math.max(1, Math.round((y1 - y0) * k))), g = canvas.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(image, x0, y0, x1 - x0, y1 - y0, 0, 0, canvas.width, canvas.height);
+  const small = canvasOf(96, 96).getContext('2d', { willReadFrequently: true });
+  small.drawImage(canvas, 0, 0, 96, 96);
+  return { canvas, black: isBlack(small.getImageData(0, 0, 96, 96).data) };
+}
+
+/** Serialised logo (or null for the built-in mark) -> everything the scenes need. */
+export async function buildLogo(source, ink = 'auto') {
+  const s = source ?? { name: '', type: 'svg', data: DEFAULT_SVG };
+  const svg = s.type === 'svg' ? cleanSvg(s.data) : null;
+  const image = await loadImage(svg ? svgUrl(svg.text) : s.data);
+
+  // Without its empty margins, Logo Scale means the same thing for every file.
+  const [x0, y0, x1, y1] = visible(image);
   const scale = (SIZE * FILL) / Math.max(x1 - x0, y1 - y0);
   const ox = SIZE / 2 - ((x0 + x1) / 2) * scale, oy = SIZE / 2 - ((y0 + y1) / 2) * scale;
   const canvas = canvasOf(SIZE, SIZE), ctx = canvas.getContext('2d', { willReadFrequently: true });        // reading it back from the graphics card would stop the picture
@@ -98,6 +114,7 @@ export async function buildLogo(source, ink = 'auto') {
   let shapes = null;
   return {
     name: s.name, texture, palette, lightness: inked ? 1 : lightness(pixels),
+    half: [((x1 - x0) * scale) / SIZE, ((y1 - y0) * scale) / SIZE],                 // how far it reaches in its square, which runs from -1 to 1
     /** Outlines in the texture's own space, -1..1. Built on demand: only the 3D scene needs them. */
     getShapes() {
       return (shapes ??= (svg && svgShapes(svg, (x, y) => [

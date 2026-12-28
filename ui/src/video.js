@@ -89,7 +89,7 @@ export function createVideo(app, { engine, capture, canvas, follow, layout, toas
     if (!job) return send('cancel');
     let seam = null, back = () => {};
     try {
-      await stems.ready();
+      await Promise.all([stems.ready(), engine.marks.ready()]);
       const rows = new Float32Array(await (await api('features')).arrayBuffer()), count = (row) => rows[row * FLOATS + 5], kicks = [];
       const was = { ...values }, { edited } = app, doc = structuredClone({ mods: app.doc.mods, palette: app.doc.palette, preset: app.doc.preset }), live = { ...clock };
       back = () => {                                      // automation moves things while a video is made

@@ -16,6 +16,8 @@ import { Preview } from './preview.js';
 import { Miniature } from './miniature.js';
 import { Quality } from './quality.js';
 import { Picture, closeClip, kindOf, openClip, store } from './media.js';
+import { createStageBox } from './stagebox.js';
+import { MOST, makeMark } from './marks.js';
 import { createStems, guess } from './stems.js';
 import { PHOTO_MODES } from './scenes/photo.js';
 import { MATERIALS, MOTIONS } from './logofx.js';
@@ -32,6 +34,7 @@ import { createPictures } from './pictures.js';
 import { createTapper } from './tapper.js';
 import { mapSong, read, regrid } from './songmap.js';
 import { fromFile as lyricsFrom, isTimed, lineAt, parseLines } from './lyrics.js';
+import { fromLink, hasLink, toLink } from './share.js';
 import { h } from './dom.js';
 import THUMBS from './thumbs.jpg?inline';
 
@@ -132,6 +135,7 @@ function applyPalette() {
 }
 
 async function loadLogo(file) {
+  const before = app.doc.logo;
   try {
     const logo = await fromFile(file);
     looks.remember('Logo', { with: ['logo', 'look'] });
@@ -140,6 +144,7 @@ async function loadLogo(file) {
     await applyLogo();
     applyPalette();
     save();
+    if (before && before.name !== logo.name) toast(`${file.name} is the logo now.`, 8000, { text: 'Keep both', run() { looks.undo(); actions.addMark(file); } });
   } catch (e) { toast(e.message); }
   panel?.refresh();
 }
@@ -164,7 +169,7 @@ const looks = createLooks(app, {
   async logo() { await applyLogo(); applyPalette(); },
   document(quiet) { applyPalette(); applyExtras(); if (quiet) return; save(); timeline?.touched(); panel?.refresh(true); browser?.draw(); },
 });
-let timeline = null, browser = null, find = null, tapper = null, pictures = null, lastSlot = 0;
+let timeline = null, browser = null, find = null, tapper = null, pictures = null, stageBox = null, lastSlot = 0;
 const taps = [], controlsOf = () => panel.controls;
 function loadSlot(n, quiet = false) {
   if (n === lastSlot) return;
@@ -191,6 +196,30 @@ const actions = {
   redo() { const name = looks.redo(); toast(name ? `Did again: ${name}` : 'Nothing to redo.', 1600); },
   /** Changes something saved with the project that is no parameter, as one step that can be undone. */
   edit(name, change) { looks.remember(name, { id: `own:${name}`, with: ['extras'] }); change(); actions.extrasChanged(); },
+  /** Another picture beside the logo. */
+  async addMark(file) {
+    const marks = app.doc.marks ?? [];
+    if (marks.length >= MOST) return toast(`Up to ${MOST} extra pictures. Remove one first.`);
+    try {
+      const mark = await makeMark(file, marks);
+      if (marks.some((m) => m.id === mark.id)) return toast('This picture is already there.');
+      actions.edit(mark.name, () => { app.doc.marks = [...(app.doc.marks ?? []), mark]; });
+      app.doc.tab = 'Logo';
+      stageBox?.pick(`mark:${mark.id}`);
+      panel.refresh();
+      toast(`${mark.name} is on the picture. Drag it where you want it.`, 6000);
+    } catch (e) { toast(e.message); }
+  },
+  removeMark(mark) { actions.edit(mark.name, () => { app.doc.marks = app.doc.marks.filter((m) => m.id !== mark.id); }); panel.refresh(); toast(`${mark.name} removed.`, 5000, { text: 'Undo', run: actions.undo }); },
+  get stageBox() { return stageBox; },
+  chooseMark: () => panel.addPicture(),
+  toggleSafe() {
+    const e = app.doc.export;
+    if (parseRatio(e.ratio) >= 0.62) return toast('This is for upright videos, such as 9:16.', 3000);
+    e.safe = !e.safe; save(); panel.refresh();
+  },
+  /** To the settings of something on the picture. */
+  openThing({ key, page }) { app.doc.tab = page; panel.refresh(); stageBox.pick(key); save(); if (page === 'Text') $('panel').querySelector('textarea')?.focus(); },
   /** How strongly a knob turns a control, from -1 to 1. Zero takes it off. */
   linkKnob(i, id, amount, quiet) {
     looks.remember(controlsOf().knobName(i), { id: `knob:${i}:${id}`, with: ['knobs'] });
@@ -256,6 +285,22 @@ const actions = {
     } catch { toast('The preset could not be saved.'); }
   },
   presetJson: () => JSON.stringify({ format: 'vizual11-preset', version: 2, ...looks.snapshot(), palette: app.doc.palette ?? app.autoPalette }, null, 2),
+  /** A link to this look, or to a preset, in the clipboard. */
+  async share(preset) {
+    const look = preset ?? looks.compact(), link = await toLink({ ...look, palette: look.palette ?? actions.palette() });
+    try { await navigator.clipboard.writeText(link); } catch {           // not every web view has it
+      const box = h('textarea', { value: link, style: 'position:fixed;opacity:0' });
+      document.body.append(box); box.select(); document.execCommand('copy'); box.remove();
+    }
+    toast('The link is copied. It shows this look, moving, in any browser. Your logo and words stay here.', 7000);
+  },
+  async useLink(text) {
+    const look = await fromLink(text, defs);
+    if (!look) return toast('This link holds no look.');
+    looks.load({ ...look, name: '' });
+    touched(); save(); panel.refresh();
+    toast(look.name ? `Here is “${look.name}” from the link.` : 'Here is the look from the link.', 9000, { text: 'Save it', run: actions.saveLook });
+  },
   goScene(i) { const next = (Math.round(i) + SCENES.length) % SCENES.length; if (next === values.scene) return; looks.remember(`Scene ${SCENES[next]}`, { big: true }); app.doc.preset = ''; setParam('scene', next); panel.refresh(); save(); },
   browse: (kind) => browser.toggle(kind),
   hasPicture: () => !!engine.photo.texture,
@@ -502,6 +547,7 @@ function tick(now) {
     if (sendsSpout() && native) sendSpout();
   }
   panel?.meters();
+  stageBox?.draw();
   timeline?.draw();
   tapper?.draw();
   if (!isOutput) tellGuard(now);
@@ -575,13 +621,27 @@ const isAudio = (f) => /^audio\//.test(f.type) || /\.(wav|mp3|flac|aiff?|m4a|ogg
 
 addEventListener('dragover', (e) => { e.preventDefault(); $('drop').hidden = isOutput; });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('drop').hidden = true; });
-addEventListener('drop', async (e) => {
+addEventListener('drop', (e) => {
   e.preventDefault();
   $('drop').hidden = true;
-  const files = [...e.dataTransfer.files], [file] = files;
-  if (!file || isOutput) return;
+  if (isOutput) return;
+  const link = e.dataTransfer.files.length ? '' : e.dataTransfer.getData('text/plain');
+  if (hasLink(link)) return actions.useLink(link);
+  receive([...e.dataTransfer.files], e.target);
+});
+/** Pictures and links can also be pasted. */
+addEventListener('paste', (e) => {
+  if (isOutput || typing(e)) return;
+  const text = e.clipboardData.getData('text/plain'), files = [...e.clipboardData.files];
+  if (hasLink(text)) actions.useLink(text); else if (files.length) receive(files, e.target); else return;
+  e.preventDefault();
+});
+function receive(files, target) {
+  const [file] = files;
+  if (!file) return;
+  if (target.closest?.('[data-group=marks]') && /^image\//.test(file.type)) return actions.addMark(file);
   if (files.length > 1 && files.every(isAudio) && app.hello.standalone) return useAudio(files);
-  if (isAudio(file) && app.track.name && app.doc.tab === 'Sound' && e.target.closest?.('#panel')) return stems.add([file]);
+  if (isAudio(file) && app.track.name && app.doc.tab === 'Sound' && target.closest?.('#panel')) return stems.add([file]);
   if (!isAudio(file)) {
     if (/\.(lrc|srt|vtt|txt)$/i.test(file.name)) return actions.useLyrics(file);
     // A PNG or SVG is a logo. Everything else is a picture, clip, model or font.
@@ -590,7 +650,7 @@ addEventListener('drop', async (e) => {
   }
   if (!app.hello.standalone) return toast('Songs can be dropped in the Standalone app. In a DAW, use Rec instead.');
   openSong(file);
-});
+}
 async function openSong(file) {
   try { await uploadSong(file, arriving('Loading', file)); return true; } catch { toast('This song could not be loaded.'); return false; }
 }
@@ -623,7 +683,7 @@ const outputKeys = { KeyO: () => send('windowClose'), Escape: () => send('window
 function escape() {
   if (midi.cancel()) return toast('Cancelled.', 900);
   if (closeMenu()) return;
-  if (tapper.isOpen) tapper.close(); else if (find.isOpen) find.close(); else if (!$('help').hidden) $('help').hidden = true; else if (!$('editor').hidden) $('editor').hidden = true; else if (browser.isOpen) browser.close(); else if (panel.page) panel.goPage('');
+  if (tapper.isOpen) tapper.close(); else if (find.isOpen) find.close(); else if (!$('help').hidden) $('help').hidden = true; else if (!$('editor').hidden) $('editor').hidden = true; else if (stageBox.clear()) return; else if (browser.isOpen) browser.close(); else if (panel.page) panel.goPage('');
 }
 
 const typing = (e) => e.target.matches?.('input[type=text], input[type=number], select, textarea');
@@ -668,6 +728,7 @@ if (isOutput) {
 if (!isOutput) {
   timeline = createTimeline($('timeline'), app, actions, { change, slot: loadSlot });
   tapper = createTapper($('tapper'), app, actions);
+  stageBox = createStageBox(stage, app, actions, { engine, busy });
   panel = createPanel($('panel'), app, actions, audio);
   browser = createBrowser($('browser'), app, actions, { url: URL.createObjectURL(new Blob([Uint8Array.from(atob(THUMBS.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' })), rows: Math.ceil(PRESETS.length / 6) });
   find = createFind($('find'), { items: findable, answer: setBySaying, recent: () => library.ui.recent ?? [], menu: actions.menu,
@@ -683,4 +744,4 @@ layout();
 panel?.refresh();
 requestAnimationFrame(tick);
 setTimeout(() => (window.requestIdleCallback ?? setTimeout)(() => engine.warmUp()), 1500);
-if (import.meta.env.DEV) window.viz = { send, commands, find, tapper, follow, app, engine, actions, audio, capture, looks, midi, timeline, browser, panel, quality, change, clock, values, defs, byId };
+if (import.meta.env.DEV) window.viz = { send, commands, find, tapper, follow, app, engine, actions, audio, capture, looks, midi, timeline, browser, panel, quality, change, clock, values, defs, byId, get stageBox() { return stageBox; } };

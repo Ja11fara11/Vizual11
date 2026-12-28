@@ -1,7 +1,8 @@
 // The live demo at the top of the page. The page itself reads fine without it.
 import { PRESETS } from '../src/presets.js';
 import { RATIOS, parseRatio } from '../src/ratio.js';
-import { SCENES } from '../src/params.js';
+import { SCENES, defs } from '../src/params.js';
+import { fromLink } from '../src/share.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), canvas = $('view'), frame = $('frame');
@@ -35,23 +36,38 @@ function layout() {
 }
 
 let demo = null;                                       // everything that needs WebGL, once it is loaded
+const current = () => (app.preset === 'shared' ? app.shared : PRESETS[app.preset]);
 function usePreset(i) {
-  app.preset = (i + PRESETS.length) % PRESETS.length;
+  app.preset = i === 'shared' ? i : (i + PRESETS.length) % PRESETS.length;
   $('preset').value = app.preset;
-  sceneButtons.forEach((b) => b.setAttribute('aria-pressed', PRESETS[app.preset].params.scene === Number(b.dataset.scene)));
-  demo?.preset(PRESETS[app.preset]);
+  sceneButtons.forEach((b) => b.setAttribute('aria-pressed', current().params.scene === Number(b.dataset.scene)));
+  demo?.preset(current());
 }
 function useShape(ratio) {
   app.ratio = ratio;
   shapeButtons.forEach((b, k) => b.setAttribute('aria-pressed', RATIOS[k][0] === ratio));
   layout();
 }
+/** Somebody sent a link to a look. */
+async function useShared() {
+  const look = await fromLink(location.hash, defs);
+  if (!look) return;
+  let option = $('preset').querySelector('[value=shared]');
+  if (!option) $('preset').prepend((option = new Option('', 'shared')));
+  option.textContent = look.name ? `${look.name}, from the link` : 'A look from a link';
+  app.shared = look;
+  usePreset('shared');
+  $('status').textContent = 'This look came with the link. To use it in the app, copy the link and paste it there.';
+  scrollTo({ top: 0 });
+}
 usePreset(FIRST);
+useShared();
+addEventListener('hashchange', useShared);
 useShape(app.ratio);
 new ResizeObserver(layout).observe(stage);
 
 async function start() {
-  const [{ Engine }, { Quality }, { buildLogo, fromFile }, { fromMessage }, { defs, values }, { createMock }, { Song }] = await Promise.all([
+  const [{ Engine }, { Quality }, { buildLogo, fromFile }, { fromMessage }, { values }, { createMock }, { Song }] = await Promise.all([
     import('../src/engine.js'), import('../src/quality.js'), import('../src/logo.js'), import('../src/audio.js'), import('../src/params.js'), import('../src/mock.js'), import('./song.js'),
   ]);
   const engine = new Engine(canvas), quality = new Quality(engine.renderer, layout);
@@ -112,12 +128,13 @@ async function start() {
 
   createMock((type, data) => { if (type === 'frame' && !app.song) fromMessage(data); });
   await useLogo(null);
-  demo.preset(PRESETS[app.preset]);
+  demo.preset(current());
   layout();
 
-  $('prev').onclick = () => usePreset(app.preset - 1);
-  $('next').onclick = () => usePreset(app.preset + 1);
-  $('preset').onchange = (e) => usePreset(Number(e.target.value));
+  const step = (by) => usePreset(app.preset === 'shared' ? (by > 0 ? 0 : -1) : app.preset + by);
+  $('prev').onclick = () => step(-1);
+  $('next').onclick = () => step(1);
+  $('preset').onchange = (e) => usePreset(e.target.value === 'shared' ? 'shared' : Number(e.target.value));
   for (const id of FADERS) $(id).oninput = (e) => { values[id] = Number(e.target.value); if (app.paused) settle(); };
   $('pause').onclick = () => setPaused(!app.paused);
   for (const name of ['logo', 'song']) {

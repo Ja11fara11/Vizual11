@@ -17,6 +17,25 @@ body.left { flex-direction: row-reverse; }
 #toast .link { flex: none; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 #reveal { position: absolute; right: 16px; top: 16px; }
+
+/* ---- taking hold of things on the picture ---- */
+#hold, #over { position: absolute; border: 1px solid #fff; box-shadow: 0 0 0 1px #0008, inset 0 0 0 1px #0008; pointer-events: none; }
+#hold { outline: none; }
+#hold > b { position: absolute; inset: 0; pointer-events: auto; cursor: move; touch-action: none; }
+#hold > i { position: absolute; width: 26px; height: 26px; margin: -13px; pointer-events: auto; touch-action: none; }
+#hold > i::after { content: ""; position: absolute; inset: 8px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px #0008; }
+#hold > i.nw, #hold > i.se { cursor: nwse-resize; }
+#hold > i.ne, #hold > i.sw { cursor: nesw-resize; }
+#hold > i.nw, #hold > i.sw { left: 0; } #hold > i.ne, #hold > i.se { left: 100%; }
+#hold > i.nw, #hold > i.ne { top: 0; } #hold > i.sw, #hold > i.se { top: 100%; }
+#hold > i.turn { left: 50%; top: -24px; cursor: grab; }
+#hold > i.turn::after { border-radius: 50%; }
+#over { border-color: #fffa; }
+#over span { position: absolute; left: 0; bottom: calc(100% + 5px); padding: 1px 6px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #000a; border-radius: 4px; }
+.guide { position: absolute; background: var(--accent); pointer-events: none; }
+.guide.x { width: 1px; } .guide.y { height: 1px; }
+#safe { position: absolute; border: 1px dashed #fffb; border-radius: 6px; box-shadow: 0 0 0 1px #0006; pointer-events: none; }
+#safe span { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); text-align: center; font-size: 11px; color: #fffc; text-shadow: 0 0 3px #000; }
 #debug { position: absolute; left: 20px; top: 20px; padding: 10px 14px; background: #141413cc; border-radius: 8px; font: 12px/1.6 Consolas, Menlo, monospace; pointer-events: none; }
 #drop { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; align-content: center; gap: 6px; background: #000c; text-align: center; pointer-events: none; }
 #drop strong { font-size: 22px; font-weight: 400; }
@@ -300,6 +319,12 @@ input::-webkit-inner-spin-button { display: none; }
 .swatches input::-webkit-color-swatch-wrapper { padding: 0; }
 .swatches input::-webkit-color-swatch { border: 0; border-radius: 6px; }
 
+.extra { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 6px; margin-bottom: 8px; }
+.extra > button:first-child { display: flex; align-items: center; gap: 10px; padding: 5px 8px; text-align: left; }
+.extra img { width: 30px; height: 30px; object-fit: contain; }
+.extra img.light { filter: brightness(0) invert(0.95); }
+.extra > button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.extra > div { grid-column: 1 / -1; padding: 8px 0 6px; }
 .ear { display: grid; grid-template-columns: 7px auto minmax(0, 1fr) auto; align-items: center; gap: 0 9px; margin-bottom: 8px; }
 .ear > b { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .ear > .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

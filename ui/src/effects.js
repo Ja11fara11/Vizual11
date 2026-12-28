@@ -95,7 +95,8 @@ export class Effects {
         gl_FragColor = vec4(min(max(now, old), 8.0), 1.0);
       }`);
 
-    const quad = (uniforms, code) => { const s = shaderPass(engine, uniforms, code); Object.assign(s.material, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }); return s; };
+    /** A picture with see-through parts, drawn over what is there. */
+    const quad = this.quad = (uniforms, code) => { const s = shaderPass(engine, uniforms, code); Object.assign(s.material, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }); return s; };
     this.logo = quad({ uShadow: v(0) }, /* glsl */`
       uniform float uShadow;
       float glow(vec2 l) { return fieldAt(l).g * boxed(l); }

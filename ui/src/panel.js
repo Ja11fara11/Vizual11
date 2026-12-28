@@ -1,7 +1,7 @@
 import MARK from '../../assets/mark.svg?raw';
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { activeOf, button, check, chips, choice, createControls, field, iconButton, inside, link, openMenu, section, segmented, slide } from './controls.js';
+import { activeOf, button, check, chips, choice, createControls, field, iconButton, inside, link, number as ranged, openMenu, section, segmented, slide } from './controls.js';
 import { GIF, RATIOS, SIZES, TARGETS, parseRatio } from './ratio.js';
 import { KNOBS, SCENES, byId, defs, values } from './params.js';
 import { SCENE_INFO } from './scenes/index.js';
@@ -12,7 +12,8 @@ import { FONTS, HANDOVERS, LOOKS, linesOf } from './text.js';
 import { isTimed, parseLines, withoutTimes } from './lyrics.js';
 import { changeLibrary, library } from './library.js';
 import { PARTS, clock } from './audio.js';
-import { api, native, send } from './bridge.js';
+import { api, native, send, streamUrl } from './bridge.js';
+import { MOST } from './marks.js';
 
 const TABS = ['Look', 'Effects', 'Logo', 'Text', 'Sound', 'Export'];
 /** Where each control is, for Find. */
@@ -22,7 +23,7 @@ const time = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart
 
 export function createPanel(root, app, actions, audio) {
   const { looks } = actions, controls = createControls(app, actions, audio), { slider, action, rows } = controls;
-  let meterBars = [], kickLight, meterNote, dock, quick, tempo, tools, seekBar = null, page = '', groups = {}, ears = [], fonts = null;
+  let meterBars = [], kickLight, meterNote, dock, quick, tempo, tools, seekBar = null, page = '', groups = {}, ears = [], fonts = null, addPicture = null;
 
   const group = (name) => defs.filter((d) => d.group === name);
   const sliders = (list) => list.map((d) => slider(d));
@@ -72,6 +73,21 @@ export function createPanel(root, app, actions, audio) {
   }
   /** A slider for something saved with the project that is no parameter. */
   const percent = (name, get, set, home, undoName = name) => slide({ name, get, set, reset: () => set(home), home, begin: () => looks.remember(undoName, { id: `own:${undoName}`, with: ['extras'] }), toU: (v) => v, fromU: (u) => u, text: (v) => `${Math.round(v * 100)}%`, read: (t) => { const n = parseFloat(t); return Number.isFinite(n) ? Math.min(1, Math.max(0, n / 100)) : null; } });
+
+  // ---------------------------------------------------------- pictures beside the logo
+  function extraPictures() {
+    const marks = app.doc.marks ?? [], box = actions.stageBox, input = filePicker('.svg,image/svg+xml,image/png,image/jpeg,image/webp', actions.addMark);
+    addPicture = () => input.click();
+    const card = (m) => {
+      const key = `mark:${m.id}`, open = box?.picked === key, put = (k) => (v) => { m[k] = v; };
+      const own = (k, name, min, max, home, text, read = (v) => v) => ranged({ name, min, max, text, home: (home - min) / (max - min), get: () => m[k], set: put(k), reset: () => put(k)(home), begin: () => looks.remember(m.name, { id: key, with: ['extras'] }), end: actions.extrasChanged, read: (t) => { const n = parseFloat(t.replace(',', '.').replace('−', '-')); return Number.isFinite(n) ? Math.min(max, Math.max(min, read(n))) : null; } });
+      const percent = (k, name, min, max, home) => own(k, name, min, max, home, (v) => `${Math.round(v * 100)}%`, (v) => v / 100), flag = (k, name, on) => check(name, on, (v) => { actions.edit(m.name, () => { m[k] = v; }); refresh(); });
+      return h('div.extra', {}, h('button', { type: 'button', 'aria-expanded': open, onclick() { box.pick(open ? '' : key); refresh(); } }, h(m.light ? 'img.light' : 'img', { src: streamUrl(m.id), alt: '' }), h('span', {}, m.name)), iconButton('close', `Remove ${m.name}`, () => actions.removeMark(m)),
+        open && h('div', {}, percent('size', 'Size', 0.05, 2, 0.3), own('turn', 'Turn', -180, 180, 0, (v) => `${Math.round(v)}°`), percent('opacity', 'Opacity', 0, 1, 1), percent('beat', 'Moves with the kick', 0, 1, 0.3), flag('light', 'Make it white', !!m.light), flag('clean', 'Keep clear of effects', m.clean !== false)));
+    };
+    return fold('marks', 'More pictures', [input, ...marks.map(card), !marks.length && h('p.note', {}, 'A label, a guest or a QR code beside the logo. Drag them on the picture.'),
+      marks.length < MOST && h('div.quick', {}, button('Add a picture…', () => input.click(), { title: 'PNG, JPG or SVG. You can also drop it here.' }))], { summary: () => marks.map((m) => m.name).join(', ') });
+  }
 
   // ---------------------------------------------------------- instruments
   /** Who can be heard alone, and what each one moves. */
@@ -143,7 +159,7 @@ export function createPanel(root, app, actions, audio) {
           effectPicker('logo', MATERIALS, Math.round(values.logoMaterial), (i) => actions.useEffect('logoMaterial', i), 'Made of'), values.logoMaterial > 0 && slider(byId.logoMaterialAmount, 'Amount'),
           effectPicker('logo2', MOTIONS, Math.round(values.logoMotion), (i) => actions.useEffect('logoMotion', i), 'Moves like'), values.logoMotion > 0 && slider(byId.logoMotionAmount, 'Amount'), (values.logoMaterial > 0 || values.logoMotion > 0) && slider(byId.logoGrain, 'Effect size'),
           check('Keep clear of effects', app.doc.logoClean !== false, (v) => actions.edit('Keep clear of effects', () => { app.doc.logoClean = v; }))], { summary: () => [values.logoMaterial && MATERIALS[values.logoMaterial], values.logoMotion && MOTIONS[values.logoMotion]].filter(Boolean).join(', ') }),
-        fold('logoplace', 'Place and size', sliders(place), { summary: activeOf(controls, place) })];
+        fold('logoplace', 'Place and size', sliders(place), { summary: activeOf(controls, place) }), extraPictures()];
     },
 
     Text() {
@@ -196,6 +212,7 @@ export function createPanel(root, app, actions, audio) {
         { folded: true, summary: () => `${e.ratio}, ${SIZES.find(([v]) => v === e.size)?.[1] ?? e.size}, ${e.fps} fps` }),
         slider(byId.flashGuard), h('p.note', {}, 'Softens large flashes that come faster than three a second, which can trigger seizures in some people. An aid, not a guarantee.'),
         check('Show video frame', e.framing, set('framing')),
+        parseRatio(e.ratio) < 0.62 && check('Show what phone apps leave free', !!e.safe, set('safe'), { title: 'TikTok, Reels and Shorts lay buttons and captions over the edges of a video. Each does it a little differently and they change it now and then.' }),
         !alone && check('Start and stop with the DAW', !!e.withHost, set('withHost')),
         h('button.folder', { type: 'button', title: app.hello.outputDir ?? '', onclick: () => send('chooseOutputDir') }, h('span', {}, 'Save to'), h('bdi', {}, (app.hello.outputDir ?? '').split(/[\\/]/).slice(-2).join(' / '))),
         h('div.links', {}, link('Save a still (PNG)', actions.still, { title: 'Shift+S' })),
@@ -360,6 +377,8 @@ export function createPanel(root, app, actions, audio) {
       if (page) return;
       if ((has('scene', 'picture', 'picture2') && shownTab === 'Look') || (has('logoMaterial', 'logoMotion') && shownTab === 'Logo') || (has('time') && shownTab === 'Effects') || (has('layer') && shownTab !== 'Logo')) { if (!root.contains(document.activeElement) || !document.activeElement.matches('input, textarea, [role=slider]')) refresh(); }
     },
+    /** Opens the file picker for a picture beside the logo. */
+    addPicture() { page = ''; app.doc.tab = 'Logo'; app.doc.panel = true; refresh(); actions.layout(); addPicture?.(); },
     /** Another instrument can be heard, or one less. */
     showHeard() { if ((shownTab === 'Sound' && !page) || root.querySelector('.mod')) refresh(true); },
     showBadges() { for (const id in rows) rows[id].badge?.(); },

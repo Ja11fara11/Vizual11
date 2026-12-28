@@ -98,7 +98,7 @@ export function createBrowser(root, app, actions, thumbs) {
     const menu = (e) => openMenu(e, [
       [star ? 'Remove from favourites' : 'Add to favourites', favour], own && ['Rename…', () => rename(p)], own && ['Move to folder…', () => ask('Folder', p.folder ?? '', (folder) => changeLibrary((l) => { const x = l.presets.find((y) => y.name === p.name); if (x) x.folder = folder; }))],
       [slot ? `Slot ${slot}…` : 'Give it a slot number…', () => ask('Slot 1 to 128, for automation and MIDI program changes', slot ?? '', (v) => { const n = Math.round(Number(v)); return changeLibrary((l) => { for (const k in l.slots) if (l.slots[k] === p.name) delete l.slots[k]; if (n >= 1 && n <= 128) l.slots[n] = p.name; }); }, true)],
-      ['Learn MIDI or controller', () => actions.midi.learn(`preset:${p.name}`)], ['Save to file…', () => send('savePreset', { name: p.name, json: JSON.stringify({ format: 'vizual11-preset', version: 2, name: p.name, params: p.params, mods: p.mods, palette: p.palette, extras: p.extras }, null, 2) })],
+      ['Learn MIDI or controller', () => actions.midi.learn(`preset:${p.name}`)], ['Copy a link', () => actions.share(p)], ['Save to file…', () => send('savePreset', { name: p.name, json: JSON.stringify({ format: 'vizual11-preset', version: 2, name: p.name, params: p.params, mods: p.mods, palette: p.palette, extras: p.extras }, null, 2) })],
       [own ? 'Delete' : 'Hide', () => remove(p)]], p.name);
     const el = card(p.name, p.name === app.doc.preset, () => { looks.load(p); draw(); }, shot, p, canvas);
     el.oncontextmenu = menu;
@@ -151,7 +151,7 @@ export function createBrowser(root, app, actions, thumbs) {
       bar = [h('label', {}, 'Change by itself', choice('Change by itself', EVERY, cycle.every, (v) => { looks.setCycle({ every: v }); draw(); })),
         cycle.every !== 'off' && h('label', {}, 'from', choice('What it plays', [['presets', 'All presets'], ['scenes', 'All scenes'], ...places.filter(([k]) => k === 'favourites' || k.startsWith('folder:'))], cycle.what, (v) => looks.setCycle({ what: v }))),
         h('label', {}, 'Glide', choice('Glide between presets', [[0, 'Off'], [250, '¼ s'], [1000, '1 s'], [3000, '3 s'], [8000, '8 s']], app.doc.morph ?? 0, (v) => { app.doc.morph = Number(v); actions.save(); })),
-        link('Save this look…', save), link('Open file…', () => send('loadPreset')), link('Save to file…', () => send('savePreset', { name: app.doc.preset || 'My preset', json: actions.presetJson() })),
+        link('Save this look…', save), link('Copy a link', () => actions.share(), { title: 'Shows this look, moving, in any browser' }), link('Open file…', () => send('loadPreset')), link('Save to file…', () => send('savePreset', { name: app.doc.preset || 'My preset', json: actions.presetJson() })),
         library.hidden.length > 0 && link('Bring back hidden presets', () => changeLibrary((l) => { l.hidden = []; }).then(draw))];
     } else if (kind === 'variations') {
       items = variations();

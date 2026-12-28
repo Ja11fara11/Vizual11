@@ -9,6 +9,7 @@ import { Effects } from './effects.js';
 import { Picture } from './media.js';
 import { PHOTO_MODES } from './scenes/photo.js';
 import { LogoFx } from './logofx.js';
+import { Marks } from './marks.js';
 import { TextLayer, emptyText } from './text.js';
 import { FlashGuard, luma, measure } from './flash.js';
 import { cover } from './capture.js';
@@ -159,6 +160,7 @@ export class Engine {
     this.text = new TextLayer(this);
     this.effects = new Effects(this);
     this.logoFx = new LogoFx(this);
+    this.marks = new Marks(this);
     this.guard = parent ? null : new FlashGuard(this);
     if (this.guard) this.measurePass = pass({ ...finish, uCells: this.guard.shared.uCells, uTaps: this.guard.shared.uTaps }, `#define MEASURE\n${grade}`);
     this.scenes = [];         // built on first use
@@ -381,9 +383,11 @@ export class Engine {
     const drawLogo = () => { if (!logoShown && live.logoOpacity > 0) { if (live.logoBlend) out = fx.draw(fx.logoMix, fx.other(out), { tIn: out.texture, uKind: live.logoBlend }); else fx.draw(fx.logo, out = fx.flat(out), { uShadow: live.logoShadow }); } logoShown = true; };
     const drawText = () => fx.draw(fx.words, out = fx.flat(out), { tText: this.text.texture, uAlpha: live.textOpacity, uSize: live.textSize * (1 + 0.04 * u.uKick.value), uTurn: THREE.MathUtils.degToRad(live.textRotation), uAt: fx.words.material.uniforms.uAt.value.set(live.textX, live.textY) });
     if (this.extras.logoClean === false) drawLogo();         // through the effects, or on top of them
+    out = this.marks.draw(out, false);
     if (words && !text.clean) drawText();
     out = fx.run(out, dt, live, hit);
     drawLogo();
+    out = this.marks.draw(out, true);
 
     if (fx.dissolve > 0) {
       fx.dissolve = Math.max(0, fx.dissolve - dt);

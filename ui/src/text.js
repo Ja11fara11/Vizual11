@@ -96,5 +96,13 @@ export class TextLayer {
     if (!cut) put(this.last, 1 - t / 0.25, false);
     put(this.shown, cut ? 1 : fade ? (t - 0.3) / 0.35 : 1, true);
   }
+  /** How far the words reach across their picture, half its width and height being 1. */
+  extent(text) {
+    const g = this.canvas.getContext('2d', { willReadFrequently: true }), line = this.shown || linesOf(text)[0] || 'Words', base = 190;
+    if (text.look === 'Ring') return [0.86, 0.6];
+    g.font = `${text.weight} ${base}px ${this.family(text)}`;
+    const wide = g.measureText(line).width, k = Math.min(1, (W * 0.94) / Math.max(1, wide));
+    return [Math.max(0.05, (wide * k) / W), text.look === 'Stack' ? 0.95 : (base * k * 1.15) / H];
+  }
   sinceStep(step, t) { if (step !== this.stepSeen) { this.stepSeen = step; this.stepAt = t; } return t - this.stepAt; }
 }
