@@ -91,6 +91,13 @@ target_link_libraries(Vizual11
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
+if(WIN32)
+    # JUCE writes the version for the file properties once and never again. This renews it when the version changes.
+    get_target_property(info_file Vizual11 JUCE_INFO_FILE)
+    get_target_property(generated_dir Vizual11 JUCE_GENERATED_SOURCES_DIRECTORY)
+    add_custom_command(OUTPUT "${generated_dir}/Vizual11_resources.rc" DEPENDS "${info_file}" APPEND)
+endif()
+
 if(VIZUAL11_TESTS)
     enable_testing()
     juce_add_console_app(Vizual11Tests PRODUCT_NAME "Vizual11Tests")
