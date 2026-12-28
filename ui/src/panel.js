@@ -297,7 +297,7 @@ export function createPanel(root, app, actions, audio) {
   }
   function cutChoice({ cuts, cut }, set) {
     const option = ([v, text]) => h('option', { value: v, selected: v === cut }, text), loops = cuts.filter(([v]) => v[0] === 'b');
-    return h('select', { 'aria-label': 'What to render', onchange() { set(this.value); } }, ...cuts.filter(([v]) => v[0] !== 'b').map(option), loops.length && h('optgroup', { label: 'Loops' }, ...loops.map(option)));
+    return h('select', { 'aria-label': 'What to render', onchange() { set(this.value); } }, ...cuts.filter(([v]) => v[0] !== 'b').map(option), !!loops.length && h('optgroup', { label: 'Loops' }, ...loops.map(option)));
   }
   /** What came out, and whether anything in it flashes too much. */
   function result({ files, flash, repeated }) {
