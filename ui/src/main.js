@@ -440,7 +440,7 @@ async function listen() {
     if (!isOutput && !app.song.hasParts && !app.playSoon) toast(`${name}: ${app.map.bpm.toFixed(app.map.bpm % 1 ? 1 : 0)} BPM.`, 10000, { text: 'Cut the video to the song', run: () => timeline.cutToSong() });
   } catch { /* the app goes on without knowing what comes */ }
 }
-function remap() { if (app.raw) app.map = mapSong(app.raw, app.doc.grids?.[app.track.name]); app.moved = true; timeline?.refresh(); }
+function remap() { if (app.raw) app.map = mapSong(app.raw, app.doc.grids?.[app.track.name]); app.moved = true; timeline?.refresh(); panel?.refreshExport(); }
 
 /** Everything that depends on where the song is: its beat, its words, its parts and its curves. */
 function follow(t, quiet = false) {
