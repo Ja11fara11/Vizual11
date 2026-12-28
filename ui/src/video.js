@@ -160,6 +160,7 @@ export function createVideo(app, { engine, capture, canvas, follow, layout, toas
     app.exporting = m;
     if (output) { if (!busy()) layout(); return; }
     if (busy() && was.state !== m.state) {
+      engine.poster = false;
       dress();
       engine.setSize(m.width, m.height);
       last = -1;

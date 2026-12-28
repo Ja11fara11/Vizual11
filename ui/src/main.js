@@ -548,6 +548,7 @@ function tick(now) {
   if (!isOutput) { midi.poll(); if (app.exporting.state !== 'rendering') looks.tick(dt); }
   if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip()) engine.photo.follow(app.position, app.track.playing, app.doc.media, engine.hits);
   else if (app.doc.media?.kind === 'video' && app.exporting.state !== 'rendering' && !(isOutput && app.doc.media.song)) engine.photo.wander(app.doc.media, engine.hits);
+  engine.poster = !isOutput && !busy() && !app.track.playing && !(clock.host && clock.playing) && !!timeline?.waits();
   if (!busy() && !app.paused) {
     const draw = () => { engine.render(dt, stems.mods()); engine.present(canvas.width, canvas.height); };
     if (app.doc.light || sendsSpout() || engine.waiting) draw(); else quality.frame([values.scene, values.mode, values.layer, values.time, values.logoMaterial, values.logoMotion].join(), passed * 1000, draw);

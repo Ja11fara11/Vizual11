@@ -317,6 +317,8 @@ export function createTimeline(root, app, actions, { change, slot }) {
     get parts() { return list(); }, get part() { return list()[current]; },
     cutToSong, splitAt, options,
     has: (id) => !!song() && lanes().some((l) => l.id === id),
+    /** A video that fades in is black at its very beginning. While it waits there, the picture shows what comes instead. */
+    waits: () => app.position < 0.05 && held !== 'fade' && timeline.has('fade'),
     addLane(id) {
       if (!byId[id] || !song()) return;
       if (!timeline.has(id)) { remember(`Lane ${byId[id].name}`); lanes().push({ id, points: [[0, toUnit(byId[id], values[id])]] }); changed(); }

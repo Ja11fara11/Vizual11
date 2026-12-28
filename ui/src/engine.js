@@ -415,7 +415,7 @@ export class Engine {
     g.uAspect.value = this.picture.width / this.picture.height;
     g.uGain.value = live.brightness;
     g.uEdges.value = live.vignette;
-    g.uFade.value = live.fade;
+    g.uFade.value = this.poster ? 1 : live.fade;
     g.uStyle.value = live.fadeStyle;
     const { guard } = this, watched = guard && (base.flashGuard > 0 || this.exact || this.watching);       // a video is always looked at, even if nothing is held back
     if (watched) guard.before(dt, base.flashGuard > 0, hit, (target) => { this.renderer.setRenderTarget(target); this.measurePass.render(this.renderer); });
