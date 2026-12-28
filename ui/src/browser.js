@@ -130,7 +130,7 @@ export function createBrowser(root, app, actions, thumbs) {
   /** Twelve relatives of the look as it is now. */
   function more() {
     const now = { ...looks.compact(), palette: app.doc.palette ? [...app.doc.palette] : undefined, name: app.doc.preset };
-    kids = [now, ...looks.relatives(11, far)];
+    kids = [now, ...looks.relatives(12, far)];
     for (const k of kids) k.name = now.name;
     chosen = 0;
   }
