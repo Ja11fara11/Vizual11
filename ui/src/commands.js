@@ -1,5 +1,6 @@
 import { SCENES, values } from './params.js';
 import { send } from './bridge.js';
+import { CTRL } from './dom.js';
 
 /** Everything that can be done without pointing at it: the source of the shortcuts, the list of them, Find, and what MIDI pads can start.
     `key` is a letter for the app; in a DAW it needs Shift, because there bare letters play notes. */
@@ -12,10 +13,10 @@ export function createCommands(app, actions, { browser, find, toggleDebug }) {
     { id: 'shuffle', name: 'Shuffle', key: 'X', run: () => looks.shuffle() },
     { id: 'diceScene', name: 'Vary the scene', key: 'N', run: () => looks.diceScene() },
     { id: 'diceLook', name: 'Vary effects and colours', key: 'L', run: () => looks.diceLook() },
-    { id: 'undo', name: 'Undo', key: 'U', also: 'Ctrl+Z', run: () => actions.undo() },
-    { id: 'redo', name: 'Redo', key: 'Y', also: 'Ctrl+Y', run: () => actions.redo() },
+    { id: 'undo', name: 'Undo', key: 'U', also: `${CTRL}Z`, run: () => actions.undo() },
+    { id: 'redo', name: 'Redo', key: 'Y', also: `${CTRL}Y`, run: () => actions.redo() },
     { id: 'compare', name: 'Compare with the look before', key: 'B', run: () => looks.swap() },
-    { id: 'savePreset', name: 'Save this look as a preset', also: 'Ctrl+S', run: () => browser().save() },
+    { id: 'savePreset', name: 'Save this look as a preset', also: `${CTRL}S`, run: () => browser().save() },
     { id: 'share', name: 'Copy a link to this look', run: () => actions.share() },
     { id: 'previousPreset', name: 'Previous preset', run: () => actions.stepPreset(-1) },
     { id: 'nextPreset', name: 'Next preset', run: () => actions.stepPreset(1) },
@@ -49,7 +50,7 @@ export function createCommands(app, actions, { browser, find, toggleDebug }) {
     { id: 'timeline', name: 'Timeline', key: 'Z', if: alone, run: () => actions.toggleTimeline() },
     { id: 'tap', name: 'Tap the tempo', key: 'T', run: () => actions.tap() },
     ['Window'],
-    { id: 'find', name: 'Find anything', also: 'Ctrl+K', code: 'Slash', shows: '/', run: () => find().toggle() },
+    { id: 'find', name: 'Find anything', also: `${CTRL}K`, code: 'Slash', shows: '/', run: () => find().toggle() },
     { id: 'panel', name: 'Show or hide the panel', key: 'G', run: () => actions.togglePanel() },
     { id: 'settings', name: 'Settings', run: () => actions.goPage('settings') },
     { id: 'welcome', name: 'Show the first steps again', run: () => actions.welcome() },

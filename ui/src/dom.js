@@ -6,3 +6,6 @@ export function h(tag, props = {}, ...children) {
   el.append(...children.filter((c) => c != null && c !== false));
   return el;
 }
+
+/** How a shortcut is written here: ⌘Z on a Mac, Ctrl+Z elsewhere. */
+export const CTRL = /Mac/.test(navigator.userAgent) ? '⌘' : 'Ctrl+';

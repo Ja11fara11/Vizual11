@@ -1,5 +1,5 @@
 import MARK from '../../assets/mark.svg?raw';
-import { h } from './dom.js';
+import { CTRL, h } from './dom.js';
 import { icon } from './icons.js';
 import { activeOf, button, check, chips, choice, createControls, field, iconButton, inside, link, number as ranged, openMenu, section, segmented, slide } from './controls.js';
 import { GIF, RATIOS, SIZES, TARGETS, parseRatio } from './ratio.js';
@@ -253,7 +253,7 @@ export function createPanel(root, app, actions, audio) {
 
   /** Shuffle and friends, plus Save and Revert once a preset has been changed. */
   function refreshTools() {
-    if (tools) for (const [b, name, what, keys] of [[tools[0], looks.undoName, 'Undo', 'Ctrl+Z'], [tools[1], looks.redoName, 'Redo', 'Ctrl+Y']]) { b.disabled = !name; b.title = name ? `${what}: ${name} (${keys})` : `Nothing to ${what.toLowerCase()}`; }
+    if (tools) for (const [b, name, what, keys] of [[tools[0], looks.undoName, 'Undo', `${CTRL}Z`], [tools[1], looks.redoName, 'Redo', `${CTRL}Y`]]) { b.disabled = !name; b.title = name ? `${what}: ${name} (${keys})` : `Nothing to ${what.toLowerCase()}`; }
   }
   function refreshQuick() {
     refreshTools();
@@ -346,7 +346,7 @@ export function createPanel(root, app, actions, audio) {
 
     root.replaceChildren(
       h('header', {}, h('h1.mark', { title: 'Vizual11', 'aria-label': 'Vizual11', innerHTML: MARK.replace('0 0 120 120', '20 20 80 80') }), h('div.meters', { 'aria-hidden': true }, kickLight, ...meterBars), tempo,
-        ...tools, iconButton('find', 'Find anything (Ctrl+K)', () => actions.find.toggle()), iconButton('settings', 'Settings', () => actions.goPage(page === 'settings' ? '' : 'settings'), { 'aria-pressed': page === 'settings' })),
+        ...tools, iconButton('find', `Find anything (${CTRL}K)`, () => actions.find.toggle()), iconButton('settings', 'Settings', () => actions.goPage(page === 'settings' ? '' : 'settings'), { 'aria-pressed': page === 'settings' })),
       page ? h('nav.page', {}, iconButton('back', 'Back', () => actions.goPage('')), h('h2', {}, pages[page][0])) : h('nav', { role: 'group', 'aria-label': 'Sections' }, ...TABS.map((name) => button(name, () => { app.doc.tab = name; actions.save(); refresh(); }, { 'aria-pressed': name === tab }))),
       h('div.scroll', {}, meterNote, ...(page ? pages[page][1]() : tabs[tab]()).filter(Boolean)), dock);
     root.querySelector('.scroll').scrollTop = scroll;
