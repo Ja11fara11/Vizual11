@@ -66,7 +66,7 @@ Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY) and fonts can be dropped too.
 
 ## Shortcuts
 
-Press `/` or Ctrl+K and type to find any preset, slider, effect or action. `bloom 80` sets Bloom to 80%. In a DAW the letters need Shift, because bare letters play notes there. On a Mac, use ⌘ instead of Ctrl.
+Press `/` or Ctrl+K and type to find any preset, slider, effect or action. `bloom 80` sets Bloom to 80%. In a DAW the letters need Shift, because bare letters play notes there. On a Mac, use ⌘ instead of Ctrl. What is printed on the keys counts, so the shortcuts also fit German, French and other keyboards.
 
 | Key | | Key | |
 |---|---|---|---|

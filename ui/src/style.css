@@ -29,6 +29,7 @@ body.left { flex-direction: row-reverse; }
 #welcome div > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 #welcome .done { color: var(--dim); }
 #welcome:not([hidden]) ~ #toast { top: 20px; bottom: auto; }
+#screen:has(> #editor:not([hidden])) > #welcome { display: none; }
 
 /* ---- taking hold of things on the picture ---- */
 #hold, #over { position: absolute; border: 1px solid #fff; box-shadow: 0 0 0 1px #0008, inset 0 0 0 1px #0008; pointer-events: none; }

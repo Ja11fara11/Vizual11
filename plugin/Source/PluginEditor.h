@@ -14,8 +14,10 @@ public:
     }
 
     void resized() override;
+    void parentHierarchyChanged() override;
 
 private:
     VizualProcessor& owner;
     VisualView view;
+    bool fitted = false;
 };

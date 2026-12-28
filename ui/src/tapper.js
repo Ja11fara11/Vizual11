@@ -1,4 +1,4 @@
-import { h } from './dom.js';
+import { h, meant } from './dom.js';
 import { button, iconButton } from './controls.js';
 import { send } from './bridge.js';
 import { clearBefore, lineAt, parseLines, setTime, untimedFrom, withoutTimes } from './lyrics.js';
@@ -39,7 +39,7 @@ export function createTapper(root, app, actions) {
   }
   function close() { if (root.hidden) return; root.hidden = true; document.removeEventListener('keydown', keys, true); actions.refresh(); }
   function keys(e) {
-    const run = { Space: tap, KeyC: clear, Backspace: back }[e.code];
+    const run = { Space: tap, KeyC: clear, Backspace: back }[meant(e)];
     if (!run || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input, textarea')) return;
     e.preventDefault(); e.stopPropagation();
     if (!e.repeat) run();

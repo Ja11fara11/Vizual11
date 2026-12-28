@@ -9,3 +9,9 @@ export function h(tag, props = {}, ...children) {
 
 /** How a shortcut is written here: ⌘Z on a Mac, Ctrl+Z elsewhere. */
 export const CTRL = /Mac/.test(navigator.userAgent) ? '⌘' : 'Ctrl+';
+
+/** The key that was meant, named after its place on an American keyboard. What is printed on it counts, so Ctrl+Z is undo on a German keyboard too, and "/" is found
+    wherever it sits, also on the number pad. Where other letters are printed, as in Georgian or Greek, the place counts. */
+export function meant({ key = '', code }) {
+  return /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : { '/': 'Slash', '[': 'BracketLeft', ']': 'BracketRight' }[key] ?? code;
+}

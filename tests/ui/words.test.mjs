@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clearBefore, fromFile, isTimed, lineAt, parseLines, setTime, stamp, untimedFrom, withoutTimes } from '../../ui/src/lyrics.js';
 import { rank, score } from '../../ui/src/find.js';
+import { meant } from '../../ui/src/dom.js';
 import { Listener } from '../../ui/src/listener.js';
 
 test('reads .lrc files, with several times per line and an offset', () => {
@@ -49,4 +50,12 @@ test('hears where the music turns', () => {
   }
   for (const [at, late] of [[20, 4], [60, 5], [80, 2]]) assert.ok(out.some((t) => t >= at && t < at + late), `nothing at ${at}: ${out.map((t) => t.toFixed(1))}`);
   assert.ok(out.length < 8, `too often: ${out.map((t) => t.toFixed(1))}`);
+});
+
+test('takes keys as they are printed, and by their place where other letters are', () => {
+  const as = (key, code) => meant({ key, code });
+  assert.deepEqual([as('z', 'KeyY'), as('Y', 'KeyZ'), as('a', 'KeyQ')], ['KeyZ', 'KeyY', 'KeyA']);                   // German, French
+  assert.deepEqual([as('/', 'Digit7'), as('/', 'NumpadDivide'), as('/', 'Slash')], ['Slash', 'Slash', 'Slash']);      // German, number pad, American
+  assert.deepEqual([as('\u10d6', 'KeyZ'), as('\u044f', 'KeyZ'), as('&', 'Digit1'), as('1', 'Digit1'), as('4', 'Numpad4')], ['KeyZ', 'KeyZ', 'Digit1', 'Digit1', 'Digit4']);
+  assert.deepEqual([as(' ', 'Space'), as('Escape', 'Escape'), as('Dead', 'BracketLeft')], ['Space', 'Escape', 'BracketLeft']);
 });

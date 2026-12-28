@@ -37,7 +37,7 @@ import { createTapper } from './tapper.js';
 import { mapSong, read, regrid } from './songmap.js';
 import { fromFile as lyricsFrom, isTimed, lineAt, parseLines } from './lyrics.js';
 import { fromLink, hasLink, toLink } from './share.js';
-import { h } from './dom.js';
+import { h, meant } from './dom.js';
 import THUMBS from './thumbs.jpg?inline';
 
 const $ = (id) => document.getElementById(id);
@@ -700,16 +700,16 @@ const usesArrows = (e) => e.target.matches?.('[role=slider]') && /^(Arrow|Page|H
 
 function key(e, down) {
   if (e.key === 'Escape' && e.target.matches?.('textarea, input')) e.target.blur();
-  const chord = (e.ctrlKey || e.metaKey) && !e.altKey;
+  const alone = app.hello.standalone, code = !alone && /^Digit/.test(e.code) ? e.code : meant(e), chord = (e.ctrlKey || e.metaKey) && !e.altKey;        // in a DAW it is Shift and a digit, which prints something else
   if (chord && !isOutput) {
-    const run = { KeyK: () => find.toggle(), KeyF: () => find.toggle(), KeyS: () => browser.save(), ...(!typing(e) && { KeyZ: () => (e.shiftKey ? actions.redo() : actions.undo()), KeyY: actions.redo }) }[e.code];
-    if (run) { e.preventDefault(); if (down && (!e.repeat || /Key[ZY]/.test(e.code))) run(); return; }
+    const run = { KeyK: () => find.toggle(), KeyF: () => find.toggle(), KeyS: () => browser.save(), ...(!typing(e) && { KeyZ: () => (e.shiftKey ? actions.redo() : actions.undo()), KeyY: actions.redo }) }[code];
+    if (run) { e.preventDefault(); if (down && (!e.repeat || /Key[ZY]/.test(code))) run(); return; }
   }
   if (e.key === 'Tab' || typing(e) || usesArrows(e)) return;
-  const plain = !e.ctrlKey && !e.metaKey && !e.altKey, alone = app.hello.standalone;
+  const plain = !e.ctrlKey && !e.metaKey && !e.altKey, printed = alone && e.altKey && ['[', ']', '/'].includes(e.key);        // some keyboards have these under AltGr
   // In a DAW bare letters play notes, so only Shift+letter is ours. The output window's Esc is always safe.
   if (plain && e.code === 'Escape') { e.preventDefault(); if (down && !e.repeat) (isOutput ? outputKeys.Escape : escape)(); return; }
-  const ours = plain && (e.shiftKey || alone) && (isOutput ? outputKeys[e.code] && { run: outputKeys[e.code] } : commands.forKey(e.code));
+  const ours = ((plain && (e.shiftKey || alone)) || printed) && (isOutput ? outputKeys[code] && { run: outputKeys[code] } : commands.forKey(code));
   if (ours && !(ours.bare && !alone)) { e.preventDefault(); if (down && !e.repeat) ours.run(); return; }
   if (!alone && native && plain && !e.shiftKey) { e.preventDefault(); send('hostKey', { code: e.keyCode, down }); }
 }
