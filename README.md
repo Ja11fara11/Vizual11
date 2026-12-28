@@ -4,13 +4,13 @@
 
 [Website and live demo](https://ja11fara11.github.io/Vizual11/)
 
-An audio-reactive logo visualizer: VST3 / AU effect and Standalone app. It passes audio through untouched, turns a PNG or SVG logo into visuals, and saves them as MP4 with the sound.
+Vizual11 makes music videos from your logo and your song. It is a free app and a VST3 / AU plugin for Windows and Mac: drop in a PNG or SVG, play your music, and save what you see, with the sound. As a plugin it passes the audio through untouched.
 
-![Vizual11](assets/screenshot.png)
+![The Vizual11 app: the picture, the song with its parts below it, and the panel](assets/screenshot.png)
 
 ## Install (Windows)
 
-Download `Vizual11-…-Windows-Setup.exe` from [Releases](../../releases). It installs the VST3 plugin, the Standalone app, or both, and can fetch FFmpeg, which is needed to save videos. Installing for just you needs no administrator. If your DAW does not find the plugin, run Setup again and choose all users.
+Download `Vizual11-…-Windows-Setup.exe` from [Releases](../../releases). It installs the VST3 plugin, the app, or both, and can fetch FFmpeg, which is needed to save videos. Installing for just you needs no administrator. If your DAW does not find the plugin, run Setup again and choose all users.
 
 The installer is not code-signed yet, so Windows may say it protected your PC: choose *More info*, then *Run anyway*. [What it takes to remove that warning](installer/SIGNING.md).
 
@@ -24,12 +24,69 @@ To remove it, delete `/Applications/Vizual11.app`, `/Library/Audio/Plug-Ins/VST3
 
 Listening to the computer's sound and sending the picture to OBS or Resolume are Windows only for now.
 
+## Your first video
+
+1. Drop a PNG or SVG logo anywhere on the window.
+2. In the app, drop a song on it, or play the test beat. In a DAW, press play.
+3. Under **Look**, pick a preset. *Shuffle* makes something new, *Variations* shows twelve relatives of the look you have, and *Undo* takes you back step by step.
+4. Under **Export**, choose where the video goes, then *Render video*. In a DAW, *Record* saves what you see and hear.
+
+Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY) and fonts can be dropped too. A clip moves to its own sound, or to the song that is playing.
+
+| Tab | |
+|---|---|
+| Look | 69 presets, 15 scenes and their modes, 46 effects for photos and clips (two at a time), 24 palettes |
+| Effects | Shake, zoom, sway and colour split on the kick; echo, stutter, rewind and freeze; trails, mirror, tiles, twist, lens, a second scene on top, fade from black |
+| Logo | The file, its colours and its place; 12 materials such as chrome, neon and fire; 16 motions such as melt, shatter and 3D turn; up to four more pictures beside it |
+| Text | Titles and lyrics, in any font on your computer |
+| Sound | Separate instruments and what the visuals react to; the Windows app can listen to anything playing on the computer |
+| Export | Where the video goes, its shape and quality, stills, Flash Guard, and Spout for OBS or Resolume (Windows) |
+
+## Everything else
+
+**Cut the video to the song** (app). One click finds the beat and the parts of the song, such as intro, build and drop, and gives each part a look of fitting strength. Change anything while a part plays, and that part keeps it. The timeline shows the parts, the lyrics, and a curve for every control that moves over the song. Drag the border between two parts, right-click a part for another look, or press *Write moves* and use the sliders while the song plays. Right-click a point to ease or hold, or a lane's name to copy its curve.
+
+**Instruments.** In the app, add the stems of your song under Sound; they are only listened to, never played. In a DAW, put Vizual11 on single tracks and choose what each one is. Kick, snare, hats, percussion, bass, vocals, lead and pads then each move something of their own.
+
+**Sliders.** `∿` next to a slider makes it move with the kick, the volume, one instrument, one part of the sound, or a wave in time with the beat. Hold Shift for fine steps, click the number to type, double-click to reset. Right-click for MIDI, a game controller, a curve over the song, or a knob that turns several sliders at once.
+
+**On the picture.** Drag the logo, the words and the extra pictures where you want them. The corners change the size, the handle above turns, and guides show the middle and what phone apps leave free.
+
+**Lyrics in time.** Type one line per row, choose *Tap along*, and press Space when a line begins. Or open an LRC, SRT, VTT or plain text file. The finished video shows every line at its moment, and in a DAW the words follow the transport.
+
+**Where the video goes.** YouTube, TikTok and Reels, an Instagram post, Spotify Canvas (a silent loop of 3 to 8 seconds), a GIF loop, or see-through (ProRes 4444, for a track above your own footage). *Also make* renders several shapes in one go. Or set it yourself: 16:9, 9:16, 1:1, 4:5, 21:9, 2:1, 4:3, 3:4 or any ratio up to 4:1, at 720p to 4K and 24, 30 or 60 fps. The long side ends at 4096 pixels, the limit of most H.264 hardware.
+
+**Render or record.** *Render video* (app) draws every frame however long that takes, so use it for 4K: the whole song, 60, 30 or 15 seconds at the drop or from where you are, one part, or a loop of 1 to 16 bars without a seam. *Record* captures live, and in a DAW it can start and stop with the transport. Closing the plugin window ends a recording and saves it. If the app or the DAW crashes meanwhile, the take is finished and saved the next time Vizual11 opens.
+
+**Flash Guard** softens large flashes that come faster than three a second, which can trigger seizures in some people. The app also checks every finished video for them. Both follow the measure of [WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html). They are an aid, not a guarantee.
+
+**Your own looks.** In the preset browser you can save looks into folders, mark favourites, number them for MIDI program changes, or let them change by themselves every few bars. *Copy a link* makes a link that shows the look, moving, in any browser; paste it in the app to use it. Presets, favourites and MIDI assignments are shared by the app and every plugin on the computer; under Settings you can back them up to one file and restore them.
+
+**Good to know.** Auto-change, preset numbers, the timeline and MIDI work while the plugin or app window is open; in a DAW you can also automate the parameters directly. The app starts with its audio input muted to avoid feedback; change that under Options. A clip can bring its own song: add it under Photo & Video, then choose *Play its sound*.
+
+## Shortcuts
+
+Press `/` or Ctrl+K and type to find any preset, slider, effect or action. `bloom 80` sets Bloom to 80%. In a DAW the letters need Shift, because bare letters play notes there.
+
+| Key | | Key | |
+|---|---|---|---|
+| Q | Presets | Space | Play or pause the song |
+| J | Variations | W | Cut the video to the song |
+| X | Shuffle | Z | Timeline |
+| U or Ctrl+Z | Undo | R | Record |
+| B | Compare with the look before | S | Save a still |
+| V, M, P | Picture effects, logo effects, palettes | O, F | Output window, fill the screen |
+| ← → | Scenes | G | Show or hide the panel |
+| [ ] | Text lines | H | All shortcuts |
+
+In the output window, drag to move, drag the bottom-right corner to resize, press F or double-click to fill the screen, and Esc to close.
+
 ## Build
 
 | Needs | Windows | macOS |
 |---|---|---|
 | Compiler | Visual Studio 2022 or its Build Tools, with the C++ workload | Xcode |
-| CMake 3.25+, Node 20+ | yes | yes |
+| CMake 3.25+, Node 22+ | yes | yes |
 | FFmpeg (at run time) | `winget install Gyan.FFmpeg` | `brew install ffmpeg`, or `installer/ffmpeg-mac.sh` |
 
 ```
@@ -42,92 +99,63 @@ CMake downloads JUCE 8.0.15 and the WebView2 SDK, and bundles `ui/` with Vite. O
 
 To build the installer: `winget install JRSoftware.InnoSetup`, then `installer/build.ps1`. On a Mac: `brew install nasm pkg-config`, `installer/ffmpeg-mac.sh build/ffmpeg`, then `installer/build-mac.sh`. `installer/build-store.ps1` packs the app for the Microsoft Store.
 
-To work on visuals without a DAW: `cd ui && npm install && npm run dev`. A synthetic beat replaces the plugin.
+To work on visuals without a DAW: `cd ui && npm install && npm run dev`. A synthetic beat replaces the plugin; add `?song` to the address for a whole made-up song, or `?daw` to see the plugin's side. `npm test` runs the interface tests alone.
 
 The website is in `ui/site` and runs the same engine: `npm run site` to work on it, `npm run build:site` to build it. Pushing to main publishes it.
-
-## Use
-
-- Drop a PNG or SVG anywhere on the window. In the Standalone app you can also drop a song.
-- Photos, videos, 3D models (GLB, OBJ, STL, FBX, PLY) and fonts can be dropped too.
-- Drop a video and it starts moving to its own sound, or to the song that is playing. *Clip speed* and *Jump cuts* are under Look.
-- `∿` next to a slider makes it move with kick hits, loudness, one part of the sound, or a wave in time with the beat.
-- Right-click a slider or button to control it with MIDI or a game controller, or to automate it over the song.
-- Double-click a slider to reset it.
-
-| Tab | |
-|---|---|
-| Look | 69 presets, 15 scenes and their modes, 46 effects for photos and videos (two at a time), 24 palettes, shuffle, undo and A/B |
-| Effects | Shake, zoom, sway and colour split on the kick; echo, stutter, rewind and freeze; trails, mirror, tiles, twist, lens, a second scene on top, fade from black |
-| Logo | The file, its colours and its place; 12 materials such as chrome, neon and fire, and 16 motions such as melt, shatter and 3D turn, in almost every scene |
-| Text | Titles and lyrics, in your own font if you like |
-| Sound | What the visuals react to; the Windows app can listen to anything playing on the computer |
-| Export | Shape, size, frame rate, stills, and Spout for OBS or Resolume (Windows) |
-
-Open the preset browser to save your own looks into folders, mark favourites, number them for MIDI program changes, or let them change by themselves every few bars. Presets, favourites and MIDI assignments are shared by the app and every plugin on the computer.
-
-| Shortcut | | Shortcut | |
-|---|---|---|---|
-| Shift+Q | Presets | Shift+R | Record |
-| Shift+X | Shuffle | Shift+S | Save a still |
-| Shift+V | Picture effects | Shift+M | Logo effects |
-| Shift+U | Undo | Shift+O | Output window |
-| Shift+G | Show or hide the panel | Shift+H | All shortcuts |
-
-In the output window, drag to move, drag the bottom-right corner to resize, press F or double-click to fill the screen, and Esc to close.
-
-In the Standalone app the letters also work without Shift, Space plays the song, and Z opens the timeline, where you can draw or record curves for any slider. Right-click a point to ease or hold, or a lane's name to copy its curve. The Standalone app starts with its audio input muted to avoid feedback; change that under Options.
-
-Video shapes are 16:9, 9:16, 1:1, 4:5, 21:9, 2:1, 4:3, 3:4 or any ratio up to 4:1, at 720p to 4K and 24, 30 or 60 fps. The long side is capped at 4096 pixels, the limit of most H.264 hardware.
-
-Auto-change, preset numbers, the timeline and MIDI work while the plugin or app window is open. In a DAW you can also automate the parameters directly.
-
-**Record** captures in real time. In a DAW it can start and stop with the transport. **Render video** (Standalone) draws every frame of the song, or 15, 30 or 60 seconds of it, however long that takes, so use it for 4K. Closing the plugin window ends a recording and saves it. If the app or the DAW crashes while recording, the take is finished and saved the next time Vizual11 opens.
-
-A video can bring its own song: add it under Photo & Video, then choose *Play its sound*. In the preset browser, *Back up all…* saves your presets, favourites and MIDI assignments to one file, and *Open file…* restores them.
 
 ## Layout
 
 ```
-assets/logo.svg           The logo; mark.svg is the same without its tile
-shared/params.json        The one parameter table, read by both C++ and JS
+assets/logo.svg            The logo; mark.svg is the same without its tile
+shared/params.json         The one parameter table, read by both C++ and JS
 plugin/Source/
-  AudioAnalyzer           FFT, bands, kick detector, levels, stereo image; plus its thread
-  StereoFifo.h            Lock-free ring buffer fed by processBlock
-  PluginProcessor         Host parameters, state, passthrough, HTTP routes
-  VisualView              WebView and the ~60 Hz bridge
-  OutputWindow            Borderless visuals-only window
-  LocalServer             Loopback HTTP + WebSocket for the UI and bulk data
-  VideoExporter, FFmpeg   Live and offline MP4 export
-  TrackPlayer             Song playback in the Standalone app
-  ComputerAudio           Hears what the computer plays (Windows)
-  SpoutOutput             Sends the picture to other programs (Windows)
+  AudioAnalyzer            FFT, bands, kick detector, levels, stereo image; plus its thread
+  SongMap                  Listens to a whole song ahead, for its beat and its parts
+  Parts                    Hears one instrument and tells every other Vizual11 about it
+  StereoFifo.h             Lock-free ring buffer fed by processBlock
+  PluginProcessor          Host parameters, state, passthrough, HTTP routes
+  VisualView               WebView and the ~60 Hz bridge
+  OutputWindow             Borderless visuals-only window
+  LocalServer              Loopback HTTP + WebSocket for the UI and bulk data
+  VideoExporter, FFmpeg    Live and offline export; finding and running FFmpeg
+  TrackPlayer              Song playback in the app
+  ComputerAudio            Hears what the computer plays (Windows)
+  SpoutOutput              Sends the picture to other programs (Windows)
 ui/src/
-  engine.js, scenes/      Three.js renderer and the 15 scenes
-  effects.js, text.js     Moves, time effects, lens, mirror and trails; words
-  logofx.js, preview.js   Changes the logo itself before any scene draws it; the effect gallery
-  media.js, library.js    Photos, clips and models; saved presets
-  looks.js, midi.js       Shuffle, undo, auto-change; MIDI and controllers
-  timeline.js, ui.js      Curves over the song; panel and preset browser
-  logo.js                 Rasterising, palette, outlines for extrusion
-  params.js               Values and "Move with" modulation
-  presets.js, ratio.js    Factory presets; video shapes and pixel sizes
-  capture.js, main.js     NV12 readback, record and render loops
-ui/site/                  The website, with a live demo
-installer/                Inno Setup script, Mac package, Microsoft Store package, signing notes
-tests/                    Engine and export tests; a host test that loads the built VST3; WindowsTest, run by hand, for Spout and computer audio; mac-install.sh, which installs the package on clean Macs in CI and records a video
+  main.js, bridge.js       The interface and its line to C++; mock.js stands in for C++
+  engine.js, scenes/       Three.js renderer and the 15 scenes
+  effects.js, text.js      Moves, time effects, lens, mirror and trails; words
+  logofx.js, marks.js      Changes the logo itself before any scene draws it; pictures beside it
+  flash.js, quality.js     Flash Guard and the flash check; the size of the preview
+  media.js, clip.js        Photos, clips and models; exact frames of a clip
+  songmap.js, director.js  Beat and parts of a song; a look for each part
+  timeline.js              Parts, words and curves over the song
+  lyrics.js, tapper.js     Timed lyrics and tapping them in
+  stems.js, jobs.js        Separate instruments and what each one moves
+  looks.js, share.js       Shuffle, variations, undo and auto-change; looks as links
+  presets.js, library.js   Factory presets; what is saved for the person
+  panel.js, controls.js    The panel and its sliders
+  browser.js, stagebox.js  Galleries of looks and effects; handles on the picture
+  commands.js, find.js     Every action with its shortcut; finding anything
+  params.js, midi.js       Values and what moves them; MIDI and controllers
+  ratio.js, cuts.js        Where videos go, their shapes and sizes; which stretch of the song
+  video.js, capture.js     Record and render; reading the picture back as NV12
+ui/site/                   The website, with a live demo
+installer/                 Inno Setup script, Mac package, Microsoft Store package, signing notes
+tests/                     Engine and export tests; interface tests in ui/; a host test that loads the built VST3; WindowsTest, run by hand, for Spout and computer audio; mac-install.sh, which installs the package on clean Macs in CI and records a video
 ```
 
 ## Design notes
 
 - **Logo effects** redraw the logo's texture on every frame, and all scenes sample that texture, so each effect works everywhere without the scenes knowing. In the tunnel, whose logo is solid geometry, the changed flat logo takes its place.
 - **Picture Effect** is a parameter of its own because raising the maximum of *Mode* would have shifted automation in existing projects.
-- **Flash** never fires more than three times a second.
-
+- **Speed:** each look runs on shaders built for exactly what it uses, prepared in the background before they are needed. Weak graphics get a smaller preview; videos always get every pixel.
+- **Flash Guard** follows the brightness of 1296 cells of the picture on the graphics card. Where a flash would be one too many, that place keeps some of the picture before, like a long exposure, so what stands still looks the same as ever. The *Flash* move itself never fires more than three times a second.
+- **Instruments** travel from plugin to plugin, and from a DAW to the app, through a small file in shared memory. No routing, and nothing waits.
 - **Frames** are converted to NV12 on the GPU and sent over a WebSocket to 127.0.0.1. JUCE's bridge carries JSON only, and `fetch()` managed about 80 MB/s where 1080p60 needs 190. API calls need a random per-instance token.
 - **Live sync:** the audio sample count is the clock. Each frame carries the index it was drawn for, and missing frames are filled by repeating one, so sound and picture cannot drift.
 - **Offline** uses the same analyser and a fixed time step.
-- **Encoder:** "Automatic" times the encoders on a short clip. It takes a hardware encoder only if that is fast enough; some integrated GPUs are slower than x264.
+- **Encoder:** "Auto" times the encoders on a short clip. It takes a hardware encoder only if that is fast enough; some integrated GPUs are slower than x264.
 
 ## Licence
 

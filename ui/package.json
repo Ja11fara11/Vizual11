@@ -1,11 +1,12 @@
 {
   "name": "vizual11-ui",
   "private": true,
-  "version": "2.3.0",
+  "version": "2.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test": "node --test \"../tests/ui/*.test.mjs\"",
     "site": "vite --config vite.site.config.js",
     "build:site": "vite build --config vite.site.config.js"
   },
