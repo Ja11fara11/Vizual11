@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import DEFAULT_SVG from '../../assets/mark.svg?raw';
+import { extractPalette } from './colours.js';
 
 export const SIZE = 2048;          // square texture; the logo is centred inside it
 const FILL = 0.86;                 // longest side, leaving a transparent margin for clamped lookups
@@ -231,55 +232,4 @@ function isBlack(px) {
   let sum = 0, n = 0;
   for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 128) { sum += Math.max(px[i], px[i + 1], px[i + 2]); n++; }
   return n > 0 && sum / n < 48;
-}
-
-/** Five colours, most prominent first. Deterministic k-means that favours saturated pixels. */
-export function extractPalette(px) {
-  const samples = [];
-  for (let i = 0; i < px.length; i += 4) {
-    if (px[i + 3] < 128) continue;
-    const c = [px[i], px[i + 1], px[i + 2]], max = Math.max(...c), sat = max ? (max - Math.min(...c)) / max : 0;
-    samples.push({ c, w: 0.25 + sat * (max / 255) });
-  }
-  const dist = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
-  const centres = [];
-  if (samples.length) {
-    centres.push(samples.reduce((a, b) => (b.w > a.w ? b : a)).c);
-    while (centres.length < 5) {            // farthest-point seeding
-      let best = null, bestD = 900;         // closer than 30/255 counts as the same colour
-      for (const s of samples) { const d = Math.min(...centres.map((c) => dist(c, s.c))) * s.w; if (d > bestD) { bestD = d; best = s.c; } }
-      if (!best) break;
-      centres.push(best);
-    }
-    for (let round = 0; round < 8; round++) {
-      const sums = centres.map(() => [0, 0, 0, 0]);
-      for (const s of samples) {
-        let k = 0;
-        for (let j = 1; j < centres.length; j++) if (dist(s.c, centres[j]) < dist(s.c, centres[k])) k = j;
-        for (let j = 0; j < 3; j++) sums[k][j] += s.c[j] * s.w;
-        sums[k][3] += s.w;
-      }
-      sums.forEach((s, k) => { if (s[3]) centres[k] = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; centres[k].weight = s[3]; });
-    }
-    centres.sort((a, b) => b.weight - a.weight);
-  }
-
-  const colours = centres.map(([r, g, b]) => new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace));
-  const hsl = {};
-  const greyscale = colours.every((c) => c.getHSL(hsl).s < 0.12);
-  if (!colours.length || greyscale) {
-    // Nothing to work with in a black or white logo, so add accents that flatter it.
-    const light = '#f4f2ee', accents = ['#ff5a36', '#3ec7c2', '#ffc24b', '#7a5cff'];
-    return [light, ...accents];
-  }
-  // One colour among black, white or grey is a deliberate choice: add only darker shades, never a new hue.
-  const neutral = (c) => Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b) < 0.12;
-  if (colours.some(neutral)) {
-    for (let i = 0; colours.length < 5; i++) colours.push(colours[i].clone().multiplyScalar(neutral(colours[i]) ? 0.3 : 0.45));
-  }
-  for (let i = 0; colours.length < 5; i++) {  // too few colours: derive neighbours of the ones there are
-    const base = colours[i].getHSL({});
-    colours.push(new THREE.Color().setHSL((base.h + (i % 2 ? 0.92 : 0.09)) % 1, Math.max(0.4, base.s), Math.min(0.75, Math.max(0.35, base.l + (i % 2 ? -0.12 : 0.14)))));
-  }
-  return colours.map((c) => `#${c.getHexString()}`);
 }
