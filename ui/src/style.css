@@ -18,6 +18,18 @@ body.left { flex-direction: row-reverse; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 #reveal { position: absolute; right: 16px; top: 16px; }
 
+/* ---- the first time ---- */
+#welcome { position: absolute; z-index: 3; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(760px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow-y: auto; display: flex; flex-wrap: wrap; gap: 18px 28px; padding: 20px 44px 20px 24px; background: #141413f2; border-radius: 12px; }
+#welcome > .icon-button { position: absolute; right: 8px; top: 8px; }
+#welcome > div { flex: 1 1 180px; min-width: 0; }
+#welcome h2 { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; }
+#welcome h2 i { display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--dim); border-radius: 50%; font: 11px/1 inherit; font-style: normal; color: var(--dim); }
+#welcome h2 .icon { width: 20px; height: 20px; padding: 3px; border-radius: 50%; background: var(--accent); color: #141413; }
+#welcome p { margin: 6px 0 10px; color: var(--dim); }
+#welcome div > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+#welcome .done { color: var(--dim); }
+#welcome:not([hidden]) ~ #toast { top: 20px; bottom: auto; }
+
 /* ---- taking hold of things on the picture ---- */
 #hold, #over { position: absolute; border: 1px solid #fff; box-shadow: 0 0 0 1px #0008, inset 0 0 0 1px #0008; pointer-events: none; }
 #hold { outline: none; }

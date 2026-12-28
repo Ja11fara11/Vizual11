@@ -17,6 +17,8 @@ import { Miniature } from './miniature.js';
 import { Quality } from './quality.js';
 import { Picture, closeClip, kindOf, openClip, store } from './media.js';
 import { createStageBox } from './stagebox.js';
+import { createWelcome } from './welcome.js';
+import { testBeat } from './testbeat.js';
 import { MOST, makeMark } from './marks.js';
 import { createStems, guess } from './stems.js';
 import { PHOTO_MODES } from './scenes/photo.js';
@@ -169,7 +171,7 @@ const looks = createLooks(app, {
   async logo() { await applyLogo(); applyPalette(); },
   document(quiet) { applyPalette(); applyExtras(); if (quiet) return; save(); timeline?.touched(); panel?.refresh(true); browser?.draw(); },
 });
-let timeline = null, browser = null, find = null, tapper = null, pictures = null, stageBox = null, lastSlot = 0;
+let timeline = null, browser = null, find = null, tapper = null, pictures = null, stageBox = null, welcome = null, lastSlot = 0;
 const taps = [], controlsOf = () => panel.controls;
 function loadSlot(n, quiet = false) {
   if (n === lastSlot) return;
@@ -337,7 +339,7 @@ const actions = {
     closeClip(clip);
     const own = app.hello.standalone && !app.track.name && !app.computerAudio;
     if (tall !== (parseRatio(app.doc.export.ratio) < 1) && !busy()) actions.setRatio(tall ? '9:16' : '16:9');
-    if (own) { app.playSoon = true; await actions.useClipSound(); } else toast(`${item.name} moves to the music. Pick an effect under Look.`, 7000);
+    if (own) { app.playSoon = 'clip'; await actions.useClipSound(); } else toast(`${item.name} moves to the music. Pick an effect under Look.`, 7000);
   },
   /** The clip's own sound becomes the song, and the picture stays in step with it. */
   async useClipSound() {
@@ -345,6 +347,9 @@ const actions = {
     toast(`Loading the sound of ${m.name}…`);
     try { await api(`track?media=${encodeURIComponent(m.id)}&name=${encodeURIComponent(m.name)}`, ''); m.song = true; actions.extrasChanged(); panel.refresh(); } catch (e) { toast(e.message.startsWith('track') ? 'The sound could not be loaded.' : e.message); }
   },
+  /** For looking around without a song at hand. */
+  async playTestBeat() { app.playSoon = 'beat'; if (!await openSong(new File([testBeat()], 'Test beat.wav', { type: 'audio/wav' }))) app.playSoon = false; },
+  welcome: () => welcome.again(),
   backUp() { send('savePreset', { name: 'Vizual11 backup', json: JSON.stringify({ format: 'vizual11-library', ...library }, null, 1) }); },
   async checkForUpdate() {
     toast('Asking GitHub…');
@@ -548,6 +553,7 @@ function tick(now) {
   }
   panel?.meters();
   stageBox?.draw();
+  welcome?.tick();
   timeline?.draw();
   tapper?.draw();
   if (!isOutput) tellGuard(now);
@@ -577,8 +583,8 @@ on('frame', (m) => {
 on('recovered', (m) => toast(`The last recording was cut off. It was saved as ${m.file}`, 20000));
 on('spout', (m) => { app.spout = m.on; layout(); });
 on('hello', (m) => { app.hello = m; app.computerAudio = m.computerAudioOn; panel?.refresh(); });
-on('track', (m) => { app.track = m.track; stemsFor(m.track); listen(); timeline?.refresh(); if (isOutput) return; if (m.track.error) toast(app.playSoon ? 'This clip has no sound that can be read. Drop a song to go with it.' : m.track.error, 9000);
-  if (app.playSoon && !m.track.loading) { app.playSoon = false; if (!m.track.error && m.track.name) { toast(`${m.track.name} moves to its own sound. Pick an effect, or drop another song.`, 7000); if (!m.track.playing) send('play'); } }
+on('track', (m) => { app.track = m.track; stemsFor(m.track); listen(); timeline?.refresh(); if (isOutput) return; if (m.track.error) toast(app.playSoon === 'clip' ? 'This clip has no sound that can be read. Drop a song to go with it.' : m.track.error, 9000);
+  if (app.playSoon && !m.track.loading) { const why = app.playSoon; app.playSoon = false; if (!m.track.error && m.track.name) { if (why === 'clip') toast(`${m.track.name} moves to its own sound. Pick an effect, or drop another song.`, 7000); if (!m.track.playing) send('play'); } }
   panel?.refreshExport(); });
 on('output', (m) => { app.outputOpen = m.open; layout(); panel?.refreshExport(); });
 on('document', () => loadDocument().catch(() => {}));
@@ -729,6 +735,7 @@ if (!isOutput) {
   timeline = createTimeline($('timeline'), app, actions, { change, slot: loadSlot });
   tapper = createTapper($('tapper'), app, actions);
   stageBox = createStageBox(stage, app, actions, { engine, busy });
+  welcome = createWelcome($('welcome'), app, actions, audio);
   panel = createPanel($('panel'), app, actions, audio);
   browser = createBrowser($('browser'), app, actions, { url: URL.createObjectURL(new Blob([Uint8Array.from(atob(THUMBS.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' })), rows: Math.ceil(PRESETS.length / 6) });
   find = createFind($('find'), { items: findable, answer: setBySaying, recent: () => library.ui.recent ?? [], menu: actions.menu,
@@ -740,6 +747,7 @@ await applyLogo();
 applyPalette();
 await connect();
 await loadDocument().catch(() => {});
+app.ready = true;
 layout();
 panel?.refresh();
 requestAnimationFrame(tick);

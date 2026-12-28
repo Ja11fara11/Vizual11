@@ -42,6 +42,7 @@ export function createCommands(app, actions, { browser, find, toggleDebug }) {
     ['Song'],
     { id: 'play', name: 'Play or pause the song', code: 'Space', shows: 'Space', bare: true, if: song, run: () => send('play') },
     { id: 'open', name: 'Open a song', if: alone, run: () => send('openTrack') },
+    { id: 'beat', name: 'Play a test beat', if: alone, run: () => actions.playTestBeat() },
     { id: 'cut', name: 'Cut the video to the song', key: 'W', if: song, run: () => actions.timeline.cutToSong() },
     { id: 'part', name: 'New part at the playhead', key: 'I', if: song, run: () => actions.timeline.splitAt(app.position) },
     { id: 'tapLyrics', name: 'Tap the lyrics along', run: () => actions.tapLyrics() },
@@ -51,6 +52,7 @@ export function createCommands(app, actions, { browser, find, toggleDebug }) {
     { id: 'find', name: 'Find anything', also: 'Ctrl+K', code: 'Slash', shows: '/', run: () => find().toggle() },
     { id: 'panel', name: 'Show or hide the panel', key: 'G', run: () => actions.togglePanel() },
     { id: 'settings', name: 'Settings', run: () => actions.goPage('settings') },
+    { id: 'welcome', name: 'Show the first steps again', run: () => actions.welcome() },
     { id: 'help', name: 'All shortcuts', key: 'H', run: () => actions.toggleHelp() },
     { id: 'debug', name: 'Speed and levels', key: 'D', run: toggleDebug },
   ];
