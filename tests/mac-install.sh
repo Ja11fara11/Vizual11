@@ -54,9 +54,15 @@ for kind in /Library/Audio/Plug-Ins/VST3/Vizual11.vst3 /Library/Audio/Plug-Ins/C
     check "$name opens and closes" sh -c "grep -q 'opens its window' '$out/$name.log' && ! grep -q FAIL '$out/$name.log'"
 done
 
-rm -rf "$videos"; open /Applications/Vizual11.app; sleep 8; screencapture -x "$out/app-asks.png"
-osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1' || echo "nothing to allow"
-sleep 12; screencapture -x "$out/app.png"
+# The app's window comes once macOS has an answer about the microphone. A slow Mac takes a while to ask.
+rm -rf "$videos"; open /Applications/Vizual11.app; asked=no
+for i in $(seq 30); do
+    if [ "$(osascript -e 'tell application "System Events" to exists window 1 of process "UserNotificationCenter"' 2>/dev/null)" = true ]; then
+        asked=yes; screencapture -x "$out/app-asks.png"; osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1'; break
+    fi
+    sleep 2
+done
+echo "macOS asked for the microphone: $asked"; sleep 12; screencapture -x "$out/app.png"
 check "the app is running" pgrep -x Vizual11
 
 # A first video the way a newcomer makes one, by keyboard: a test beat, cut to the song, a look at every tab, rendered.
