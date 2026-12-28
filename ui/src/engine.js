@@ -84,7 +84,8 @@ export class Engine {
       varying vec2 vUv; uniform sampler2D tHdr, tGlow; uniform float uHue, uSeed, uAspect, uGain, uEdges, uFade, uGrain; uniform int uStyle;
       float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
-      vec3 pic(vec2 uv) { return texture2D(tHdr, uv).rgb + texture2D(tGlow, uv).rgb; }
+      // A strong glow is held back, so a bright logo keeps its colour and its gaps on the beat.
+      vec3 pic(vec2 uv) { vec3 g = texture2D(tGlow, uv).rgb; return texture2D(tHdr, uv).rgb + g / (1.0 + 1.6 * max(g.r, max(g.g, g.b))); }
       // How much of the picture shows while it fades in. Every style ends at exactly 0 and 1.
       vec3 faded(vec2 uv) {
         vec2 p = (uv - 0.5) * vec2(max(uAspect, 1.0), max(1.0 / uAspect, 1.0)); float f = uFade, far = 0.5 * length(vec2(max(uAspect, 1.0), max(1.0 / uAspect, 1.0))), show = f;
