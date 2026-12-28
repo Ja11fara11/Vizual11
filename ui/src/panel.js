@@ -4,7 +4,7 @@ import { icon } from './icons.js';
 import { activeOf, button, check, chips, choice, createControls, field, iconButton, inside, link, number as ranged, openMenu, section, segmented, slide } from './controls.js';
 import { GIF, RATIOS, SIZES, TARGETS, parseRatio } from './ratio.js';
 import { KNOBS, SCENES, byId, defs, values } from './params.js';
-import { SCENE_INFO } from './scenes/index.js';
+import { SCENE_INFO, logoIn, slidersOf } from './scenes/index.js';
 import { PHOTO_MODES } from './scenes/photo.js';
 import { MATERIALS, MOTIONS } from './logofx.js';
 import { EXAMPLES, knobsOf } from './scenes/custom.js';
@@ -23,11 +23,12 @@ const time = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart
 
 export function createPanel(root, app, actions, audio) {
   const { looks } = actions, controls = createControls(app, actions, audio), { slider, action, rows } = controls;
-  let meterBars = [], kickLight, meterNote, dock, quick, tempo, tools, seekBar = null, page = '', groups = {}, ears = [], fonts = null, addPicture = null;
+  let meterBars = [], kickLight, meterNote, dock, quick, tempo, tools, seekBar = null, page = '', groups = {}, ears = [], sceneList = '', fonts = null, addPicture = null;
 
   const group = (name) => defs.filter((d) => d.group === name);
   const sliders = (list) => list.map((d) => slider(d));
   const fold = (id, title, list, options = {}) => (groups[id] = section(id, title, list, options));
+  const listOf = (sliders) => [...sliders.keys()].join();
   const modePicker = (id, scene) => { const modes = scene !== 4 && SCENE_INFO[scene]?.modes; return modes && field('Mode', choice('Mode', modes.map((m, i) => [i + 1, m]), Math.min(values[id], modes.length), (v) => { looks.remember('Mode', { id }); actions.setParam(id, Number(v)); })); };
   const filePicker = (accept, use) => h('input', { type: 'file', accept, hidden: true, onchange() { if (this.files[0]) use(this.files[0]); this.value = ''; } });
 
@@ -120,8 +121,9 @@ export function createPanel(root, app, actions, audio) {
 
   const tabs = {
     Look() {
-      const scene = Math.round(values.scene), info = SCENE_INFO[scene], keep = library.ui.keep ?? { logo: true, effects: true };
+      const scene = Math.round(values.scene), sceneSliders = slidersOf(values), keep = library.ui.keep ?? { logo: true, effects: true };
       const colour = ['bloom', 'brightness', 'hue', 'hueDrift'].map((id) => byId[id]);
+      sceneList = listOf(sceneSliders);
       return [
         stepper({ name: app.doc.preset || 'Choose a preset', what: 'preset', open: () => actions.browse('presets'), previous: { onclick: () => actions.stepPreset(-1) }, next: { onclick: () => actions.stepPreset(1) } }),
         (quick = h('div.quick', {})), refreshQuick(), partNote(),
@@ -130,7 +132,7 @@ export function createPanel(root, app, actions, audio) {
         slider(byId.energy),
         fold('scene', 'Scene', [
           stepper({ name: SCENES[scene], what: 'scene', open: () => actions.browse('scenes'), previous: { onclick: () => actions.goScene(scene - 1), oncontextmenu: (e) => controls.targetMenu(e, 'action:previousScene') }, next: { onclick: () => actions.goScene(scene + 1), oncontextmenu: (e) => controls.targetMenu(e, 'action:nextScene') } }),
-          modePicker('mode', scene), ...sceneExtras(), ...info.uses.map((id) => slider(byId[id], info.names?.[id]))], { summary: () => SCENES[scene] }),
+          modePicker('mode', scene), ...sceneExtras(), ...[...sceneSliders].map(([id, name]) => slider(byId[id], name))], { summary: () => SCENES[scene] }),
         fold('colour', 'Colour', [h('button.palette', { type: 'button', 'aria-label': 'All palettes', title: 'All palettes', onclick: () => actions.browse('palettes') }, ...actions.palette().map((c) => h('i', { style: `background:${c}` }))), ...sliders(colour)], { summary: activeOf(controls, colour) }),
         fold('knobs', 'Knobs', [h('p.note', {}, 'One knob can turn many controls. Right-click any slider and put it on a knob. Your DAW can automate them, and right-click a knob for MIDI.'), ...KNOBS.map((id, i) => knobRow(id, i))], { folded: true, summary: () => (app.doc.knobs ?? []).map((k, i) => Object.keys(k?.links ?? {}).length && controls.knobName(i)).filter(Boolean).join(', ') }),
       ];
@@ -154,6 +156,7 @@ export function createPanel(root, app, actions, audio) {
           onchange: () => refresh(),
         }))),
         h('div.links', {}, link('Palettes', () => actions.browse('palettes')), app.doc.palette && link('Use logo colours', () => actions.setPalette(null)), app.doc.logo && link('Remove logo', actions.clearLogo)),
+        !logoIn(values) && h('p.note', {}, 'This scene does not show the logo. ', link('Put it on top', actions.logoOnTop)),
         field('Ink', segmented('Logo ink', [['auto', 'Auto'], ['original', 'Original'], ['light', 'Light']], () => app.doc.ink, actions.setInk)),
         fold('logoeffects', 'Effects', [
           effectPicker('logo', MATERIALS, Math.round(values.logoMaterial), (i) => actions.useEffect('logoMaterial', i), 'Made of'), values.logoMaterial > 0 && slider(byId.logoMaterialAmount, 'Amount'),
@@ -375,7 +378,7 @@ export function createPanel(root, app, actions, audio) {
       for (const id in changed) rows[id]?.show();
       const has = (...ids) => ids.some((id) => id in changed);
       if (page) return;
-      if ((has('scene', 'picture', 'picture2') && shownTab === 'Look') || (has('logoMaterial', 'logoMotion') && shownTab === 'Logo') || (has('time') && shownTab === 'Effects') || (has('layer') && shownTab !== 'Logo')) { if (!root.contains(document.activeElement) || !document.activeElement.matches('input, textarea, [role=slider]')) refresh(); }
+      if (((has('scene', 'picture', 'picture2') || listOf(slidersOf(values)) !== sceneList) && shownTab === 'Look') || (has('logoMaterial', 'logoMotion') && shownTab === 'Logo') || (has('time') && shownTab === 'Effects') || (has('layer') && shownTab !== 'Logo')) { if (!root.contains(document.activeElement) || !document.activeElement.matches('input, textarea, [role=slider]')) refresh(); }
     },
     /** Opens the file picker for a picture beside the logo. */
     addPicture() { page = ''; app.doc.tab = 'Logo'; app.doc.panel = true; refresh(); actions.layout(); addPicture?.(); },

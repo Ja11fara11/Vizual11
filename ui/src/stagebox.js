@@ -2,7 +2,7 @@ import { h } from './dom.js';
 import { send } from './bridge.js';
 import { byId, values } from './params.js';
 import { parseRatio } from './ratio.js';
-import { SCENE_INFO } from './scenes/index.js';
+import { logoIn } from './scenes/index.js';
 
 /** Where phone apps lay their buttons and captions over a video, in a picture of 1080 x 1920: the middle ground of what guides say. */
 const SAFE = { left: 60, right: 120, top: 200, bottom: 320 };
@@ -33,14 +33,14 @@ export function createStageBox(screen, app, actions, { engine, busy }) {
   }
   /** What can be taken hold of now, the topmost first. */
   function things() {
-    const { live } = engine.motion, { text } = app.doc, list = [], info = SCENE_INFO[live.scene ?? values.scene], reach = engine.bare ? 0.6 : info.logo?.call ? info.logo(live) : info.logo ?? 0.6;
+    const { live } = engine.motion, { text } = app.doc, list = [], there = engine.bare ? { reach: 0.6 } : logoIn(live);
     if (text.lines?.trim() && live.textOpacity > 0) { const [w, high] = engine.text.extent(text), k = 0.92 * live.textSize; list.push(fromParams('words', 'Words', 'Text', { x: 'textX', y: 'textY', size: 'textSize', turn: 'textRotation' }, [w * k, high * k * 0.5])); }
     for (const m of [...(app.doc.marks ?? [])].reverse()) {
       const pick = () => ({ x: m.x, y: m.y, size: m.size, turn: m.turn });
       if (m.opacity > 0) list.push({ key: `mark:${m.id}`, name: m.name, page: 'Logo', mark: m, half: engine.marks.half(m), at: pick(), own: pick, most: (k) => ({ x: [-1, 1], y: [-1, 1], size: [0.05, 2], turn: [-180, 180] })[k],
         put: (next) => Object.assign(m, next), begin(id) { looks.remember(m.name, { id, with: ['extras'] }); }, end() { actions.extrasChanged(); actions.refresh(); }, home: () => ({ size: 0.3, turn: 0 }) });
     }
-    if (live.logoOpacity > 0 && reach && engine.logo) { const k = reach * live.logoScale, [w, high] = engine.logo.half; list.push(fromParams('logo', 'Logo', 'Logo', { x: 'logoX', y: 'logoY', size: 'logoScale', turn: 'logoRotation' }, [w * k, high * k], engine.spin * DEG, info.turns)); }
+    if (live.logoOpacity > 0 && there && engine.logo) { const k = there.reach * live.logoScale, [w, high] = engine.logo.half; list.push(fromParams('logo', 'Logo', 'Logo', { x: 'logoX', y: 'logoY', size: 'logoScale', turn: 'logoRotation' }, [w * k, high * k], engine.spin * DEG, there.turns)); }
     return list;
   }
 

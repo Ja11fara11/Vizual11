@@ -310,6 +310,8 @@ const actions = {
   get miniature() { return (app.miniature ??= new Miniature(engine)); },
   sourceKey: (kind) => `${kind}:${kind.startsWith('picture') ? app.mediaKey : ''}:${app.doc.logo?.name}:${app.doc.logo?.data?.length}:${app.doc.ink}`,
   /** From the gallery. A new effect starts from its own best amounts, but keeps what is around it. */
+  /** For scenes without a logo in them: a second scene brings it. */
+  logoOnTop() { looks.remember('Logo on top', { big: true }); change({ layer: SCENES.indexOf('Minimal Emblem') + 1, layerMode: 1, layerOpacity: 1, layerBlend: 1 }); app.edited = true; panel.refresh(); },
   useEffect(kind, index) {
     looks.remember('Effect', { big: true });
     if (kind === 'picture2') change({ picture2: index + 1 });

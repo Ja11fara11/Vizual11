@@ -4,6 +4,11 @@ import { COPY, FEEDBACK, MORE, MORE_MODES, PARTICLES } from './photofx.js';
 
 /** The first is the picture as it is. The Mode parameter reaches the first 24, Picture Effect reaches all. */
 export const PHOTO_MODES = ['Plain', 'Liquid', 'Spiral', 'Hallway', 'Planet', 'Shatter', 'Prism', 'Streaks', 'Slit Scan', 'Screens', 'Poster', 'Solar', 'Halftone', 'Tape', 'ASCII', 'LED Wall', 'Thermal', 'Night Vision', 'Duotone', 'Dither', 'Neon Lines', 'Rain Glass', 'Contours', 'Blocks', ...MORE_MODES];
+/** Modes, counted from 1, in which a slider does nothing at all, and modes in which its movement hardly shows. Measured, from one end of the slider to the other. */
+export const PHOTO_IDLE = {
+  camera: [3], shape: [1, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 33, 40, 41], detail: [1, 2, 4, 5, 7, 12, 14, 17, 18, 19, 25, 40], speed: [1, 6, 8, 10, 11, 13, 15, 17, 19, 20, 21, 24, 35, 36, 39, 44],
+};
+export const PHOTO_FAINT = { shape: [8, 12, 28, 30, 31, 32, 37, 43, 44, 45], intensity: [1, 5, 8, 10, 11, 26, 28, 29, 33, 34, 37, 39, 45] };
 
 /** A photo, clip or camera feed, moved by the music. Without one, it plays with the logo. */
 export class Photo {

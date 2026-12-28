@@ -2,9 +2,10 @@ import { PARTS, audio, hearPart } from './audio.js';
 import { api, uploadMedia } from './bridge.js';
 import { share } from './jobs.js';
 import { linesOf } from './text.js';
-import { defaultMod, values } from './params.js';
-import { SCENE_INFO } from './scenes/index.js';
+import { byId, defaultMod, toUnit, values } from './params.js';
+import { logoIn, showsWell } from './scenes/index.js';
 
+const SCENE = new Set(['shape', 'detail', 'intensity', 'symmetry', 'camera']);
 const NAMES = [/kick|bass.?drum|\bbd\b/i, /snare|clap|rim|\bsd\b/i, /hat|cymbal|ride|crash|\bhh\b/i, /perc|drum|tom|conga|bongo|shaker/i, /bass|sub|808/i, /vo[cx]|voice|acap|sing|rap/i, /lead|synth|melod|guitar|piano|keys|arp|acid/i, /pad|atmo|string|chord|ambien|fx|other/i];
 /** What a recording is, from its file name: an index into PARTS, or -1. */
 export const guess = (name) => { const words = name.replace(/\.\w+$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-.]+/g, ' '); return NAMES.findIndex((r) => r.test(words)); };
@@ -78,8 +79,9 @@ export function createStems(app, { toast, remember, changed }) {
     given() {
       const { on, turn } = app.doc.instruments, own = app.doc.mods, here = list().reduce((bits, s) => bits | (1 << s.part), audio.heard);
       if (!on || !here) return {};
-      const all = share({ uses: SCENE_INFO[values.scene].uses, logo: values.logoOpacity > 0, words: !!app.doc.text.on && linesOf(app.doc.text).some(Boolean), taken: (id) => !!own[id], turn });
-      return Object.fromEntries(Object.entries(all).filter(([, m]) => (here >> m.part) & 1).map(([id, m]) => [id, { ...defaultMod(), ...m }]));
+      const shows = (id) => (SCENE.has(id) ? showsWell(values, id) : id.startsWith('logo') ? values.logoOpacity > 0 && !!logoIn(values) : id !== 'textSize' || (!!app.doc.text.on && linesOf(app.doc.text).some(Boolean)));
+      const all = share({ shows, taken: (id) => !!own[id], turn }), full = (id, { by, amount }) => by === 'level' && amount > 0 && toUnit(byId[id], values[id]) + amount > 1 && toUnit(byId[id], values[id]) > 0.5;       // no room above: go down instead
+      return Object.fromEntries(Object.entries(all).filter(([, m]) => (here >> m.part) & 1).map(([id, m]) => [id, { ...defaultMod(), ...m, amount: full(id, m) ? -m.amount : m.amount }]));
     },
     /** Everything that moves now. */
     mods: () => (audio.heard || list().length ? { ...stems.given(), ...app.doc.mods } : app.doc.mods),
