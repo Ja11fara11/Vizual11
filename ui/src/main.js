@@ -2,10 +2,11 @@ import './style.css';
 import { Engine } from './engine.js';
 import { Capture } from './capture.js';
 import { buildLogo, fromFile } from './logo.js';
-import { FLOATS, audio, clock, fromFeatures, fromMessage, tempoOf } from './audio.js';
+import { audio, clock, fromMessage, tempoOf } from './audio.js';
 import { KNOBS, SCENES, byId, defs, format, parse, values } from './params.js';
 import { api, connect, frameChannel, native, on, role, send } from './bridge.js';
-import { RATIOS, nearestRatio, parseRatio, pixels } from './ratio.js';
+import { RATIOS, nearestRatio, parseRatio } from './ratio.js';
+import { createVideo } from './video.js';
 import { createPanel, tabOf } from './panel.js';
 import { createBrowser } from './browser.js';
 import { createCommands } from './commands.js';
@@ -41,7 +42,7 @@ const isOutput = role === 'output';
 const emptyDoc = () => ({
   version: 1, logo: null, ink: 'auto', palette: null, mods: {}, preset: '', panel: true, tab: 'Look',
   text: emptyText(), media: null, model: null, shader: null, logoClean: true, songs: {}, cues: {}, grids: {}, knobs: [], marks: [], morph: 0, side: 'right',
-  export: { size: 1080, ratio: '16:9', fps: 60, encoder: 'auto', framing: true },
+  export: { size: 1080, ratio: '16:9', fps: 60, encoder: 'auto', framing: true, type: 'mp4', silent: false, bare: false, also: [], cut: 'whole' },
 });
 const app = { doc: emptyDoc(), hello: {}, track: {}, exporting: { state: 'idle' }, autoPalette: [], outputOpen: false, position: 0, map: null };
 
@@ -53,6 +54,7 @@ function startEngine() {
 }
 const engine = startEngine(), capture = new Capture(engine.renderer);
 let panel = null;
+const video = createVideo(app, { engine, capture, canvas, follow, layout, toast, output: isOutput, now: () => ({ panel, timeline }), restored() { lastSlot = values.presetSlot; applyPalette(); } }), { busy } = video;
 
 // ---------------------------------------------------------------- document
 let savedText = 'null', saveTimer = 0, savedAt = -1e9;
@@ -175,6 +177,7 @@ const midi = createMidi({
 const showsPicture = () => values.scene === 4 || values.layer === 5;
 const actions = {
   save, setParam, applyPalette, loadLogo, layout, toast, touched, looks, midi, folders, engine, factory: PRESETS,
+  get video() { return video; },
   get timeline() { return timeline; },
   get find() { return find; },
   refresh: () => panel?.refresh(),
@@ -357,41 +360,10 @@ const actions = {
   },
   togglePause() { app.paused = !app.paused; toast(app.paused ? 'Paused. Press K to go on.' : 'Playing.', app.paused ? 1e8 : 800); },
 
-  /** At the export size, whatever size the window is. */
-  async still() {
-    if (busy()) return toast('Stop the recording first.');
-    const { width, height } = actions.exportSize(), before = [engine.picture.width, engine.picture.height];
-    engine.setSize(width, height);
-    engine.exact = true;
-    for (let i = 0; i < 12; i++) engine.render(1 / 60, app.doc.mods);             // lets trails and feedback build up again
-    engine.exact = false;
-    const px = new Uint8ClampedArray(width * height * 4), flipped = new Uint8ClampedArray(px.length), row = width * 4;
-    engine.renderer.readRenderTargetPixels(engine.picture, 0, 0, width, height, px);
-    engine.setSize(...before);
-    for (let y = 0; y < height; y++) flipped.set(px.subarray(y * row, (y + 1) * row), (height - 1 - y) * row);
-    const c = h('canvas', { width, height });
-    c.getContext('2d').putImageData(new ImageData(flipped, width, height), 0, 0);
-    const blob = await new Promise((ok) => { c.toBlob(ok, 'image/png'); });
-    try { toast(`Saved ${(await (await api('still', blob)).json()).file ?? 'the still'}`, 6000); } catch { toast('The still could not be saved. Check the folder under Export.'); }
-  },
-
-  exportSize() {
-    const { size, ratio, fps, encoder } = app.doc.export;
-    return { ...pixels(size, ratio), fps, encoder };
-  },
   drawLogo(canvas) { canvas.getContext('2d').drawImage(engine.logo.texture.image, 0, 0, canvas.width, canvas.height); },
   setRatio(ratio) { app.doc.export.ratio = ratio; save(); layout(); },
   nextRatio() { const list = ['16:9', '9:16', '1:1', '4:5', '21:9']; actions.setRatio(list[(list.indexOf(app.doc.export.ratio) + 1) % list.length]); toast(app.doc.export.ratio, 900); panel.refresh(); },
-  record() {
-    if (app.exporting.state === 'rendering') return;
-    send('record', { ...actions.exportSize(), withHost: !!app.doc.export.withHost });
-  },
-  render() {
-    const length = app.part ?? 0;
-    app.renderFrom = length ? Math.max(0, Math.min(app.position, app.track.length - length)) : 0;
-    send('render', { ...actions.exportSize(), start: app.renderFrom, length });
-  },
-  cancel() { send('cancel'); },
+  still: () => video.still(), record: () => video.record(), render: () => video.render(), cancel: () => video.cancel(),
 };
 
 // ---------------------------------------------------------------- the song
@@ -453,13 +425,12 @@ function setBySaying(text) {
 }
 
 // ---------------------------------------------------------------- drawing
-const busy = () => app.exporting.state === 'recording' || app.exporting.state === 'rendering';
-
 function layout() {
   const k = Math.min(devicePixelRatio, 2), w = Math.max(16, Math.round(stage.clientWidth * k)), h = Math.max(16, Math.round(stage.clientHeight * k));
   if (canvas.width !== w || canvas.height !== h) engine.renderer.setSize(w, h, false);
   if (busy()) return;
-  const { width, height } = actions.exportSize();
+  video.dress();
+  const { width, height } = video.size();
   if (app.doc.export.framing && !isOutput) {
     const s = Math.min(w / width, h / height);
     engine.setSize(Math.max(16, Math.round(width * s)), Math.max(16, Math.round(height * s)));
@@ -485,6 +456,19 @@ async function sendSpout() {
   } finally { spoutBusy--; }
 }
 new ResizeObserver(layout).observe(stage);
+
+/** The first time the flash guard dims a good part of the picture, it says so, and never again. */
+let askedGuard = 6000, heldGuard = 0;
+async function tellGuard(at) {
+  if (busy()) askedGuard = at + 4000;
+  if (library.ui.toldFlash || at - askedGuard < 700 || !values.flashGuard || app.paused || audio.peak < 0.01) return;
+  askedGuard = at;
+  heldGuard = await engine.guard.holding() > 0.15 ? heldGuard + 1 : 0;
+  if (heldGuard < 4 || library.ui.toldFlash) return;
+  library.ui.toldFlash = true;
+  changeLibrary((l) => { l.ui.toldFlash = true; }).catch(() => {});
+  toast('Flash Guard is softening very fast flashes here.', 9000, { text: 'What is this?', run: () => panel.reveal('flashGuard') });
+}
 
 const plainName = (s) => s.replace(/[^\p{L}\p{N}]/gu, '');       // the app may have changed characters that file names cannot have
 const songIsClip = () => plainName(app.track.name ?? '') === plainName(app.doc.media.name);
@@ -516,96 +500,11 @@ function tick(now) {
   panel?.meters();
   timeline?.draw();
   tapper?.draw();
+  if (!isOutput) tellGuard(now);
   if (app.debug) $('debug').textContent = `${fps.toFixed(0)} fps   ${engine.picture.width} × ${engine.picture.height}   ${clock.bpm.toFixed(1)} bpm${clock.host ? ' (DAW)' : ''}\nsub ${audio.bands[0].toFixed(2)}   low-mid ${audio.bands[1].toFixed(2)}   high-mid ${audio.bands[2].toFixed(2)}   highs ${audio.bands[3].toFixed(2)}\nkick ${audio.kick.toFixed(2)}   loudness ${audio.rms.toFixed(2)}   peak ${audio.peak.toFixed(2)}`;
 }
 
-// ---------------------------------------------------------------- export
-let channel = null, lastRecorded = -1, pending = 0;
-async function postFrame(session, index, buffer) {
-  try { return !!channel && await channel.send(session, index, buffer); } finally { capture.release(buffer); }
-}
-
-/** One call per video frame, clocked by the audio thread's sample count. */
-async function recordFrame(index) {
-  // Too slow for this size: skip the whole frame, or GPU work would pile up. C++ repeats the last one.
-  if (pending >= 4) return;
-  const { session, fps } = app.exporting;
-  const dt = lastRecorded < 0 ? 1 / fps : (index - lastRecorded) / fps;
-  if (lastRecorded < 0) { app.started = true; panel?.refreshExport(); }
-  lastRecorded = index;
-  if (app.track.playing || (clock.host && clock.playing)) follow(app.position);
-  engine.render(Math.min(0.25, dt), app.doc.mods);
-  engine.present(canvas.width, canvas.height);
-  pending++;
-  try {
-    await postFrame(session, index, await capture.grab(engine.picture));
-  } finally { pending--; }
-}
-
-/** Renders a whole song frame by frame, at whatever speed the machine manages. */
-async function renderOffline({ session, fps, totalFrames }) {
-  const active = () => app.exporting.session === session && app.exporting.state === 'rendering';
-  try {
-    const features = new Float32Array(await (await api('features')).arrayBuffer());
-    const from = app.renderFrom ?? 0, kicks = [], began = performance.now(), before = { ...values }, { edited } = app, doc = structuredClone({ mods: app.doc.mods, palette: app.doc.palette, preset: app.doc.preset });
-    for (let i = 1; i < totalFrames; i++) if (features[i * FLOATS + 5] !== features[(i - 1) * FLOATS + 5]) kicks.push(i / fps);
-    const live = { ...clock };
-    Object.assign(clock, { bpm: tempoOf(kicks) || 120, playing: false });
-    const usesPhoto = () => engine.photo.video && (values.scene === 4 || values.layer === 5 || values.logoMaterial === 7);
-    engine.exact = true;
-    engine.reset();
-    timeline.restart();
-    // A few frames are in flight at once, which hides the latency of reading back and sending.
-    const flight = [];
-    let grabbed = Promise.resolve();
-    for (let i = 0; i < totalFrames && active(); i++) {
-      follow(from + i / fps, true);
-      if (usesPhoto()) await engine.photo.seek(from + i / fps, app.doc.media, engine.hits);
-      fromFeatures(features, i);
-      engine.render(1 / fps, app.doc.mods);
-      if (i % 30 === 29) { const left = ((performance.now() - began) / (i + 1)) * (totalFrames - i) / 1000; app.timeLeft = `, ${left > 90 ? `${Math.round(left / 60)} min` : `${Math.ceil(left)} s`} left`; }
-      if (i % 6 === 0) engine.present(canvas.width, canvas.height);
-      const buffer = capture.grab(engine.picture), before = grabbed;
-      grabbed = before.then(() => buffer);             // keeps sending order equal to frame order
-      flight.push(grabbed.then((b) => postFrame(session, i, b)));
-      if (flight.length >= 4 && !(await flight.shift())) break;      // C++ ended the export and reports why
-    }
-    await Promise.all(flight);
-    // Automation moved things while rendering; put them back.
-    Object.assign(values, before);
-    Object.assign(app.doc, doc);
-    Object.assign(clock, live);
-    lastSlot = values.presetSlot;
-    app.edited = edited;
-    app.moved = true;
-    timeline.restart();
-    app.timeLeft = '';
-    engine.photo.resume();
-    applyPalette();
-  } catch (e) {
-    toast(`Render stopped: ${e.message}`);
-    send('cancel');
-  } finally { engine.exact = false; }
-}
-
-on('export', (m) => {
-  const was = app.exporting;
-  app.exporting = m;
-  if (busy() && was.state !== m.state && !isOutput) {
-    engine.setSize(m.width, m.height);
-    lastRecorded = -1;
-    app.started = false;
-    channel?.close();
-    channel = frameChannel();
-    if (m.state === 'rendering') renderOffline(m);
-  }
-  if (!busy()) { layout(); channel?.close(); channel = null; }
-  if (m.state === 'idle' && was.state !== 'idle' && !isOutput) {
-    if (m.output) { app.saved = { file: m.output }; toast(`Saved ${m.output}`, 6000); }
-    else if (m.error && m.error !== 'Cancelled') toast(m.error, 9000);
-  }
-  panel?.refreshExport();
-});
+on('export', video.receive);
 
 on('frame', (m) => {
   if (m.p && (app.exporting.state !== 'rendering' || isOutput)) {
@@ -620,7 +519,7 @@ on('frame', (m) => {
   if (m.m && !isOutput) m.m.forEach(midi.receive);
   if (app.exporting.state === 'rendering' && !isOutput) return;      // features come from the file instead
   fromMessage(m);
-  if (m.rec !== undefined && app.exporting.state === 'recording') recordFrame(m.rec);
+  if (m.rec !== undefined && app.exporting.state === 'recording') video.frame(m.rec);
 });
 on('recovered', (m) => toast(`The last recording was cut off. It was saved as ${m.file}`, 20000));
 on('spout', (m) => { app.spout = m.on; layout(); });

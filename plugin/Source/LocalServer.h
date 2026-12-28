@@ -14,7 +14,7 @@ class LocalServer
 public:
     struct Request
     {
-        juce::String method, path;
+        juce::String method, path, range;
         juce::StringPairArray query;
         juce::int64 contentLength = 0;
         std::function<bool (void*, int)> read;      // reads exactly n bytes of the body
@@ -26,6 +26,7 @@ public:
         int status = 200;
         juce::String type = "application/json";
         juce::MemoryBlock body;
+        juce::File file {};         // sent from disk instead of the body, or only the part of it the browser asks for
         static Response text (int status, const juce::String& s, const juce::String& type = "application/json");
     };
 
@@ -48,6 +49,7 @@ private:
     using Reader = std::function<bool (void*, size_t)>;
     using Writer = std::function<bool (const void*, size_t)>;
     void serveWebSocket (const Reader&, const Writer&);
+    static bool sendFile (const Response&, const juce::String& range, bool keepAlive, const Writer&);
 
     juce::StreamingSocket listener;
     std::thread acceptThread;

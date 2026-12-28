@@ -230,7 +230,6 @@ optgroup, option { background: var(--raised); color: var(--text); font-weight: 4
 .bar .segmented button, .bar select, .bar button:not(.link) { min-height: 28px; }
 .field:has(> [aria-label=Resolution]) { flex-direction: column; align-items: stretch; gap: 6px; }
 [aria-label=Resolution] button { flex: 1; }
-.field:has(> [aria-label=Resolution]) + .note { margin-top: -4px; font-variant-numeric: tabular-nums; }
 input[type=checkbox] { flex: none; appearance: none; -webkit-appearance: none; width: 34px; height: 20px; border-radius: 10px; background: radial-gradient(circle at 10px 10px, var(--dim) 6px, transparent 6.5px) var(--line); }
 input[type=checkbox]:checked { background: radial-gradient(circle at 24px 10px, var(--ground) 6px, transparent 6.5px) var(--accent); }
 label.field { cursor: default; }
@@ -277,10 +276,16 @@ input[type=text].value { width: 74px; padding: 0 6px; background: var(--raised);
 .plain[type=text] { width: 100%; min-height: 24px; padding: 0; background: none; text-overflow: ellipsis; }
 .plain::placeholder { color: var(--text); }
 
-.ratios { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px; }
-.ratios button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0 7px; font-variant-numeric: tabular-nums; }
-.ratios span { display: grid; place-items: center; height: 24px; }
-.ratios i { border: 1.5px solid currentColor; border-radius: 2px; }
+.ratios, .targets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px; }
+.targets { grid-template-columns: repeat(3, 1fr); margin-bottom: 8px; }
+.targets button { font-size: 11.5px; white-space: nowrap; }
+.targets span { position: relative; }
+.targets .icon { position: absolute; width: 11px; height: 11px; stroke-width: 1.8; }
+.targets b { position: absolute; inset: 0; margin: auto; width: 21px; height: 10.5px; background: conic-gradient(currentColor 25%, #0000 0 50%, currentColor 0 75%, #0000 0) 0 0 / 7px 7px; opacity: 0.55; }
+.size { font-variant-numeric: tabular-nums; }
+.ratios button, .targets button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0 7px; font-variant-numeric: tabular-nums; }
+.ratios span, .targets span { display: grid; place-items: center; height: 24px; }
+.ratios i, .targets i { border: 1.5px solid currentColor; border-radius: 2px; }
 .custom { display: flex; align-items: center; gap: 6px; }
 .custom input { width: 56px; text-align: center; appearance: textfield; color: var(--dim); }
 .custom[data-on=true] input, .custom input:focus { color: var(--text); }
@@ -298,6 +303,10 @@ input::-webkit-inner-spin-button { display: none; }
 /* ---- the dock ---- */
 .song, .result { width: 100%; display: flex; align-items: center; gap: 10px; }
 .song select { flex: none; }
+.cut select { flex: 1 1 0; min-width: 0; }
+.cut .note { flex: none; }
+footer .result + .note, footer .note + .note { margin-top: -6px; }
+footer .note .link { display: inline; min-height: 0; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .song .note { flex: 1; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .time { color: var(--dim); font-variant-numeric: tabular-nums; }
 footer .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

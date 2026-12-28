@@ -32,7 +32,7 @@ private:
     double nextFrameTime = 0;
     std::vector<float> sentParams;
     int sentDocument = -1, sentStatus = -1, sentTrack = -1, ownSession = 0;
-    bool sentPlaying = false, sentOutput = false, sentSpout = false;
+    bool sentPlaying = false, sentOutput = false, sentSpout = false, sentParts = false;
     juce::Point<int> dragStart;
     juce::Rectangle<int> dragBounds;
 };

@@ -1,3 +1,5 @@
+#include "LocalServer.h"
+#include "Parts.h"
 #include "SongMap.h"
 #include "VideoExporter.h"
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -276,6 +278,48 @@ struct ExportTests : UnitTest
             expect (e.getStatus().error.isEmpty(), e.getStatus().error);
             check (e.getStatus().output, 640, 360, 30, 1.5);
 
+            auto loop = part;                                // drawn from a little earlier, without sound, under a name of its own
+            loop.lead = 0.5; loop.sound = false; loop.title = "My song"; loop.suffix = " loop";
+            expect (e.startOffline (loop, track, track, {}));
+            while (e.getStatus().state == VideoExporter::State::preparing) Thread::sleep (5);
+            const auto loopStatus = e.getStatus();
+            expectEquals (loopStatus.totalFrames, 45);
+            expectEquals (loopStatus.leadFrames, 15);
+            expectEquals ((int) e.getFeatures()->size(), 60 * AnalysisFrame::numFloats);
+            for (int i = 0; i < loopStatus.totalFrames; ++i) expect (e.pushFrame (loopStatus.session, i, frame (640, 360, (char) i)));
+            expect (e.waitUntilIdle (30000));
+            expectEquals (e.getStatus().output.getFileName(), String ("My song loop.mp4"));
+            String error;
+            const auto exe = ffmpeg::locate();
+            TemporaryFile sound (".wav");
+            expect (! ffmpeg::run (exe, { "-i", e.getStatus().output.getFullPathName(), "-map", "0:a:0", sound.getFile().getFullPathName() }, error), "has no sound");
+
+            // Every pixel keeps its colour and how far you can see through it.
+            std::vector<char> pixels ((size_t) (640 * 360 * 4));
+            for (size_t i = 0; i < pixels.size(); i += 4) { pixels[i] = (char) -56; pixels[i + 1] = (char) 60; pixels[i + 2] = (char) 20; pixels[i + 3] = (char) (i % (640 * 4) < 320 * 4 ? 0 : -128); }
+            for (const auto kind : { ExportSettings::Kind::overlay, ExportSettings::Kind::gif })
+            {
+                const bool gif = kind == ExportSettings::Kind::gif;
+                auto other = part;
+                other.kind = kind; other.start = 0; other.length = 1;
+                expect (e.startOffline (other, track, track, {}));
+                while (e.getStatus().state == VideoExporter::State::preparing) Thread::sleep (5);
+                const auto status2 = e.getStatus();
+                expect (! e.pushFrame (status2.session, 0, frame (640, 360, 0)), "frames of the wrong kind are refused");
+                for (int i = 0; i < status2.totalFrames; ++i) expect (e.pushFrame (status2.session, i, pixels));
+                expect (e.waitUntilIdle (60000));
+                expect (e.getStatus().error.isEmpty(), e.getStatus().error);
+                expect (e.getStatus().output.hasFileExtension (gif ? "gif" : "mov"));
+                TemporaryFile raw (".raw");
+                expect (ffmpeg::run (exe, { "-i", e.getStatus().output.getFullPathName(), "-map", "0:v:0", "-fps_mode", "passthrough", "-pix_fmt", "rgba", "-f", "rawvideo", raw.getFile().getFullPathName() }, error), error);
+                MemoryBlock back;
+                raw.getFile().loadFileAsData (back);
+                expectEquals ((int) (back.getSize() / pixels.size()), 30);
+                const auto* p = static_cast<const uint8*> (back.getData()) + (180 * 640 + 480) * 4;
+                expect (std::abs (p[0] - 200) < 6 && std::abs (p[1] - 60) < 6 && std::abs (p[2] - 20) < 6, "colour " + String (p[0]) + " " + String (p[1]) + " " + String (p[2]));
+                if (! gif) expect (std::abs (p[3] - 128) < 3 && p[3 - 320 * 4] < 3, "alpha " + String (p[3]) + " and " + String (p[3 - 320 * 4]));
+            }
+
             expect (e.startOffline (s, track, track, {}));
             while (e.getStatus().state == VideoExporter::State::preparing) Thread::sleep (5);
             e.cancel();
@@ -332,7 +376,92 @@ struct SongMapTests : UnitTest
     }
 };
 
+struct PartsTests : UnitTest
+{
+    PartsTests() : UnitTest ("Parts") {}
+    void runTest() override
+    {
+        beginTest ("hears each strike of one instrument, whoever plays along");
+        const auto kicks = kickTrack (44100, 8, 126, 0);
+        {
+            PartEar ear;
+            ear.prepare (44100, PartEar::kick);
+            ear.process (kicks.data(), kicks.data(), (int) kicks.size());
+            expectWithinAbsoluteError (ear.getHits(), 17, 1);
+
+            std::vector<float> hats (44100 * 8);                         // eight a second, over a loud bass
+            Random random (3);
+            for (size_t i = 0; i < hats.size(); ++i)
+            {
+                const double t = (double) i / 44100, since = std::fmod (t, 0.125);
+                hats[i] = (float) (0.3 * std::exp (-since * 60) * (random.nextFloat() - 0.5f) + 0.6 * std::sin (MathConstants<double>::twoPi * 55 * t));
+            }
+            ear.prepare (44100, PartEar::hats);
+            ear.process (hats.data(), hats.data(), (int) hats.size());
+            expectWithinAbsoluteError (ear.getHits(), 64, 2);
+
+            const std::vector<float> silence (44100);
+            ear.prepare (44100, PartEar::vocals);
+            ear.process (silence.data(), silence.data(), 44100);
+            expect (ear.getHits() == 0 && ear.getLevel() < 0.01f, "silence is silent");
+        }
+
+        beginTest ("one Vizual11 tells the others");
+        const auto folder = File::getSpecialLocation (File::tempDirectory).getChildFile ("Vizual11 parts " + Uuid().toString());
+        {
+            Parts drum (folder), main (folder);
+            expectEquals (main.read().heard, 0);
+            drum.prepare (44100);
+            drum.setSending (PartEar::snare);
+            for (size_t i = 0; i + 441 <= 44100; i += 441) drum.push (kicks.data() + i, kicks.data() + i, 441);
+            const auto told = main.read();
+            expectEquals (told.heard, 1 << PartEar::snare);
+            expect (told.hits[PartEar::snare] >= 1);
+            drum.setSending (-1);
+            expectEquals (main.read().heard, 0);
+        }
+        folder.deleteRecursively();
+    }
+};
+
+struct ServerTests : UnitTest
+{
+    ServerTests() : UnitTest ("Server") {}
+    void runTest() override
+    {
+        beginTest ("sends files whole or in pieces, and only to its own page");
+        TemporaryFile clip (".mp4");
+        clip.getFile().replaceWithText ("0123456789abcdef");
+        LocalServer server;
+        expect (server.start ([&] (const LocalServer::Request&) { return LocalServer::Response { 200, "video/mp4", {}, clip.getFile() }; }, [] (std::vector<char>) { return false; }));
+        const auto url = server.getUrl ({});
+        const int port = url.fromFirstOccurrenceOf ("127.0.0.1:", false, false).getIntValue();
+        const auto token = url.fromFirstOccurrenceOf ("token=", false, false);
+        const auto ask = [&] (const String& path, const String& range)
+        {
+            StreamingSocket socket;
+            expect (socket.connect ("127.0.0.1", port));
+            const auto text = "GET " + path + " HTTP/1.1\r\n" + (range.isEmpty() ? String() : "Range: " + range + "\r\n") + "\r\n";
+            socket.write (text.toRawUTF8(), (int) text.getNumBytesAsUTF8());
+            String answer;
+            char data[512];
+            while (socket.waitUntilReady (true, 400) == 1) { const int n = socket.read (data, sizeof (data), false); if (n <= 0) break; answer << String::fromUTF8 (data, n); }
+            return answer;
+        };
+        const auto path = "/api/media?id=x&token=" + token;
+        const auto whole = ask (path, {}), piece = ask (path, "bytes=4-7"), rest = ask (path, "bytes=12-"), last = ask (path, "bytes=-3"), beyond = ask (path, "bytes=40-");
+        expect (whole.startsWith ("HTTP/1.1 200") && whole.endsWith ("0123456789abcdef"), whole);
+        expect (piece.startsWith ("HTTP/1.1 206") && piece.contains ("Content-Range: bytes 4-7/16") && piece.endsWith ("\r\n\r\n4567"), piece);
+        expect (rest.endsWith ("\r\n\r\ncdef") && last.endsWith ("\r\n\r\ndef"), rest + last);
+        expect (beyond.startsWith ("HTTP/1.1 416"), beyond);
+        expect (ask ("/api/media?id=x", {}).startsWith ("HTTP/1.1 403") && ask ("/api/document?token=" + token, {}).startsWith ("HTTP/1.1 403"), "strangers get nothing");
+        server.stop();
+    }
+};
+
 static AnalyzerTests analyzerTests;
+static PartsTests partsTests;
+static ServerTests serverTests;
 static SongMapTests songMapTests;
 static FifoTests fifoTests;
 static ExportTests exportTests;

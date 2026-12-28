@@ -4,8 +4,8 @@ const BPM = 126, LENGTH = 180, BAR = 240 / BPM;
 const PARTS = [[8, 0.35, 0, 0.2], [8, 0.5, 0.4, 0.45], [16, 0.95, 1, 0.9], [8, 0.4, 0, 0.35], [8, 0.6, 0.5, 0.6], [24, 1, 1, 1], [8, 0.75, 1, 0.5], [15, 0.4, 0, 0.2]];
 const partAt = (t) => { let bar = t / BAR; for (const p of PARTS) { if (bar < p[0]) return p; bar -= p[0]; } return PARTS.at(-1); };
 
-/** What SongMap.cpp would hear in it. */
-function analysis() {
+/** What SongMap.cpp would hear in it. The tests listen to it as well. */
+export function analysis() {
   const rate = 44100 / 512, steps = Math.floor(LENGTH * rate), columns = Math.floor(steps / 8), out = new ArrayBuffer(16 + 2 * steps + columns * 33), bytes = new Uint8Array(out, 16);
   new Float32Array(out, 0, 4).set([rate, steps, columns, 33]);
   for (let i = 0; i < steps; i++) {

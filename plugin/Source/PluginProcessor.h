@@ -2,6 +2,7 @@
 #include "AudioAnalyzer.h"
 #include "ComputerAudio.h"
 #include "LocalServer.h"
+#include "Parts.h"
 #include "SpoutOutput.h"
 #include "TrackPlayer.h"
 #include "VideoExporter.h"
@@ -69,6 +70,7 @@ public:
     TrackPlayer track;
     ComputerAudio computer;
     SpoutOutput spout;
+    Parts parts;                            // what other tracks say about themselves, and what this one tells them
     LocalServer server;
     juce::PropertiesFile preferences;       // per user, shared by all instances
     std::atomic<int> trackRevision { 0 };
@@ -79,6 +81,7 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     LocalServer::Response handle (const LocalServer::Request&);
     juce::MemoryBlock listenToSong();
+    juce::MemoryBlock listenToPart (const juce::File& recording, int part);
 
     mutable juce::CriticalSection documentLock;
     juce::String document;

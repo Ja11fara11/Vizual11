@@ -53,7 +53,7 @@ std::vector<char> LocalServer::Request::readAll() const
 
 LocalServer::Response LocalServer::Response::text (int status, const String& s, const String& type)
 {
-    return { status, type, MemoryBlock (s.toRawUTF8(), s.getNumBytesAsUTF8()) };
+    return { status, type, MemoryBlock (s.toRawUTF8(), s.getNumBytesAsUTF8()), {} };
 }
 
 bool LocalServer::start (Handler h, MessageHandler m)
@@ -140,6 +140,38 @@ void LocalServer::serveWebSocket (const Reader& read, const Writer& write)
             if (! write (reply, sizeof (reply))) return;
         }
     }
+}
+
+/** Clips can be larger than memory, and browsers only want the piece they are about to show. */
+bool LocalServer::sendFile (const Response& response, const String& range, bool keepAlive, const Writer& write)
+{
+    FileInputStream in (response.file);
+    const auto size = in.getTotalLength();
+    int64 from = 0, to = size - 1;
+    const bool part = range.startsWith ("bytes=") && ! range.containsChar (',');
+    if (part)
+    {
+        const auto first = range.fromFirstOccurrenceOf ("=", false, false).upToFirstOccurrenceOf ("-", false, false).trim(), last = range.fromFirstOccurrenceOf ("-", false, false).trim();
+        if (first.isEmpty()) from = jmax ((int64) 0, size - last.getLargeIntValue());
+        else { from = first.getLargeIntValue(); if (last.isNotEmpty()) to = jmin (to, last.getLargeIntValue()); }
+    }
+    const bool ok = in.openedOk() && from >= 0 && from <= to && in.setPosition (from);
+    String header;
+    header << "HTTP/1.1 " << (! ok ? "416 Range Not Satisfiable" : part ? "206 Partial Content" : "200 OK") << "\r\nContent-Type: " << response.type
+           << "\r\nContent-Length: " << (ok ? to - from + 1 : (int64) 0) << "\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: "
+           << (keepAlive ? "keep-alive" : "close");
+    if (part) header << "\r\nContent-Range: bytes " << (ok ? String (from) + "-" + String (to) : String ("*")) << "/" << size;
+    header << "\r\n\r\n";
+    if (! write (header.toRawUTF8(), header.getNumBytesAsUTF8())) return false;
+
+    HeapBlock<char> chunk (1 << 18);
+    for (auto left = ok ? to - from + 1 : (int64) 0; left > 0;)
+    {
+        const int n = in.read (chunk, (int) jmin (left, (int64) 1 << 18));
+        if (n <= 0 || ! write (chunk, (size_t) n)) return false;
+        left -= n;
+    }
+    return true;
 }
 
 void LocalServer::serve (StreamingSocket& socket)
@@ -236,6 +268,7 @@ void LocalServer::serve (StreamingSocket& socket)
             if (name.equalsIgnoreCase ("content-length")) request.contentLength = value.getLargeIntValue();
             if (name.equalsIgnoreCase ("x-vizual-token")) givenToken = value;
             if (name.equalsIgnoreCase ("sec-websocket-key")) socketKey = value;
+            if (name.equalsIgnoreCase ("range")) request.range = value;
         }
 
         auto remaining = request.contentLength;
@@ -255,8 +288,11 @@ void LocalServer::serve (StreamingSocket& socket)
             return;
         }
 
+        // Neither can a <video> element, which reads a stored clip by itself.
+        if (request.path == "/api/media" && request.method == "GET" && givenToken.isEmpty()) givenToken = request.query["token"];
+
         Response response;
-        if (request.contentLength < 0 || request.contentLength > (int64) 2000 << 20)
+        if (request.contentLength < 0 || request.contentLength > (int64) 4096 << 20)
             response = Response::text (413, "{}");
         else if (request.path.startsWith ("/api/") && givenToken != token)
             response = Response::text (403, "{}");
@@ -264,6 +300,11 @@ void LocalServer::serve (StreamingSocket& socket)
             response = handler (request);
 
         const bool keepAlive = remaining == 0;   // an unread body would be parsed as the next request
+        if (response.file != File())
+        {
+            if (! sendFile (response, request.range, keepAlive, send) || ! keepAlive) return;
+            continue;
+        }
         String header;
         header << "HTTP/1.1 " << response.status << (response.status == 200 ? " OK" : " Error") << "\r\nContent-Type: " << response.type
                << "\r\nContent-Length: " << (int64) response.body.getSize() << "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: "

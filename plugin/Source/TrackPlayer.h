@@ -13,8 +13,8 @@ public:
     void prepare (int blockSize, double sampleRate);
     void addTo (juce::AudioBuffer<float>&);     // audio thread
 
-    /** Decoding happens in the background; onChange follows on the message thread. */
-    void load (const juce::File&, const juce::File& ffmpegOverride);
+    /** Decoding happens in the background; onChange follows on the message thread. `title` is shown instead of the file's name. */
+    void load (const juce::File&, const juce::File& ffmpegOverride, const juce::String& title = {});
     void togglePlay();
     void stop() { transport.stop(); }
     void seek (double seconds) { transport.setPosition (juce::jlimit (0.0, transport.getLengthInSeconds(), seconds)); }
@@ -24,11 +24,12 @@ public:
     juce::var toVar() const;
     bool isLoaded() const { return source != nullptr; }
     juce::File getOriginal() const { return original; }
+    juce::String getTitle() const { return name; }
     juce::File getDecoded() const { const juce::ScopedLock hold (fileLock); return decoded; }      // any thread
     std::function<void()> onChange;
 
 private:
-    void finishLoading (const juce::File& originalFile, const juce::File& decodedFile, const juce::String& problem, const juce::Array<juce::var>& shape);
+    void finishLoading (const juce::File& originalFile, const juce::String& title, const juce::File& decodedFile, const juce::String& problem, const juce::Array<juce::var>& shape);
 
     juce::AudioFormatManager formats;
     juce::TimeSliceThread readAhead { "Vizual11 track" };
@@ -37,7 +38,7 @@ private:
     juce::AudioBuffer<float> scratch;
     juce::File original, decoded, tempDir;
     juce::CriticalSection fileLock;
-    juce::String error;
+    juce::String error, name;
     juce::Array<juce::var> peaks;           // loudness outline, 0..100, for drawing the song
     bool loading = false;
     juce::ThreadPool pool { 1 };

@@ -7,13 +7,23 @@
 
 struct ExportSettings
 {
+    /** An overlay is a ProRes 4444 MOV you can see through, for video editors. Only offline exports have a choice. */
+    enum class Kind { mp4, gif, overlay };
+
     int width = 1920, height = 1080, fps = 60;
     juce::String encoder = "auto";
     juce::File outputDir, ffmpegOverride;
     double start = 0, length = 0;       // offline: part of the song, in seconds; 0 means to the end
+    double lead = 0;                    // offline: seconds that are drawn before it but not saved, so the picture is already in motion
+    Kind kind = Kind::mp4;
+    bool sound = true;
+    juce::String title, suffix;         // offline: the name of the video, or that of the song if empty, and what follows it
+
+    /** Frames are NV12 for an MP4, and RGBA where every pixel keeps its own colour. */
+    size_t frameBytes() const { return (size_t) width * (size_t) height * (kind == Kind::mp4 ? 3 : 8) / 2; }
 };
 
-/** Turns NV12 frames from the WebView, plus audio, into an MP4.
+/** Turns frames from the WebView, plus audio, into a video.
 
     Live:    the audio clock is the master. Each video frame carries the index it was drawn for;
              gaps are filled by repeating a frame, so picture and sound cannot drift apart.
@@ -28,8 +38,9 @@ public:
     {
         State state = State::idle;
         int session = 0, revision = 0;
-        int width = 0, height = 0, fps = 0, totalFrames = 0;
+        int width = 0, height = 0, fps = 0, totalFrames = 0, leadFrames = 0;
         double progress = 0;
+        double repeated = 0;        // live: how much of the last take shows the frame before it, because drawing was too slow
         juce::String encoder, error;
         juce::File output;          // set when the last export succeeded
     };
@@ -83,16 +94,18 @@ public:
     Status getStatus() const;
     bool isBusy() const { return getStatus().state != State::idle; }
     /** Offline blocks until there is room; live drops instead. False means the export is over. */
-    bool pushFrame (int session, int index, std::vector<char> nv12);
+    bool pushFrame (int session, int index, std::vector<char> pixels);
     std::shared_ptr<const std::vector<float>> getFeatures() const;
 
 private:
     struct Frame { int index; std::vector<char> data; };
 
     void run() override;
+    bool isFree();
     bool begin (const ExportSettings&, bool offline);
     juce::String runLive (const juce::File& exe, const juce::File& work, const juce::File& target);
     juce::String runOffline (const juce::File& exe, const juce::File& work, const juce::File& target);
+    juce::String makeGif (const juce::File& exe, const juce::File& work, const juce::File& frames, const juce::File& target);
     juce::StringArray videoInputArgs() const;
     bool popFrame (Frame&, int timeoutMs);
     template <typename Fn> void updateStatus (Fn&&);

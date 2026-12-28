@@ -31,14 +31,14 @@ void TrackPlayer::addTo (AudioBuffer<float>& buffer)
         buffer.addFrom (ch, 0, scratch, ch, 0, buffer.getNumSamples());
 }
 
-void TrackPlayer::load (const File& file, const File& ffmpegOverride)
+void TrackPlayer::load (const File& file, const File& ffmpegOverride, const String& title)
 {
     if (loading) return;
     loading = true;
     error.clear();
     if (onChange) onChange();
 
-    pool.addJob ([this, file, ffmpegOverride, weak = WeakReference<TrackPlayer> (this)]
+    pool.addJob ([this, file, ffmpegOverride, shown = title.isEmpty() ? file.getFileName() : title, weak = WeakReference<TrackPlayer> (this)]
     {
         String problem;
         auto playable = file;
@@ -70,11 +70,11 @@ void TrackPlayer::load (const File& file, const File& ffmpegOverride)
                 shape.add (roundToInt (jmin (1.0f, peak) * 100.0f));
             }
         }
-        MessageManager::callAsync ([weak, file, playable, problem, shape] { if (weak != nullptr) weak->finishLoading (file, playable, problem, shape); });
+        MessageManager::callAsync ([weak, file, shown, playable, problem, shape] { if (weak != nullptr) weak->finishLoading (file, shown, playable, problem, shape); });
     });
 }
 
-void TrackPlayer::finishLoading (const File& originalFile, const File& decodedFile, const String& problem, const Array<var>& shape)
+void TrackPlayer::finishLoading (const File& originalFile, const String& title, const File& decodedFile, const String& problem, const Array<var>& shape)
 {
     loading = false;
     error = problem;
@@ -89,6 +89,7 @@ void TrackPlayer::finishLoading (const File& originalFile, const File& decodedFi
             if (! readAhead.isThreadRunning()) readAhead.startThread();
             transport.setSource (source.get(), 65536, &readAhead, rate, 2);
             original = originalFile;
+            name = title;
             { const ScopedLock hold (fileLock); decoded = decodedFile; }
             peaks = shape;
         }
@@ -111,7 +112,7 @@ void TrackPlayer::togglePlay()
 var TrackPlayer::toVar() const
 {
     auto* o = new DynamicObject();
-    o->setProperty ("name", source != nullptr ? original.getFileName() : String());
+    o->setProperty ("name", source != nullptr ? name : String());
     o->setProperty ("loading", loading);
     o->setProperty ("error", error);
     o->setProperty ("playing", transport.isPlaying());

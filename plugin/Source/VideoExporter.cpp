@@ -51,9 +51,12 @@ template <typename Fn> void VideoExporter::updateStatus (Fn&& fn)
 VideoExporter::Status VideoExporter::getStatus() const { const std::scoped_lock lock (mutex); return status; }
 std::shared_ptr<const std::vector<float>> VideoExporter::getFeatures() const { const std::scoped_lock lock (mutex); return features; }
 
+/** The page may ask for the next video the moment it hears that the last one is done, while the thread still says goodbye. */
+bool VideoExporter::isFree() { return ! isBusy() && (! isThreadRunning() || waitForThreadToExit (2000)); }
+
 bool VideoExporter::begin (const ExportSettings& s, bool offline)
 {
-    if (isThreadRunning() || isBusy()) return false;
+    if (! isFree()) return false;
     settings = s;
     settings.width  = jlimit (64, 7680, s.width)  / 4 * 4;    // NV12 is packed four pixels per texel
     settings.height = jlimit (64, 7680, s.height) / 2 * 2;
@@ -66,21 +69,28 @@ bool VideoExporter::begin (const ExportSettings& s, bool offline)
     { const std::scoped_lock lock (mutex); queue.clear(); features.reset(); }
     updateStatus ([&] (Status& st)
     {
-        st = { State::preparing, st.session + 1, st.revision, settings.width, settings.height, settings.fps, 0, 0, {}, {}, {} };
+        const Status last = st;
+        st = {};
+        st.state = State::preparing;
+        st.session = last.session + 1;
+        st.revision = last.revision;
+        st.width = settings.width; st.height = settings.height; st.fps = settings.fps;
     });
     return startThread();
 }
 
 bool VideoExporter::startLive (const ExportSettings& s, bool withHost)
 {
-    if (isThreadRunning() || isBusy()) return false;
+    if (! isFree()) return false;
     followHost = withHost;
-    return begin (s, false);
+    auto plain = s;
+    plain.kind = ExportSettings::Kind::mp4;
+    return begin (plain, false);
 }
 
 bool VideoExporter::startOffline (const ExportSettings& s, const File& decoded, const File& original, const AnalyzerSettings& a)
 {
-    if (isThreadRunning()) return false;
+    if (! isFree()) return false;
     decodedTrack = decoded;
     originalTrack = original;
     analyzerSettings = a;
@@ -131,7 +141,7 @@ bool VideoExporter::pushFrame (int session, int index, std::vector<char> data)
     if (offlineMode)
         changed.wait (lock, [&] { return ! active() || queue.size() < 4; });
 
-    if (! active() || data.size() != (size_t) (status.width * status.height * 3 / 2)) return false;
+    if (! active() || data.size() != settings.frameBytes()) return false;
     if (queue.size() < 8) queue.push_back ({ index, std::move (data) });
     lock.unlock();
     changed.notify_all();
@@ -153,9 +163,11 @@ bool VideoExporter::popFrame (Frame& f, int timeoutMs)
 
 StringArray VideoExporter::videoInputArgs() const
 {
-    return { "-f", "rawvideo", "-pix_fmt", "nv12", "-s", String (settings.width) + "x" + String (settings.height),
-             "-r", String (settings.fps), "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-             "-i", "-" };
+    const bool nv12 = settings.kind == ExportSettings::Kind::mp4;
+    StringArray args { "-f", "rawvideo", "-pix_fmt", nv12 ? "nv12" : "rgba", "-s", String (settings.width) + "x" + String (settings.height), "-r", String (settings.fps) };
+    if (nv12) args.addArray (StringArray { "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709" });
+    args.addArray (StringArray { "-i", "-" });
+    return args;
 }
 
 static StringArray outputColourArgs()
@@ -242,12 +254,14 @@ void VideoExporter::run()
         error = "Cannot write to " + settings.outputDir.getFullPathName();
     else
     {
-        settings.encoder = ffmpeg::chooseEncoder (exe, settings.encoder, [this] { return threadShouldExit(); });
+        using Kind = ExportSettings::Kind;
+        settings.encoder = settings.kind == Kind::mp4 ? ffmpeg::chooseEncoder (exe, settings.encoder, [this] { return threadShouldExit(); }) : String (settings.kind == Kind::gif ? "gif" : "prores_ks");
         updateStatus ([&] (Status& s) { s.encoder = settings.encoder; });
-        const auto name = offlineMode ? originalTrack.getFileNameWithoutExtension() : String ("Vizual11 ") + Time::getCurrentTime().formatted ("%Y-%m-%d %H.%M.%S");
-        target = settings.outputDir.getNonexistentChildFile (name, ".mp4");
+        const auto name = offlineMode ? (settings.title.isEmpty() ? originalTrack.getFileNameWithoutExtension() : settings.title) + settings.suffix : String ("Vizual11 ") + Time::getCurrentTime().formatted ("%Y-%m-%d %H.%M.%S");
+        const String extension (settings.kind == Kind::gif ? ".gif" : settings.kind == Kind::overlay ? ".mov" : ".mp4");
+        target = settings.outputDir.getNonexistentChildFile (name, extension);
         // Written under a temporary name in the same folder, so a half-finished file never looks complete.
-        const auto partial = target.getSiblingFile (target.getFileNameWithoutExtension() + ".part.mp4");
+        const auto partial = target.getSiblingFile (target.getFileNameWithoutExtension() + ".part" + extension);
         error = offlineMode ? runOffline (exe, work, partial) : runLive (exe, work, partial);
         audioActive = false;
         if (error.isEmpty() && ! partial.moveFileTo (target)) error = "Could not rename " + partial.getFullPathName();
@@ -307,7 +321,7 @@ String VideoExporter::runLive (const File& exe, const File& work, const File& ta
     updateStatus ([] (Status& s) { s.state = State::recording; });
 
     std::vector<char> current;
-    int next = 0;
+    int next = 0, repeats = 0;
     bool ok = true;
     const auto writeUntil = [&] (int end, const std::vector<char>& picture)
     {
@@ -321,6 +335,7 @@ String VideoExporter::runLive (const File& exe, const File& work, const File& ta
     const auto handle = [&] (Frame& f)
     {
         if (f.index < next) return;
+        if (next > 0) repeats += f.index - next;
         writeUntil (f.index, current.empty() ? f.data : current);
         current = std::move (f.data);
         writeUntil (f.index + 1, current);
@@ -350,7 +365,7 @@ String VideoExporter::runLive (const File& exe, const File& work, const File& ta
     handleReady();
     if (threadShouldExit()) return "Cancelled";
 
-    updateStatus ([] (Status& s) { s.state = State::finalising; });
+    updateStatus ([&] (Status& s) { s.state = State::finalising; s.repeated = (double) repeats / jmax (1, next); });
     writer.reset();
     if (written == 0) return "No audio reached the plugin, so nothing was recorded. Start playback (or enable audio input) first.";
     if (ok && current.empty()) return "The visuals produced no frames.";
@@ -378,14 +393,15 @@ String VideoExporter::runOffline (const File& exe, const File& work, const File&
     const double wanted = settings.length > 0 ? jmin (settings.length, whole) : whole;
     const double start = jlimit (0.0, whole - wanted, settings.start);       // near the end, the part slides back to keep its length
     const auto offset = (int64) (start * sr);
-    const int total = (int) std::ceil (wanted * settings.fps);
-    auto data = std::make_shared<std::vector<float>> ((size_t) total * AnalysisFrame::numFloats);
+    const int total = (int) std::ceil (wanted * settings.fps - 1.0e-4), lead = jlimit (0, 20 * settings.fps, roundToInt (settings.lead * settings.fps));
+    const auto leadSamples = (int64) ((double) lead / settings.fps * sr);
+    auto data = std::make_shared<std::vector<float>> ((size_t) (lead + total) * AnalysisFrame::numFloats);
     AudioAnalyzer analyzer;
     analyzer.prepare (sr);
     analyzer.setSettings (analyzerSettings);
     AudioBuffer<float> block (2, 8192);
     int64 pos = 0;
-    for (int i = 0; i < total; ++i)
+    for (int i = 0; i < lead + total; ++i)
     {
         if (threadShouldExit()) return "Cancelled";
         // One hop ahead, to cancel the analyser's own latency.
@@ -394,7 +410,7 @@ String VideoExporter::runOffline (const File& exe, const File& work, const File&
         {
             const int n = (int) jmin ((int64) block.getNumSamples(), end - pos);
             block.clear();
-            reader->read (&block, 0, n, offset + pos, true, true);   // past the end reads as silence
+            reader->read (&block, 0, n, offset - leadSamples + pos, true, true);   // before the start and past the end is silence
             analyzer.process (block.getReadPointer (0), block.getReadPointer (reader->numChannels > 1 ? 1 : 0), n);
             pos += n;
         }
@@ -402,20 +418,37 @@ String VideoExporter::runOffline (const File& exe, const File& work, const File&
     }
 
     // Step 2: encode frames as they arrive, muxing the original file directly.
-    const auto log = work.getChildFile ("ffmpeg.log");
+    using Kind = ExportSettings::Kind;
+    const auto log = work.getChildFile ("ffmpeg.log"), frames = work.getChildFile ("frames.mkv");
+    const bool sound = settings.sound && settings.kind != Kind::gif;
     StringArray args { exe.getFullPathName(), "-hide_banner", "-loglevel", "error", "-y" };
     args.addArray (videoInputArgs());
-    if (settings.length > 0) args.addArray (StringArray { "-ss", String (start, 6), "-t", String (wanted, 6) });
-    args.addArray (StringArray { "-i", originalTrack.getFullPathName(), "-map", "0:v:0", "-map", "1:a:0" });
-    args.addArray (ffmpeg::encoderArgs (settings.encoder, false));
-    args.addArray (outputColourArgs());
-    args.addArray (audioArgs (sr));
-    args.addArray (StringArray { "-movflags", "+faststart", target.getFullPathName() });
+    if (sound)
+    {
+        if (settings.length > 0) args.addArray (StringArray { "-ss", String (start, 6), "-t", String (wanted, 6) });
+        args.addArray (StringArray { "-i", originalTrack.getFullPathName(), "-map", "0:v:0", "-map", "1:a:0" });
+    }
+    if (settings.kind == Kind::gif) args.addArray (StringArray { "-c:v", "ffv1", "-pix_fmt", "bgr0", frames.getFullPathName() });      // its colours are chosen once all of it is there
+    else if (settings.kind == Kind::overlay)
+    {
+        // A fixed quality near 50 dB. Left to itself, the encoder fills its whole budget, which is three times as much.
+        args.addArray (StringArray { "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "prores_ks", "-profile:v", "4444", "-qscale:v", "11", "-vendor", "apl0", "-alpha_bits", "8", "-pix_fmt", "yuva444p10le" });
+        args.addArray (outputColourArgs());
+        if (sound) args.addArray (StringArray { "-c:a", "pcm_s16le", "-ac", "2" });
+        args.add (target.getFullPathName());
+    }
+    else
+    {
+        args.addArray (ffmpeg::encoderArgs (settings.encoder, false));
+        args.addArray (outputColourArgs());
+        if (sound) args.addArray (audioArgs (sr));
+        args.addArray (StringArray { "-movflags", "+faststart", target.getFullPathName() });
+    }
     PipeProcess encoder;
     if (! encoder.start (args, log)) return "Could not start FFmpeg";
 
     { const std::scoped_lock lock (mutex); features = data; }
-    updateStatus ([&] (Status& s) { s.state = State::rendering; s.totalFrames = total; });
+    updateStatus ([&] (Status& s) { s.state = State::rendering; s.totalFrames = total; s.leadFrames = lead; });
 
     Frame f;
     for (int next = 0; next < total && ! threadShouldExit();)
@@ -430,5 +463,16 @@ String VideoExporter::runOffline (const File& exe, const File& work, const File&
     updateStatus ([] (Status& s) { s.state = State::finalising; });
     if (encoder.wait (30 * 60 * 1000, [this] { return threadShouldExit(); }) != 0)
         return threadShouldExit() ? String ("Cancelled") : "Video encoding failed: " + ffmpeg::logTail (log);
-    return {};
+    return settings.kind == Kind::gif ? makeGif (exe, work, frames, target) : String();
+}
+
+/** A GIF has 256 colours, so the best ones for this picture are found first. */
+String VideoExporter::makeGif (const File& exe, const File& work, const File& frames, const File& target)
+{
+    const auto palette = work.getChildFile ("palette.png");
+    const auto cancelled = [this] { return threadShouldExit(); };
+    String error;
+    const bool ok = ffmpeg::run (exe, { "-i", frames.getFullPathName(), "-vf", "palettegen=reserve_transparent=0:stats_mode=full", palette.getFullPathName() }, error, cancelled)
+        && ffmpeg::run (exe, { "-i", frames.getFullPathName(), "-i", palette.getFullPathName(), "-lavfi", "paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle", "-loop", "0", target.getFullPathName() }, error, cancelled);
+    return ok ? String() : cancelled() ? String ("Cancelled") : "The GIF could not be made: " + error;
 }

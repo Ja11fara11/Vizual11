@@ -121,6 +121,14 @@ void VisualView::timerCallback()
     if (due >= 0) o->setProperty ("rec", due);
     if (processor.transport.known) o->setProperty ("c", Array<var> { processor.transport.bpm.load(), processor.transport.beat.load(), processor.transport.playing.load(), processor.transport.seconds.load() });
     if (processor.track.isLoaded()) o->setProperty ("t", processor.track.getPosition());
+    if (const auto told = processor.parts.read(); told.heard != 0 || sentParts)
+    {
+        sentParts = told.heard != 0;
+        Array<var> q { told.heard };
+        for (auto v : told.level) q.add (fine (v));
+        for (auto v : told.hits) q.add (v);
+        o->setProperty ("q", q);
+    }
     if (role == Role::editor)
     {
         Array<var> midi;
@@ -192,6 +200,7 @@ void VisualView::sendHello()
     m->setProperty ("computerAudio", processor.isStandalone() && ComputerAudio::isSupported);
     m->setProperty ("computerAudioOn", processor.computer.isActive());
     m->setProperty ("spout", SpoutOutput::isSupported);
+    m->setProperty ("tells", processor.parts.getSending());
     m->setProperty ("ffmpeg", ffmpeg::locate (settings.ffmpegOverride).getFullPathName());
     m->setProperty ("outputDir", settings.outputDir.getFullPathName());
     send (m);
@@ -209,6 +218,8 @@ void VisualView::sendExportStatus()
     m->setProperty ("height", s.height);
     m->setProperty ("fps", s.fps);
     m->setProperty ("totalFrames", s.totalFrames);
+    m->setProperty ("lead", s.leadFrames);
+    m->setProperty ("repeated", s.repeated);
     m->setProperty ("progress", s.progress);
     m->setProperty ("encoder", s.encoder);
     m->setProperty ("error", s.error);
@@ -271,13 +282,16 @@ void VisualView::handleMessage (const var& m)
     else if (type == "render" && processor.isStandalone() && processor.track.isLoaded())
     {
         processor.track.stop();
-        processor.exporter.startOffline (processor.exportSettings (m), processor.track.getDecoded(), processor.track.getOriginal(), processor.analyzerSettings());
+        auto settings = processor.exportSettings (m);
+        settings.title = File::createLegalFileName (processor.track.getTitle().upToLastOccurrenceOf (".", false, false));
+        processor.exporter.startOffline (settings, processor.track.getDecoded(), processor.track.getOriginal(), processor.analyzerSettings());
     }
     else if (type == "cancel")       processor.exporter.cancel();
     else if (type == "toggleOutput") processor.toggleOutputWindow();
     else if (type == "seek")         processor.track.seek ((double) m["to"]);
     else if (type == "computerAudio") processor.setComputerAudio ((bool) m["on"]);
     else if (type == "spout")        processor.spout.setActive ((bool) m["on"]);
+    else if (type == "tells")        { processor.parts.setSending ((int) m["part"]); processor.updateHostDisplay (AudioProcessorListener::ChangeDetails().withNonParameterStateChanged (true)); }
     else if (type == "fullscreen" && processor.isStandalone())
     {
         auto& desktop = Desktop::getInstance();

@@ -10,6 +10,8 @@ import { Picture } from './media.js';
 import { PHOTO_MODES } from './scenes/photo.js';
 import { LogoFx } from './logofx.js';
 import { TextLayer, emptyText } from './text.js';
+import { FlashGuard, luma, measure } from './flash.js';
+import { cover } from './capture.js';
 
 const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const pass = (uniforms, fragmentShader) => new FullScreenQuad(new THREE.ShaderMaterial({
@@ -76,8 +78,8 @@ export class Engine {
 
     this.dark = new THREE.DataTexture(new Uint8Array(4), 1, 1);
     this.dark.needsUpdate = true;
-    this.gradePass = pass({ tHdr: { value: null }, tGlow: { value: this.dark }, uHue: { value: 0 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGain: { value: 1 }, uEdges: { value: 0.5 }, uFade: { value: 1 }, uStyle: { value: 0 } }, /* glsl */`
-      varying vec2 vUv; uniform sampler2D tHdr, tGlow; uniform float uHue, uSeed, uAspect, uGain, uEdges, uFade; uniform int uStyle;
+    const finish = { tHdr: { value: null }, tGlow: { value: this.dark }, uHue: { value: 0 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGain: { value: 1 }, uEdges: { value: 0.5 }, uFade: { value: 1 }, uStyle: { value: 0 }, uGrain: { value: 1 } }, grade = /* glsl */`
+      varying vec2 vUv; uniform sampler2D tHdr, tGlow; uniform float uHue, uSeed, uAspect, uGain, uEdges, uFade, uGrain; uniform int uStyle;
       float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
       vec3 pic(vec2 uv) { return texture2D(tHdr, uv).rgb + texture2D(tGlow, uv).rgb; }
@@ -90,11 +92,15 @@ export class Engine {
         else if (uStyle == 2) { vec2 g = p * 7.0, i = floor(g); show = 0.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 k = i + vec2(x, y); show = max(show, smoothstep(0.0, 0.25, max(0.0, f * 1.6 - 0.6 * hash(k)) * 1.6 - length(k + 0.5 - g))); } }
         else if (uStyle == 3) show = smoothstep(0.0, 0.05, f * (far + 0.30) - length(p) - 0.25 * noise(p * 6.0 + 3.0) + 0.0);
         else if (uStyle == 4) show = step(abs(uv.y - 0.5) * 2.0, f);
+        #ifdef MEASURE
+        else if (uStyle == 5) show = f;
+        #else
         else if (uStyle == 5) show = step(hash(floor(gl_FragCoord.xy / 2.0)) * 0.999, f - 0.0005);
+        #endif
         return pic(uv) * show;
       }
-      void main() {
-        vec3 c = max(uFade >= 1.0 ? pic(vUv) : uFade <= 0.0 ? vec3(0.0) : faded(vUv), 0.0) * uGain;
+      vec3 finished(vec2 uv) {
+        vec3 c = max(uFade >= 1.0 ? pic(uv) : uFade <= 0.0 ? vec3(0.0) : faded(uv), 0.0) * uGain;
         if (uHue != 0.0) {
           const vec3 k = vec3(0.57735);
           c = max(c * cos(uHue) + cross(k, c) * sin(uHue) + k * dot(k, c) * (1.0 - cos(uHue)), 0.0);
@@ -102,18 +108,42 @@ export class Engine {
         // Leaves logo colours alone and rolls off only the highlights, desaturating towards white.
         float m = max(c.r, max(c.g, c.b));
         if (m > 0.8) { float t = 0.8 + 0.2 * (1.0 - exp(-(m - 0.8) / 0.8)); c = mix(c * t / m, vec3(t), 0.35 * (1.0 - exp(-(m - 0.8) * 0.4))); }
-        vec2 v = (vUv - 0.5) * vec2(min(uAspect, 1.0), min(1.0 / uAspect, 1.0));
-        c *= 1.0 - 1.1 * uEdges * smoothstep(0.35, 0.85, length(v) * 1.2);
+        vec2 v = (uv - 0.5) * vec2(min(uAspect, 1.0), min(1.0 / uAspect, 1.0));
+        return c * (1.0 - 1.1 * uEdges * smoothstep(0.35, 0.85, length(v) * 1.2));
+      }
+      #ifdef MEASURE
+      ${measure('vec3 c = min(finished(uv), 1.0);')}
+      #else
+      ${luma}
+      uniform sampler2D tGuard;
+      void main() {
+        vec3 c = finished(vUv); vec2 kept = texture2D(tGuard, vUv).rg;          // what the flash guard leaves
+        c = mix(c, vec3(luma(c)), 0.5 * kept.y) * kept.x;
         c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
         // One least-significant bit of noise stops dark gradients from banding in H.264.
-        c += (fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 160.0;
+        c += (fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 160.0 * uGrain;
+        gl_FragColor = vec4(c, 1.0);
+      }
+      #endif`;
+    this.free = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255]), 1, 1);          // nothing held back
+    this.free.needsUpdate = true;
+    this.gradePass = pass({ ...finish, tGuard: { value: this.free } }, grade);
+    this.copyPass = pass({ tPicture: { value: this.picture.texture }, uClear: { value: false } }, /* glsl */`
+      varying vec2 vUv; uniform sampler2D tPicture; uniform bool uClear;
+      ${cover}
+      void main() {
+        vec3 c = texture2D(tPicture, vUv).rgb; vec2 g = floor(gl_FragCoord.xy / 10.0);
+        if (uClear) c += (1.0 - cover(c)) * mix(0.15, 0.21, mod(g.x + g.y, 2.0));          // what will be see-through
         gl_FragColor = vec4(c, 1.0);
       }`);
-    this.copyPass = pass({ tPicture: { value: this.picture.texture } },
-      'varying vec2 vUv; uniform sampler2D tPicture; void main() { gl_FragColor = vec4(texture2D(tPicture, vUv).rgb, 1.0); }');
 
     this.palette = Array.from({ length: 5 }, () => new THREE.Color());
     this.background = new THREE.Color();
+    this.ground = new THREE.Color();
+    /** An overlay lies on other videos: its ground is black, which becomes see-through. `bare` leaves out the scene as well. */
+    this.overlay = this.bare = false;
+    /** The finest noise, against stripes in dark gradients. Files that keep every pixel as it is grow huge with it. */
+    this.grain = true;
     this.shared = {     // uniforms every scene can use
       tLogo: { value: null }, tField: { value: this.field.texture }, tAudio: { value: this.audioTexture },
       uPal: { value: this.palette }, uBg: { value: this.background }, uRes: { value: new THREE.Vector2(4, 4) },
@@ -129,6 +159,8 @@ export class Engine {
     this.text = new TextLayer(this);
     this.effects = new Effects(this);
     this.logoFx = new LogoFx(this);
+    this.guard = parent ? null : new FlashGuard(this);
+    if (this.guard) this.measurePass = pass({ ...finish, uCells: this.guard.shared.uCells, uTaps: this.guard.shared.uTaps }, `#define MEASURE\n${grade}`);
     this.scenes = [];         // built on first use
     this.reset();
   }
@@ -168,7 +200,7 @@ export class Engine {
     this.colours.forEach((h, i) => this.palette[i].set(h));
     this.colours = null;
     const darkest = this.palette.reduce((a, b) => (b.r + b.g + b.b < a.r + a.g + a.b ? b : a));
-    this.background.copy(darkest).multiplyScalar(0.016 / Math.max(0.05, darkest.r + darkest.g + darkest.b));
+    this.ground.copy(darkest).multiplyScalar(0.016 / Math.max(0.05, darkest.r + darkest.g + darkest.b));
   }
 
   /** A scene, ready to draw. The layer gets its own instance, so both can run the same one. */
@@ -271,11 +303,13 @@ export class Engine {
     this.text.reset();
     this.logoFx.reset();
     this.effects.reset();
+    this.guard?.reset();
     this.each((s) => s.reset?.());
   }
 
   render(dt, next) {
     const { audio } = this, { live } = this.motion, { values: base, mods } = this.current(next), hit = this.motion.run(mods, dt, base, audio, this.extras.knobs), r = live.reactivity, u = this.shared;
+    if (this.bare && live.logoOpacity <= 0 && !this.extras.text?.lines?.trim()) live.logoOpacity = 1;          // or there would be nothing at all
     this.time += dt * live.speed;
     if (base.logoSpin || isMoving(mods.logoSpin)) this.spin += dt * live.logoSpin * 2;
     else {                                             // spinning was turned off: settle upright again
@@ -325,12 +359,13 @@ export class Engine {
     // The tunnel's logo is solid geometry, which cannot melt. While an effect is on, the flat one stands in for it.
     const stand = mark && live.scene === 1, seen = u.uOpacity.value;
     if (stand) u.uOpacity.value = 0;
-    let out = this.canvasFor(info, this.hdr, this, 'solid');
-    this.scene(live.scene).render(this.renderer, out, context);
+    this.background.copy(this.ground).multiplyScalar(this.overlay ? 0 : 1);
+    let out = this.bare ? this.empty(this.hdr) : this.canvasFor(info, this.hdr, this, 'solid');
+    if (!this.bare) this.scene(live.scene).render(this.renderer, out, context);
     u.uOpacity.value = seen;
 
-    let logoShown = !info.make.overlay && !stand;
-    if (live.layer > 0 && live.layerOpacity > 0) {
+    let logoShown = !info.make.overlay && !stand && !this.bare;
+    if (live.layer > 0 && live.layerOpacity > 0 && !this.bare) {
       const second = SCENE_INFO[live.layer - 1];
       u.uMode.value = Math.min(live.layerMode, second.modes?.length ?? 1) - 1;
       if (live.scene === 4) context.picture = { first: Math.min(live.layerMode, PHOTO_MODES.length) - 1, second: 0, amount: 0 };       // two pictures: this one keeps to its own mode
@@ -368,14 +403,21 @@ export class Engine {
     g.tGlow.value = this.glow;
     g.uHue.value = THREE.MathUtils.degToRad(live.hue) + this.hueTurn;
     g.uSeed.value = this.frame++ % 1024;
+    g.uGrain.value = this.grain ? 1 : 0;
     g.uAspect.value = this.picture.width / this.picture.height;
     g.uGain.value = live.brightness;
     g.uEdges.value = live.vignette;
     g.uFade.value = live.fade;
     g.uStyle.value = live.fadeStyle;
+    const { guard } = this, watched = guard && (base.flashGuard > 0 || this.exact || this.watching);       // a video is always looked at, even if nothing is held back
+    if (watched) guard.before(dt, base.flashGuard > 0, hit, (target) => { this.renderer.setRenderTarget(target); this.measurePass.render(this.renderer); });
+    g.tGuard.value = watched ? guard.texture : this.free;
     this.renderer.setRenderTarget(this.picture);
     this.gradePass.render(this.renderer);
+    if (watched) guard.after(dt);
   }
+
+  empty(target) { const r = this.renderer; r.setRenderTarget(target); r.setClearColor(0x000000, 1); r.clear(); return target; }
 
   /** The next change of scene glides instead of cutting. */
   dissolve(seconds) { this.wish = seconds; }
@@ -389,6 +431,7 @@ export class Engine {
     r.setViewport(0, 0, width, height);
     r.clear();
     r.setViewport((width - w) >> 1, (height - h) >> 1, w, h);
+    this.copyPass.material.uniforms.uClear.value = this.overlay;
     this.copyPass.render(r);
   }
 }

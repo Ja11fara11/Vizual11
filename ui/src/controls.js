@@ -178,6 +178,13 @@ export function createControls(app, actions, audio) {
   function slider(d, name = plain(d)) {
     const tag = h('small'), badge = () => { tag.textContent = timeline()?.has(d.id) ? 'song' : midi.label(`param:${d.id}`); };
     const context = (e) => targetMenu(e, `param:${d.id}`, d);
+    if (d.type === 'choice' && String(d.options) === 'Off,On') {
+      const row = check(name, values[d.id] > 0, (v) => { keep(d); actions.setParam(d.id, v ? 1 : 0); }, { oncontextmenu: context, 'data-param': d.id }), box = row.querySelector('input');
+      row.firstChild.append(tag);
+      rows[d.id] = { show() { box.checked = values[d.id] > 0; }, badge, track: box };
+      badge();
+      return row;
+    }
     if (d.type === 'choice') {
       const pick = choice(d.name, d.options.map((o, i) => [i, o]), Math.round(values[d.id]), (v) => { keep(d); actions.setParam(d.id, Number(v)); if (['layer', 'time'].includes(d.id)) actions.refresh(); });
       rows[d.id] = { show() { pick.value = Math.round(values[d.id]); }, badge };

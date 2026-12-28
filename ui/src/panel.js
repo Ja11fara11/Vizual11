@@ -2,7 +2,7 @@ import MARK from '../../assets/mark.svg?raw';
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { activeOf, button, check, chips, choice, createControls, field, iconButton, inside, link, openMenu, section, segmented, slide } from './controls.js';
-import { RATIOS, SIZES } from './ratio.js';
+import { GIF, RATIOS, SIZES, TARGETS, parseRatio } from './ratio.js';
 import { KNOBS, SCENES, byId, defs, values } from './params.js';
 import { SCENE_INFO } from './scenes/index.js';
 import { PHOTO_MODES } from './scenes/photo.js';
@@ -144,25 +144,31 @@ export function createPanel(root, app, actions, audio) {
       fold('response', 'Response', sliders(group('Response')), { summary: activeOf(controls, group('Response')) }), fold('listens', 'Listens to', sliders(group('Listens to')), { summary: activeOf(controls, group('Listens to')) })],
 
     Export() {
-      const e = app.doc.export, set = (key) => (v) => { e[key] = v; actions.save(); actions.layout(); showSize(); };
-      const size = h('p.note'), custom = !RATIOS.some(([r]) => r === e.ratio);
-      const showSize = () => { const { width, height } = actions.exportSize(); size.textContent = `${width} × ${height}`; };
-      const pick = (ratio) => { actions.setRatio(ratio); refresh(); }, [cw, ch] = e.ratio.split(':');
+      const e = app.doc.export, alone = app.hello.standalone, { video } = actions, plan = video.plan(), again = () => { actions.save(); actions.layout(); refresh(); }, set = (key) => (v) => { e[key] = v; again(); };
+      const outline = (ratio) => { const r = parseRatio(ratio); return h('i', { style: `width:${24 * Math.min(1, r)}px;height:${24 * Math.min(1, 1 / r)}px` }); };
+      const card = (name, title, on, onclick, ratio, extra) => h('button', { type: 'button', title, 'aria-pressed': on, onclick }, h('span', {}, outline(ratio), extra), name);
+      const custom = !RATIOS.some(([r]) => r === e.ratio), pick = (ratio) => { actions.setRatio(ratio); refresh(); }, [cw, ch] = e.ratio.split(':');
       const number = (value, label) => h('input', { type: 'number', min: 1, max: 9999, value, 'aria-label': label, onchange: () => pick(`${Math.max(1, +wide.value || 16)}:${Math.max(1, +high.value || 9)}`) });
-      const wide = number(cw, 'Ratio width'), high = number(ch, 'Ratio height');
-      showSize();
+      const wide = number(cw, 'Ratio width'), high = number(ch, 'Ratio height'), gif = e.type === 'gif', others = ['16:9', '9:16', '1:1', '4:5'].filter((r) => r !== e.ratio);
+      const setType = (v) => { const was = e.type; e.type = v; if (v === 'gif') Object.assign(e, { size: Math.min(480, e.size), fps: 25, silent: true }); else if (was === 'gif') Object.assign(e, { size: 1080, fps: 30, silent: false }); again(); };
       return [
-        h('div.ratios', { role: 'group', 'aria-label': 'Video shape' }, ...RATIOS.map(([r, use]) => {
-          const [w, hh] = r.split(':').map(Number);
-          return h('button', { type: 'button', title: use, 'aria-pressed': r === e.ratio, onclick: () => pick(r) }, h('span', {}, h('i', { style: `width:${(24 * w) / Math.max(w, hh)}px;height:${(24 * hh) / Math.max(w, hh)}px` })), r);
-        })),
-        field('Custom ratio', h('div.custom', { 'data-on': custom }, wide, ':', high)),
-        field('Resolution', segmented('Resolution', SIZES, () => e.size, set('size'))), size,
-        h('div.links', {}, link('Set up for Reels and TikTok', () => { Object.assign(e, { ratio: '9:16', size: 1080, fps: 30 }); actions.save(); actions.layout(); refresh(); })),
-        field('Frame rate', segmented('Frame rate', [[24, '24'], [30, '30'], [60, '60']], () => e.fps, set('fps'))),
-        field('Encoder', segmented('Encoder', [['auto', 'Auto'], ['libx264', 'Software']], () => e.encoder, set('encoder'))),
-        !app.hello.standalone && check('Start and stop with the DAW', !!e.withHost, set('withHost')),
+        h('div.targets', { role: 'group', 'aria-label': 'Made for' }, ...TARGETS.filter((t) => alone || !t.song).map((t) => card(t.name, t.hint, t === plan.target, () => { video.use(t); again(); }, t.set.ratio, t.loop ? icon('loop') : t.set.type === 'overlay' && h('b')))),
+        h('p.note.size', {}, video.describe()),
+        plan.target?.song && !video.hasSong() && h('p.note', {}, 'Open a song below to make it. Record makes a plain MP4 of what you see.'),
+        alone && e.type === 'mp4' && !plan.limits && h('div.field', {}, h('span', { title: 'One click on Render makes them all, one after another' }, 'Also make'), chips('Also make', others.map((r) => [r, r]), (r) => !!e.also?.includes(r), (r) => { e.also = others.filter((x) => (x === r ? !e.also?.includes(r) : e.also?.includes(x))); actions.save(); refreshExport(); })),
+        e.type === 'overlay' && alone && check('Only the logo and words', !!e.bare, set('bare')), e.type === 'overlay' && alone && h('p.note', {}, 'Everything black becomes see-through. Put the file on a track above your own video. A minute of it takes 1 to 2 GB.'),
+        fold('shape', 'Shape and quality', [
+          h('div.ratios', { role: 'group', 'aria-label': 'Video shape' }, ...RATIOS.map(([r, use]) => card(r, use, r === e.ratio, () => pick(r), r))),
+          field('Custom ratio', h('div.custom', { 'data-on': custom }, wide, ':', high)),
+          field('Resolution', segmented('Resolution', gif ? GIF.sizes : SIZES, () => e.size, set('size'))),
+          field('Frame rate', segmented('Frame rate', gif ? GIF.rates : [[24, '24'], [30, '30'], [60, '60']], () => e.fps, set('fps'))),
+          alone && field('File', segmented('File', [['mp4', 'MP4'], ['gif', 'GIF'], ['overlay', 'See-through', 'A ProRes 4444 film with transparency']], () => e.type, setType)),
+          alone && !gif && check('With the sound', !e.silent, (v) => set('silent')(!v)),
+          e.type === 'mp4' && field('Encoder', segmented('Encoder', [['auto', 'Auto', 'The graphics card, if it can'], ['libx264', 'Software', 'Slower, the same on every computer']], () => e.encoder, set('encoder')))],
+        { folded: true, summary: () => `${e.ratio}, ${SIZES.find(([v]) => v === e.size)?.[1] ?? e.size}, ${e.fps} fps` }),
+        slider(byId.flashGuard), h('p.note', {}, 'Softens large flashes that come faster than three a second, which can trigger seizures in some people. An aid, not a guarantee.'),
         check('Show video frame', e.framing, set('framing')),
+        !alone && check('Start and stop with the DAW', !!e.withHost, set('withHost')),
         h('button.folder', { type: 'button', title: app.hello.outputDir ?? '', onclick: () => send('chooseOutputDir') }, h('span', {}, 'Save to'), h('bdi', {}, (app.hello.outputDir ?? '').split(/[\\/]/).slice(-2).join(' / '))),
         h('div.links', {}, link('Save a still (PNG)', actions.still, { title: 'Shift+S' })),
         app.hello.spout && check('Send to OBS or Resolume (Spout)', !!app.spout, actions.setSpout), app.hello.spout && h('p.note', {}, 'Pick “Vizual11” as a Spout source there. The size above is what they get.'),
@@ -214,7 +220,7 @@ export function createPanel(root, app, actions, audio) {
 
   function refreshExport() {
     if (!dock) return;
-    const x = app.exporting, active = x.state !== 'idle', t = app.track, children = [], song = app.hello.standalone && t.name;
+    const x = app.exporting, { video } = actions, active = x.state !== 'idle' || video.going, t = app.track, children = [], song = video.hasSong(), e = app.doc.export;
     seekBar = null;
     if (native && 'ffmpeg' in app.hello && !app.hello.ffmpeg) children.push(h('p.note', {}, 'Saving video needs FFmpeg, which was not found. ', link('Locate it…', () => send('chooseFFmpeg'))));
     if (app.hello.standalone && !active) {
@@ -224,32 +230,46 @@ export function createPanel(root, app, actions, audio) {
         h('button.link.name', { type: 'button', onclick: () => send('openTrack'), disabled: t.loading, title: t.name ? 'Open another song' : '' }, t.loading ? 'Opening…' : t.name || 'Open a song…'), t.name && clock));
       if (t.name) { const bar = h('canvas.seek', { width: 520, height: 56, 'aria-hidden': true }); seekBar = { bar, clock, key: '' }; bar.onpointerdown = (e) => { bar.setPointerCapture(e.pointerId); bar.onpointermove(e, true); }; bar.onpointermove = (e, down) => { if (down === true || bar.hasPointerCapture(e.pointerId)) send('seek', { to: Math.max(0, Math.min(1, inside(bar, e)[0] / bar.offsetWidth)) * t.length }); }; children.push(bar); }
     }
-    if (x.totalFrames && active) {
-      children.push(h('div.song', {}, h('span.name', { role: 'status' }, x.state === 'rendering' ? `Rendering ${Math.round(x.progress * 100)}%${app.timeLeft ?? ''}` : 'Finishing…'), link('Cancel', actions.cancel)), h('progress', { max: 1, value: x.progress }));
+    if (active && (video.going || x.totalFrames)) {
+      children.push(h('div.song', {}, h('span.name', { role: 'status' }, video.turn, x.state === 'rendering' ? `Rendering ${Math.round(x.progress * 100)}%${app.timeLeft ?? ''}` : x.state === 'finalising' ? 'Finishing…' : 'Preparing…'), link('Cancel', actions.cancel)), h('progress', { max: 1, value: x.state === 'finalising' ? 1 : x.progress ?? 0 }));
     } else {
-      const waiting = x.state === 'recording' && app.doc.export.withHost && !app.hello.standalone && !app.started, off = x.state === 'preparing' || x.state === 'finalising';
+      const waiting = x.state === 'recording' && e.withHost && !app.hello.standalone && !app.started, off = x.state === 'preparing' || x.state === 'finalising';
       const recording = waiting ? 'Waiting for play' : { idle: 'Record', preparing: 'Preparing…', recording: 'Stop and save', finalising: 'Finishing…' }[x.state];
       const record = (main) => h(main ? 'button.rec' : 'button', { type: 'button', onclick: actions.record, disabled: off, 'aria-pressed': x.state === 'recording', title: 'Record what you see and hear, live (R)' }, recording);
       const more = [song && iconButton('lanes', 'Timeline (Z)', actions.toggleTimeline, { 'aria-pressed': !!app.doc.timeline }), iconButton('output', 'Output window (O)', () => send('toggleOutput'), { 'aria-pressed': app.outputOpen })];
       if (song && x.state === 'idle') {
-        children.push(h('div.main', {}, h('button.rec', { type: 'button', onclick: actions.render, title: 'Every frame, perfectly in time, at full quality' }, 'Render video'), record(false), ...more),
-          h('div.song', {}, choice('Part to render', [[0, 'Whole song'], [60, '60 s from here'], [30, '30 s from here'], [15, '15 s from here']], app.part ?? 0, (v) => { app.part = Number(v); }), h('span.note', {}, shape())));
+        const plan = video.plan(), put = (key) => (v) => { e[key] = v; actions.save(); refreshExport(); };
+        children.push(h('div.main', {}, h('button.rec', { type: 'button', onclick: actions.render, title: `${video.describe()}\nEvery frame, perfectly in time` }, plan.button), record(false), ...more),
+          h('div.song.cut', {}, cutChoice(plan, put('cut')), plan.placed ? choice('Where in the song', [['drop', plan.drop.label === 'Drop' ? 'At the drop' : 'At its best part'], ['here', 'From here']], plan.from, put('from')) : h('span.note', {}, video.describe().split(',')[0])));
       } else children.push(h('div.main', {}, record(true), ...more.filter(Boolean)));
     }
-    if (app.saved && !active) children.push(h('div.result', {}, icon('check'), h('span.name', { title: app.saved.file }, app.saved.file.split(/[\\/]/).pop()), link('Show', () => send('reveal')), iconButton('close', 'Dismiss', () => { app.saved = null; refreshExport(); })));
+    if (app.saved && !active) children.push(...result(app.saved));
     dock.replaceChildren(...children);
     if (seekBar) drawSeek(true);
   }
-  const shape = () => { const { width, height, fps } = actions.exportSize(); return `${width} × ${height}, ${fps} fps`; };
+  function cutChoice({ cuts, cut }, set) {
+    const option = ([v, text]) => h('option', { value: v, selected: v === cut }, text), loops = cuts.filter(([v]) => v[0] === 'b');
+    return h('select', { 'aria-label': 'What to render', onchange() { set(this.value); } }, ...cuts.filter(([v]) => v[0] !== 'b').map(option), loops.length && h('optgroup', { label: 'Loops' }, ...loops.map(option)));
+  }
+  /** What came out, and whether anything in it flashes too much. */
+  function result({ files, flash, repeated }) {
+    const name = files.length > 1 ? `${files.length} videos` : files[0].split(/[\\/]/).pop(), slow = repeated > 0.05;
+    return [h('div.result', {}, icon('check'), h('span.name', { title: files.join('\n') }, name), link('Show', () => send('reveal')), iconButton('close', 'Dismiss', () => { app.saved = null; refreshExport(); })),
+      flash?.passed && h('p.note', { title: 'No large area flashes more than three times in any second, measured as WCAG 2.3.1 describes it. This is an aid, not a certificate.' }, 'Flash check passed'),
+      flash && !flash.passed && h('p.note', { role: 'status' }, 'Flashes too fast ', flash.song ? link(`at ${time(flash.at)}`, () => send('seek', { to: flash.at }), { title: 'Go there' }) : `at ${time(flash.at)}`, values.flashGuard ? '. Less Flash or Bloom there helps.' : '. ', !values.flashGuard && link('Turn on Flash Guard', () => { actions.setParam('flashGuard', 1); actions.toast('Flash Guard is on. Render again to use it.'); refresh(); })),
+      slow && h('p.note', {}, `This computer was too slow for ${Math.round(repeated * 100)}% of the frames. ${actions.video.hasSong() ? 'Render video draws every one.' : 'A smaller size helps.'}`)].filter(Boolean);
+  }
   /** The song in small, with where it is. */
   function drawSeek(force) {
-    const { bar, clock } = seekBar, t = app.position, all = app.track.length || 1, x = Math.round((t / all) * 130), key = `${x} ${time(t)}`;
+    const { bar, clock } = seekBar, t = app.position, all = app.track.length || 1, x = Math.round((t / all) * 130), key = `${x} ${time(t)} ${!!app.map}`;
     if (key === seekBar.key && !force) return;
     seekBar.key = key;
     clock.textContent = `${time(t)} / ${time(all)}`;
     const g = bar.getContext('2d'), peaks = app.track.peaks ?? [];
     g.clearRect(0, 0, 520, 56);
     for (let i = 0; i < 130; i++) { const v = (peaks[Math.floor((i / 130) * peaks.length)] ?? 0) / 100, high = Math.max(2, v * 50); g.fillStyle = i <= x ? '#f2f2ee' : '#55554f'; g.fillRect(i * 4, 28 - high / 2, 2.4, high); }
+    const { cut, span } = actions.video.plan();                                         // what “Render” would take
+    if (cut !== 'whole') { g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent'); g.fillRect((span.start / all) * 520, 52, Math.max(4, (span.length / all) * 520), 4); }
   }
 
   let shownTab = '', late = false;
