@@ -1,0 +1,61 @@
+import { SCENES, values } from './params.js';
+import { send } from './bridge.js';
+
+/** Everything that can be done without pointing at it: the source of the shortcuts, the list of them, Find, and what MIDI pads can start.
+    `key` is a letter for the app; in a DAW it needs Shift, because there bare letters play notes. */
+export function createCommands(app, actions, { browser, find, toggleDebug }) {
+  const { looks } = actions, alone = () => app.hello.standalone, song = () => alone() && app.track.name;
+  const list = [
+    ['Look'],
+    { id: 'presets', name: 'Browse presets', key: 'Q', run: () => browser().toggle('presets') },
+    { id: 'variations', name: 'Variations of this look', key: 'J', run: () => browser().toggle('variations') },
+    { id: 'shuffle', name: 'Shuffle', key: 'X', run: () => looks.shuffle() },
+    { id: 'diceScene', name: 'Vary the scene', key: 'N', run: () => looks.diceScene() },
+    { id: 'diceLook', name: 'Vary effects and colours', key: 'L', run: () => looks.diceLook() },
+    { id: 'undo', name: 'Undo', key: 'U', also: 'Ctrl+Z', run: () => actions.undo() },
+    { id: 'redo', name: 'Redo', key: 'Y', also: 'Ctrl+Y', run: () => actions.redo() },
+    { id: 'compare', name: 'Compare with the look before', key: 'B', run: () => looks.swap() },
+    { id: 'savePreset', name: 'Save this look as a preset', also: 'Ctrl+S', run: () => browser().save() },
+    { id: 'previousPreset', name: 'Previous preset', run: () => actions.stepPreset(-1) },
+    { id: 'nextPreset', name: 'Next preset', run: () => actions.stepPreset(1) },
+    { id: 'previousScene', name: 'Previous scene', code: 'ArrowLeft', shows: '←', run: () => actions.goScene(values.scene - 1) },
+    { id: 'nextScene', name: 'Next scene', code: 'ArrowRight', shows: '→', run: () => actions.goScene(values.scene + 1) },
+    ...SCENES.slice(0, 10).map((name, i) => ({ id: `scene${i}`, name: `Scene: ${name}`, code: `Digit${(i + 1) % 10}`, shows: String((i + 1) % 10), quiet: true, run: () => actions.goScene(i) })),
+    { id: 'palettes', name: 'Palettes', key: 'P', run: () => browser().toggle('palettes') },
+    { id: 'effects', name: 'Picture effects', key: 'V', run: () => browser().toggle('effects') },
+    { id: 'logo', name: 'Logo effects', key: 'M', run: () => browser().toggle('logo') },
+    { id: 'camera', name: 'Camera on or off', key: 'C', run: () => actions.useCamera(app.doc.media?.kind !== 'camera') },
+    { id: 'shader', name: 'Shader code', key: 'E', run: () => { if (values.scene !== 14) actions.goScene(14); actions.toggleEditor(); } },
+    { id: 'previousLine', name: 'Previous text line', code: 'BracketLeft', shows: '[', run: () => actions.stepLine(-1) },
+    { id: 'nextLine', name: 'Next text line', code: 'BracketRight', shows: ']', run: () => actions.stepLine(1) },
+    ['Video'],
+    { id: 'record', name: 'Record', key: 'R', run: () => actions.record() },
+    { id: 'render', name: 'Render the song to a video', if: song, run: () => actions.render() },
+    { id: 'still', name: 'Save a still', key: 'S', run: () => actions.still() },
+    { id: 'shape', name: 'Next video shape', key: 'A', run: () => actions.nextRatio() },
+    { id: 'output', name: 'Output window', key: 'O', run: () => send('toggleOutput') },
+    { id: 'fill', name: 'Fill the screen', key: 'F', run: () => send('fullscreen') },
+    { id: 'pause', name: 'Pause the picture', key: 'K', run: () => actions.togglePause() },
+    ['Song'],
+    { id: 'play', name: 'Play or pause the song', code: 'Space', shows: 'Space', bare: true, if: song, run: () => send('play') },
+    { id: 'open', name: 'Open a song', if: alone, run: () => send('openTrack') },
+    { id: 'timeline', name: 'Timeline', key: 'Z', if: alone, run: () => actions.toggleTimeline() },
+    { id: 'tap', name: 'Tap the tempo', key: 'T', run: () => actions.tap() },
+    ['Window'],
+    { id: 'find', name: 'Find anything', also: 'Ctrl+K', code: 'Slash', shows: '/', run: () => find().toggle() },
+    { id: 'panel', name: 'Show or hide the panel', key: 'G', run: () => actions.togglePanel() },
+    { id: 'settings', name: 'Settings', run: () => actions.goPage('settings') },
+    { id: 'help', name: 'All shortcuts', key: 'H', run: () => actions.toggleHelp() },
+    { id: 'debug', name: 'Speed and levels', key: 'D', run: toggleDebug },
+  ];
+  const all = list.filter((c) => c.id), byCode = Object.fromEntries(all.filter((c) => c.key || c.code).map((c) => [c.code ?? `Key${c.key}`, c]));
+  return {
+    list, all,
+    get: (id) => all.find((c) => c.id === id),
+    can: (c) => !c.if || c.if(),
+    run(id) { const c = all.find((x) => x.id === id); if (c && (!c.if || c.if())) c.run(); },
+    forKey: (code) => { const c = byCode[code]; return c && (!c.if || c.if()) ? c : null; },
+    /** How to press it, here: "X", or "Shift+X" in a DAW. */
+    shows: (c) => { const k = c.shows ?? c.key; return [k && (alone() || c.bare ? k : `Shift+${k}`), c.also].filter(Boolean).join('  '); },
+  };
+}

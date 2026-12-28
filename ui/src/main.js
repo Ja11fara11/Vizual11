@@ -3,13 +3,23 @@ import { Engine } from './engine.js';
 import { Capture } from './capture.js';
 import { buildLogo, fromFile } from './logo.js';
 import { FLOATS, audio, clock, fromFeatures, fromMessage, tempoOf } from './audio.js';
-import { SCENES, byId, defs, values } from './params.js';
+import { KNOBS, SCENES, byId, defs, format, parse, values } from './params.js';
 import { api, connect, frameChannel, native, on, role, send } from './bridge.js';
 import { nearestRatio, parseRatio, pixels } from './ratio.js';
-import { createBrowser, createPanel } from './ui.js';
+import { createPanel, tabOf } from './panel.js';
+import { createBrowser } from './browser.js';
+import { createCommands } from './commands.js';
+import { createFind } from './find.js';
+import { closeMenu } from './controls.js';
 import { Preview } from './preview.js';
+import { Miniature } from './miniature.js';
 import { Quality } from './quality.js';
 import { Picture, blobOf, kindOf, store } from './media.js';
+import { PHOTO_MODES } from './scenes/photo.js';
+import { MATERIALS, MOTIONS } from './logofx.js';
+import { SCENE_INFO } from './scenes/index.js';
+import { PALETTES } from './palettes.js';
+import { RATIOS } from './ratio.js';
 import { emptyText, linesOf } from './text.js';
 import { EXAMPLES } from './scenes/custom.js';
 import { PRESETS } from './presets.js';
@@ -21,7 +31,7 @@ import { h } from './dom.js';
 import THUMBS from './thumbs.jpg?inline';
 
 const $ = (id) => document.getElementById(id);
-const stage = $('stage'), canvas = $('view');
+const stage = $('screen'), canvas = $('view');
 const isOutput = role === 'output';
 
 /** What is saved with the project, besides host parameters. */
@@ -113,7 +123,9 @@ function applyPalette() {
 
 async function loadLogo(file) {
   try {
-    app.doc.logo = await fromFile(file);
+    const logo = await fromFile(file);
+    looks.remember('Logo', { with: ['logo', 'look'] });
+    app.doc.logo = logo;
     app.doc.palette = null;                            // a new logo brings its own colours
     await applyLogo();
     applyPalette();
@@ -128,7 +140,7 @@ function change(next, quiet = false) {
   for (const id in next) sent[id] = values[id] = Math.min(byId[id].max, Math.max(byId[id].min, next[id]));
   if (!quiet) { send('params', { values: sent }); panel?.showValues(sent); }
 }
-function touched() { if (!app.edited) { app.edited = true; panel?.refreshQuick(); } }
+function touched() { const first = !app.edited; app.edited = true; if (first) panel?.refreshQuick(); else panel?.refreshTools(); }
 function setParam(id, value) {
   looks.stopGlide(id);
   change({ [id]: value });
@@ -142,7 +154,8 @@ const looks = createLooks(app, {
   async logo() { await applyLogo(); applyPalette(); },
   document(quiet) { applyPalette(); applyExtras(); if (quiet) return; save(); panel?.refresh(); browser?.draw(); },
 });
-let timeline = null, browser = null, lastSlot = 0;
+let timeline = null, browser = null, find = null, lastSlot = 0;
+const taps = [], controlsOf = () => panel.controls;
 function loadSlot(n, quiet = false) {
   if (n === lastSlot) return;
   lastSlot = n;
@@ -151,23 +164,50 @@ function loadSlot(n, quiet = false) {
 }
 const midi = createMidi({
   setParam, toast: (...a) => toast(...a), slot: (n) => { lastSlot = 0; loadSlot(n); }, learned: () => { panel?.showBadges(); },
-  run(kind, id) {
-    if (kind === 'preset') { const p = findPreset(id); if (p) looks.load(p); } else if (kind === 'scene') actions.goScene(Number(id));
-    else ({ shuffle: () => looks.shuffle(), diceScene: looks.diceScene, undo: looks.undo, previousScene: () => actions.goScene(values.scene - 1), nextScene: () => actions.goScene(values.scene + 1), previousLine: () => actions.stepLine(-1), nextLine: () => actions.stepLine(1) })[id]?.();
-  },
+  run(kind, id) { if (kind === 'preset') { const p = findPreset(id); if (p) looks.load(p); } else if (kind === 'scene') actions.goScene(Number(id)); else commands.run(id); },
 });
 
 const showsPicture = () => values.scene === 4 || values.layer === 5;
 const actions = {
-  save, setParam, applyPalette, loadLogo, layout, toast, touched, looks, midi, folders, factory: PRESETS,
+  save, setParam, applyPalette, loadLogo, layout, toast, touched, looks, midi, folders, engine, factory: PRESETS,
   get timeline() { return timeline; },
-  menu(e, target) { e.preventDefault(); midi.learn(target); },
+  get find() { return find; },
+  refresh: () => panel?.refresh(),
+  goPage: (page) => panel.goPage(page),
+  menu: (e, target) => panel.controls.targetMenu(e, target),
+  undo() { const name = looks.undo(); toast(name ? `Undid: ${name}` : 'Nothing to undo.', 1600); },
+  redo() { const name = looks.redo(); toast(name ? `Did again: ${name}` : 'Nothing to redo.', 1600); },
+  /** Changes something saved with the project that is no parameter, as one step that can be undone. */
+  edit(name, change) { looks.remember(name, { id: `own:${name}`, with: ['extras'] }); change(); actions.extrasChanged(); },
+  /** How strongly a knob turns a control, from -1 to 1. Zero takes it off. */
+  linkKnob(i, id, amount, quiet) {
+    looks.remember(controlsOf().knobName(i), { id: `knob:${i}:${id}`, with: ['knobs'] });
+    const knobs = Array.from({ length: KNOBS.length }, (_, n) => ({ name: '', links: {}, ...app.doc.knobs?.[n] })), links = { ...knobs[i].links };
+    if (amount || quiet) links[id] = amount; else delete links[id];
+    knobs[i] = { ...knobs[i], links };
+    app.doc.knobs = knobs;
+    applyExtras(); save();
+    if (!quiet) { panel.refresh(); if (amount) toast(`${controlsOf().plain(byId[id])} is on ${controlsOf().knobName(i)}. You find the knobs under Look.`, 4000); }
+  },
+  nameKnob(i, name) { looks.remember('Knob name', { with: ['knobs'] }); const knobs = Array.from({ length: KNOBS.length }, (_, n) => ({ name: '', links: {}, ...app.doc.knobs?.[n] })); knobs[i] = { ...knobs[i], name }; app.doc.knobs = knobs; applyExtras(); save(); panel.refresh(); },
+  /** The beat by hand, for music whose kicks are hard to hear. */
+  tap() {
+    const now = performance.now() / 1000;
+    if (now - (taps.at(-1) ?? 0) > 2) taps.length = 0;
+    taps.push(now);
+    if (taps.length > 8) taps.shift();
+    if (taps.length < 4) return toast('Keep tapping…', 1500);
+    actions.setTempo((60 * (taps.length - 1)) / (now - taps[0]), true);
+  },
+  setTempo(bpm, quiet) { if (clock.host && !app.track.name) return toast('The tempo comes from your DAW.', 2500); app.tempo = bpm ? Math.min(300, Math.max(30, bpm)) : 0; if (app.tempo) clock.bpm = app.tempo; toast(app.tempo ? `${app.tempo.toFixed(1)} BPM` : 'The tempo follows the music.', 1500); if (!quiet) panel.refresh(); },
+  zoom() { for (const id of ['panel', 'browser', 'timeline', 'find', 'help', 'welcome', 'toast']) $(id).style.zoom = library.ui.zoom ?? 1; layout(); },
+  saveLook: () => browser.save(),
   palette: () => app.doc.palette ?? app.autoPalette,
   logoPalette: () => app.autoPalette,
-  setPalette(colours) { app.doc.palette = colours && [...colours]; applyPalette(); touched(); save(); panel.refresh(); },
+  setPalette(colours) { looks.remember('Colours', { big: true }); app.doc.palette = colours && [...colours]; applyPalette(); touched(); save(); panel.refresh(); },
   extrasChanged() { applyExtras(); touched(); save(); },
-  async setInk(ink) { app.doc.ink = ink; await applyLogo(); applyPalette(); save(); panel.refresh(); },
-  async clearLogo() { app.doc.logo = null; app.doc.palette = null; await applyLogo(); applyPalette(); save(); panel.refresh(); },
+  async setInk(ink) { looks.remember('Ink', { with: ['logo'] }); app.doc.ink = ink; await applyLogo(); applyPalette(); save(); panel.refresh(); },
+  async clearLogo() { looks.remember('Logo', { with: ['logo', 'look'] }); app.doc.logo = null; app.doc.palette = null; await applyLogo(); applyPalette(); save(); panel.refresh(); },
 
   loadPreset: (p) => looks.load(p),
   stepPreset(by) { const all = allPresets(), i = all.findIndex((p) => p.name === app.doc.preset); looks.load(all[i < 0 ? (by > 0 ? 0 : all.length - 1) : (i + by + all.length) % all.length]); },
@@ -189,6 +229,7 @@ const actions = {
   browse: (kind) => browser.toggle(kind),
   hasPicture: () => !!engine.photo.texture,
   get preview() { return (app.preview ??= new Preview(engine)); },
+  get miniature() { return (app.miniature ??= new Miniature(engine)); },
   sourceKey: (kind) => `${kind}:${kind.startsWith('picture') ? app.mediaKey : ''}:${app.doc.logo?.name}:${app.doc.logo?.data?.length}:${app.doc.ink}`,
   /** From the gallery. A new effect starts from its own best amounts, but keeps what is around it. */
   useEffect(kind, index) {
@@ -205,6 +246,7 @@ const actions = {
     toast(`Adding ${file.name}…`, 60000);
     try {
       const item = await store(file);
+      looks.remember(file.name, { with: ['extras', 'look'], big: true });
       if (kind === 'font') app.doc.text.own = item;
       else if (kind === 'model') { app.doc.model = item; if (values.scene !== 13 && values.layer !== 14) change({ scene: 13, mode: 1 }); }
       else { app.doc.media = item; if (kind === 'video') await actions.startClip(item); else if (!showsPicture()) change({ scene: 4, picture: 2, logoOpacity: 0 }); }
@@ -237,9 +279,9 @@ const actions = {
     } catch { toast('GitHub could not be reached.'); }
   },
   useClipShape() { const { photo } = engine; if (!photo.texture) return; actions.setRatio(nearestRatio(photo.aspect)); panel.refresh(); toast(`The video is now ${app.doc.export.ratio}.`, 1500); },
-  clearMedia() { app.doc.media = null; actions.extrasChanged(); panel.refresh(); },
-  clearModel() { app.doc.model = null; actions.extrasChanged(); panel.refresh(); },
-  useCamera(on) { app.doc.media = on ? { kind: 'camera', id: '', name: 'Camera', fit: false } : null; if (on && values.scene !== 4 && values.layer !== 5) change({ scene: 4, picture: 1, logoOpacity: 0, punch: 0.3, split: 0.2 }); actions.extrasChanged(); panel.refresh(); },
+  clearMedia() { actions.edit('Picture', () => { app.doc.media = null; }); panel.refresh(); },
+  clearModel() { actions.edit('Model', () => { app.doc.model = null; }); panel.refresh(); },
+  useCamera(on) { looks.remember('Camera', { with: ['extras', 'look'] }); app.doc.media = on ? { kind: 'camera', id: '', name: 'Camera', fit: false } : null; if (on && values.scene !== 4 && values.layer !== 5) change({ scene: 4, picture: 1, logoOpacity: 0, punch: 0.3, split: 0.2 }); actions.extrasChanged(); panel.refresh(); },
 
   stepLine(by) {
     const t = app.doc.text, n = linesOf(t).length, from = values.textLine || t.on, next = Math.max(0, Math.min(n, from + by));
@@ -251,7 +293,15 @@ const actions = {
   setSpout(on) { app.spout = on; send('spout', { on }); layout(); },
   togglePanel() { app.doc.panel = !app.doc.panel; $('reveal').hidden = true; panel.refresh(); save(); layout(); },
   toggleTimeline() { if (!app.track.name) return toast('Open a song first. The timeline belongs to it.'); app.doc.timeline = !app.doc.timeline; timeline.refresh(); save(); },
-  toggleHelp() { $('help').hidden = !$('help').hidden; },
+  toggleHelp() {
+    const box = $('help');
+    if (!box.hidden) { box.hidden = true; return; }
+    const rows = commands.list.filter((c) => Array.isArray(c) || (commands.can(c) && !c.quiet && commands.shows(c)));
+    box.replaceChildren(h('header', {}, h('h2', {}, 'Keyboard shortcuts'), h('button.link', { type: 'button', onclick: actions.toggleHelp }, 'Close')), h('div.keys', {}, ...rows.flatMap((c) => (Array.isArray(c) ? [h('h3', {}, c[0])] : [h('p', {}, h('span', {}, c.name), h('kbd', {}, commands.shows(c)))])), h('p', {}, h('span', {}, 'First ten scenes'), h('kbd', {}, app.hello.standalone ? '1 to 0' : 'Shift+1 to 0'))),
+      h('p.note', {}, 'On a slider: Shift moves it finely, Enter types a value, double-click puts the default back. Any action can also be put on a MIDI pad: right-click it in Find.'));
+    box.hidden = false;
+    box.querySelector('button').focus();
+  },
   toggleEditor() {
     const box = $('editor');
     box.hidden = !box.hidden;
@@ -301,6 +351,36 @@ const actions = {
   },
   cancel() { send('cancel'); },
 };
+
+const commands = createCommands(app, actions, { browser: () => browser, find: () => find, toggleDebug() { app.debug = !app.debug; $('debug').hidden = !app.debug; } });
+/** Everything Find knows. */
+function findable() {
+  const at = (scene) => SCENE_INFO[scene].modes ?? [];
+  return [
+    ...commands.all.filter((c) => commands.can(c) && !c.quiet && c.id !== 'find').map((c) => ({ key: `do:${c.id}`, name: c.name, kind: 'Action', hint: commands.shows(c), target: `action:${c.id}`, lift: 1, first: ['presets', 'shuffle', 'variations', 'render', 'record', 'timeline'].includes(c.id), run: c.run })),
+    ...allPresets().map((p) => ({ key: `preset:${p.name}`, name: p.name, words: SCENES[p.params.scene ?? 0], kind: 'Preset', target: `preset:${p.name}`, run: () => looks.load(p) })),
+    ...SCENES.flatMap((name, i) => [{ key: `scene:${i}`, name, kind: 'Scene', target: `scene:${i}`, lift: 2, run: () => actions.goScene(i) }, ...(i === 4 ? [] : at(i).map((mode, m) => ({ key: `mode:${i}:${m}`, name: `${name}: ${mode}`, kind: 'Scene', run: () => { looks.remember(`${name}: ${mode}`, { big: true }); change({ scene: i, mode: m + 1 }); touched(); panel.refresh(); save(); } })))]),
+    ...PHOTO_MODES.map((name, i) => ({ key: `picture:${i}`, name, kind: 'Picture effect', run: () => actions.useEffect('picture', i) })),
+    ...MATERIALS.map((name, i) => i && { key: `made:${i}`, name: `Logo made of ${name.toLowerCase()}`, kind: 'Logo effect', run: () => actions.useEffect('logoMaterial', i) }), ...MOTIONS.map((name, i) => i && { key: `moves:${i}`, name: `Logo: ${name}`, kind: 'Logo effect', run: () => actions.useEffect('logoMotion', i) }),
+    ...PALETTES.map((p) => ({ key: `palette:${p.name}`, name: p.name, kind: 'Palette', words: 'colours palette', run: () => actions.setPalette(p.colours) })),
+    ...defs.filter((d) => !['scene', 'picture', 'presetSlot'].includes(d.id)).map((d) => ({ key: `control:${d.id}`, name: d.name, kind: `Control, ${tabOf(d)}`, target: `param:${d.id}`, lift: 1, run: () => panel.reveal(d.id) })),
+    ...RATIOS.map(([r, use]) => ({ key: `shape:${r}`, name: `Video shape ${r}`, words: use, kind: 'Export', run: () => { actions.setRatio(r); panel.refresh(); } })),
+  ].filter(Boolean);
+}
+/** "bloom 80" or "lens style water": sets a control without going there. */
+function setBySaying(text) {
+  const words = text.trim().toLowerCase().split(/\s+/), out = [];
+  for (let n = words.length - 1; n > 0; n--) {
+    const name = words.slice(0, n).join(' '), rest = words.slice(n).join(' ');
+    for (const d of defs) {
+      if (['scene', 'picture', 'presetSlot'].includes(d.id) || !d.name.toLowerCase().split(' ').some((w) => w.startsWith(words[0])) || !name.split(' ').every((w) => d.name.toLowerCase().split(' ').some((x) => x.startsWith(w)))) continue;
+      if (d.type !== 'choice' && !/^[-−]?[\d.,]+ ?(%|°|k|khz|hz|ms|db)?$|^off$/.test(rest)) continue;
+      const v = parse(d, rest);
+      if (v !== null && !out.some((x) => x.key === `control:${d.id}`)) out.push({ key: `control:${d.id}`, name: `${d.name} → ${format(d, v)}`, kind: 'Set', run: () => { looks.remember(d.name, { id: d.id }); setParam(d.id, v); panel.refresh(); toast(`${d.name} is ${format(d, v)}.`, 1800); } });
+    }
+  }
+  return out.slice(0, 6);
+}
 
 // ---------------------------------------------------------------- drawing
 const busy = () => app.exporting.state === 'recording' || app.exporting.state === 'rendering';
@@ -352,7 +432,7 @@ function tick(now) {
     seenKicks = audio.kickCount;
     kickTimes.push(now / 1000);
     if (kickTimes.length > 24) kickTimes.shift();
-    if (!clock.host) clock.bpm = tempoOf(kickTimes) || clock.bpm;
+    if (!clock.host && !app.tempo) clock.bpm = tempoOf(kickTimes) || clock.bpm;
   }
   if (!isOutput) { midi.poll(); if (!busy()) { if (app.track.playing || app.moved) timeline.apply(timeline.position); app.moved = false; } if (app.exporting.state !== 'rendering') looks.tick(dt); }
   if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip()) engine.photo.follow(timeline.position, app.track.playing, app.doc.media, engine.hits);
@@ -445,7 +525,7 @@ on('export', (m) => {
   }
   if (!busy()) { layout(); channel?.close(); channel = null; }
   if (m.state === 'idle' && was.state !== 'idle' && !isOutput) {
-    if (m.output) toast(`Saved ${m.output}`, 6000);
+    if (m.output) { app.saved = { file: m.output }; toast(`Saved ${m.output}`, 6000); }
     else if (m.error && m.error !== 'Cancelled') toast(m.error, 9000);
   }
   panel?.refreshExport();
@@ -498,12 +578,14 @@ stage.addEventListener('pointermove', () => {          // a way back for people 
 });
 
 let toastTimer = 0;
-function toast(text, ms = 5000) {
+/** A short message. `offer` is one thing to do about it: { text, run }. */
+function toast(text, ms = 5000, offer) {
   if (isOutput) return;                                // the output window never shows UI
-  $('toast').textContent = text;
-  $('toast').hidden = false;
+  const box = $('toast');
+  box.replaceChildren(h('span', {}, text), ...(offer ? [h('button.link', { type: 'button', onclick() { box.hidden = true; offer.run(); } }, offer.text)] : []));
+  box.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('toast').hidden = true; }, ms);
+  toastTimer = setTimeout(() => { box.hidden = true; }, ms);
 }
 
 const isAudio = (f) => /^audio\//.test(f.type) || /\.(wav|mp3|flac|aiff?|m4a|ogg)$/i.test(f.name);
@@ -525,32 +607,31 @@ addEventListener('drop', async (e) => {
   try { await api(`track?name=${encodeURIComponent(file.name)}`, file); } catch { toast('This song could not be loaded.'); }
 });
 
-const scenes = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`Digit${(i + 1) % 10}`, () => actions.goScene(i)]));
-const shortcuts = isOutput
-  ? { KeyO: () => send('windowClose'), Escape: () => send('windowClose'), KeyF: () => send('windowFill') }
-  : {
-    ...scenes, KeyG: actions.togglePanel, KeyR: actions.record, KeyO: () => send('toggleOutput'), KeyQ: () => browser.toggle('presets'), KeyP: () => browser.toggle('palettes'), KeyV: () => browser.toggle('effects'), KeyM: () => browser.toggle('logo'), KeyX: () => looks.shuffle(), KeyN: looks.diceScene, KeyL: looks.diceLook,
-    KeyU: looks.undo, KeyB: looks.swap, KeyK: actions.togglePause, KeyS: actions.still, KeyA: actions.nextRatio, KeyC: () => actions.useCamera(app.doc.media?.kind !== 'camera'), KeyZ: actions.toggleTimeline, KeyH: actions.toggleHelp,
-    KeyD: () => { app.debug = !app.debug; $('debug').hidden = !app.debug; }, KeyE: () => { if (values.scene !== 14) actions.goScene(14); actions.toggleEditor(); }, KeyF: () => send('fullscreen'),
-    ArrowLeft: () => actions.goScene(values.scene - 1), ArrowRight: () => actions.goScene(values.scene + 1), BracketLeft: () => actions.stepLine(-1), BracketRight: () => actions.stepLine(1),
-    Escape: () => { if (midi.cancel()) toast('Cancelled.', 900); else if (browser.isOpen) browser.close(); else if (!$('help').hidden) $('help').hidden = true; else if (!$('editor').hidden) $('editor').hidden = true; },
-  };
+const outputKeys = { KeyO: () => send('windowClose'), Escape: () => send('windowClose'), KeyF: () => send('windowFill') };
+/** Escape closes whatever lies on top. */
+function escape() {
+  if (midi.cancel()) return toast('Cancelled.', 900);
+  if (closeMenu()) return;
+  if (find.isOpen) find.close(); else if (!$('help').hidden) $('help').hidden = true; else if (!$('editor').hidden) $('editor').hidden = true; else if (browser.isOpen) browser.close(); else if (panel.page) panel.goPage('');
+}
 
 const typing = (e) => e.target.matches?.('input[type=text], input[type=number], select, textarea');
-const usesArrows = (e) => e.target.matches?.('input[type=range]') && /^(Arrow|Page|Home|End)/.test(e.key);
+const usesArrows = (e) => e.target.matches?.('[role=slider]') && /^(Arrow|Page|Home|End|Enter|Delete|Backspace)/.test(e.key);
 
 function key(e, down) {
   if (e.key === 'Escape' && e.target.matches?.('textarea, input')) e.target.blur();
-  if (e.key === 'Tab' || typing(e) || usesArrows(e)) return;
-  const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-  // In a DAW bare letters play notes, so only Shift+letter is ours. The output window's Esc is always safe.
-  const ours = plain && (e.shiftKey || app.hello.standalone || e.code === 'Escape') && shortcuts[e.code];
-  if (ours) { e.preventDefault(); if (down && !e.repeat) ours(); return; }
-  if (app.hello.standalone) {
-    if (e.code === 'Space' && !isOutput && app.track.name) { e.preventDefault(); if (down && !e.repeat) send('play'); }
-    return;
+  const chord = (e.ctrlKey || e.metaKey) && !e.altKey;
+  if (chord && !isOutput) {
+    const run = { KeyK: () => find.toggle(), KeyF: () => find.toggle(), KeyS: () => browser.save(), ...(!typing(e) && { KeyZ: () => (e.shiftKey ? actions.redo() : actions.undo()), KeyY: actions.redo }) }[e.code];
+    if (run) { e.preventDefault(); if (down && (!e.repeat || /Key[ZY]/.test(e.code))) run(); return; }
   }
-  if (native && plain && !e.shiftKey) { e.preventDefault(); send('hostKey', { code: e.keyCode, down }); }
+  if (e.key === 'Tab' || typing(e) || usesArrows(e)) return;
+  const plain = !e.ctrlKey && !e.metaKey && !e.altKey, alone = app.hello.standalone;
+  // In a DAW bare letters play notes, so only Shift+letter is ours. The output window's Esc is always safe.
+  if (plain && e.code === 'Escape') { e.preventDefault(); if (down && !e.repeat) (isOutput ? outputKeys.Escape : escape)(); return; }
+  const ours = plain && (e.shiftKey || alone) && (isOutput ? outputKeys[e.code] && { run: outputKeys[e.code] } : commands.forKey(e.code));
+  if (ours && !(ours.bare && !alone)) { e.preventDefault(); if (down && !e.repeat) ours.run(); return; }
+  if (!alone && native && plain && !e.shiftKey) { e.preventDefault(); send('hostKey', { code: e.keyCode, down }); }
 }
 addEventListener('keydown', (e) => key(e, true));
 addEventListener('keyup', (e) => key(e, false));
@@ -576,13 +657,11 @@ if (isOutput) {
 if (!isOutput) {
   timeline = createTimeline($('timeline'), app, { change, save, slot: loadSlot, toast, refresh: () => timeline.refresh() });
   panel = createPanel($('panel'), app, actions, audio);
-  browser = createBrowser($('browser'), app, actions, Object.assign(new String(THUMBS), { rows: Math.ceil(PRESETS.length / 6) }));
-  $('help').replaceChildren(h('h2', {}, 'Shortcuts'), h('p.note', {}, 'In a DAW, hold Shift with every letter and number.'), h('dl', {}, ...[
-    ['Q', 'Presets, scenes, palettes'], ['X', 'Shuffle scene and colours'], ['N', 'Vary this scene'], ['L', 'Vary effects and colours'], ['U', 'Undo'], ['B', 'Compare with the look before'], ['← →  1–0', 'Change scene'], ['P', 'Palettes'], ['V', 'Picture effects'], ['M', 'Logo effects'],
-    ['R', 'Record'], ['S', 'Save a still'], ['A', 'Next video shape'], ['O', 'Output window'], ['F', 'Fill the screen (app and output window)'], ['K', 'Pause the picture'], ['C', 'Camera'], ['E', 'Shader code'], ['[  ]', 'Previous, next text line'],
-    ['Space', 'Play the song (app)'], ['Z', 'Timeline (app)'], ['G', 'Show or hide the panel'], ['D', 'Speed and levels'], ['H', 'This list'],
-  ].flatMap(([k, what]) => [h('dt', {}, k), h('dd', {}, what)])), h('button.link', { type: 'button', onclick: actions.toggleHelp }, 'Close'));
+  browser = createBrowser($('browser'), app, actions, { url: URL.createObjectURL(new Blob([Uint8Array.from(atob(THUMBS.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' })), rows: Math.ceil(PRESETS.length / 6) });
+  find = createFind($('find'), { items: findable, answer: setBySaying, recent: () => library.ui.recent ?? [], menu: actions.menu,
+    used(key) { const recent = [key, ...(library.ui.recent ?? []).filter((x) => x !== key)].slice(0, 8); library.ui.recent = recent; changeLibrary((l) => { l.ui.recent = recent; }).catch(() => {}); } });
   await readLibrary();
+  actions.zoom();
 }
 await applyLogo();
 applyPalette();
@@ -592,4 +671,4 @@ layout();
 panel?.refresh();
 requestAnimationFrame(tick);
 setTimeout(() => (window.requestIdleCallback ?? setTimeout)(() => engine.warmUp()), 1500);
-if (import.meta.env.DEV) window.viz = { app, engine, actions, audio, capture, looks, midi, timeline, browser, panel, quality, change, clock, values, defs, byId };
+if (import.meta.env.DEV) window.viz = { commands, find, app, engine, actions, audio, capture, looks, midi, timeline, browser, panel, quality, change, clock, values, defs, byId };

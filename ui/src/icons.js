@@ -31,7 +31,7 @@ const PATHS = {
 };
 export const icon = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('class', `icon ${name}`); s.setAttribute('aria-hidden', 'true');
+  s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('class', `icon i-${name}`); s.setAttribute('aria-hidden', 'true');
   s.innerHTML = `<path d="${PATHS[name]}"/>`;
   return s;
 };

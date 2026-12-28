@@ -74,7 +74,7 @@ export async function buildLogo(source, ink = 'auto') {
 
   const scale = (SIZE * FILL) / Math.max(x1 - x0, y1 - y0);
   const ox = SIZE / 2 - ((x0 + x1) / 2) * scale, oy = SIZE / 2 - ((y0 + y1) / 2) * scale;
-  const canvas = canvasOf(SIZE, SIZE), ctx = canvas.getContext('2d');
+  const canvas = canvasOf(SIZE, SIZE), ctx = canvas.getContext('2d', { willReadFrequently: true });        // reading it back from the graphics card would stop the picture
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(image, ox, oy, image.width * scale, image.height * scale);
 

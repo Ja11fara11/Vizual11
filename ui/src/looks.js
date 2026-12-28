@@ -30,29 +30,33 @@ const anyLogo = () => ({
 /** Every value a look plays with, whether it lists it or not. */
 export const complete = (look) => ({ ...defaults, ...look.params });
 
-/** A relative of a look. `far` runs from 0.1, hardly different, to 1. */
-export function relative(look, far = 0.4) {
+/** A relative of a look. `far` runs from 0.1, hardly different, to 1. `turn` makes sure that a whole family differs in different ways. */
+export function relative(look, far = 0.4, turn = Math.floor(Math.random() * 99)) {
   const p = complete(look), info = SCENE_INFO[p.scene];
   const nudge = (id, spread = 1) => { const d = byId[id]; p[id] = fromUnit(d, toUnit(d, p[id]) + (Math.random() * 2 - 1) * far * 0.6 * spread); };
   for (const id of info.uses) nudge(id, id === 'speed' ? 0.5 : 1);
   nudge('bloom', 0.4);
   if (p.logoOpacity > 0) nudge('logoScale', 0.2);
   let { palette } = look;
-  const ideas = [
-    () => { Object.assign(p, anyMode(p.scene)); },
-    () => { palette = Math.random() < 0.5 && palette ? [...palette.slice(1, 4), palette[0], palette[4]] : anyColours(); },
+  // The first eight are seen at once. The others are better in company.
+  const strong = [
     () => { palette = anyColours(); },
     () => { p.mirror = p.mirror ? maybe(0.4, 0, pick([1, 2, 4, 6, 8])) : pick([1, 2, 3, 4, 6]); },
-    () => { p.lens = p.lens ? 0 : between(0.2, 0.7); p.lensStyle = pick([...byId.lensStyle.options.keys()]); },
-    () => { p.trails = p.trails ? 0 : between(0.2, 0.7); },
-    () => { p.twist = p.twist ? 0 : between(-0.7, 0.7); },
-    () => { p.punch = between(0.1, 0.5); p.sway = maybe(0.4, between(0.2, 0.6), 0); p.split = maybe(0.4, between(0.2, 0.6), 0); },
-    () => { p.time = p.time ? 0 : 1 + Math.floor(Math.random() * 6); },
-    () => { Object.assign(p, anyLogo()); },
+    () => { if (info.modes) Object.assign(p, anyMode(p.scene)); else palette = palette ? [...palette.slice(1, 4), palette[0], palette[4]] : anyColours(); },
+    () => { p.lens = p.lens ? 0 : between(0.35, 0.8); p.lensStyle = pick([...byId.lensStyle.options.keys()]); },
+    () => { p.layer = p.layer ? 0 : pick([4, 6, 8, 12].filter((x) => x !== p.scene + 1)); p.layerMode = 1; p.layerOpacity = between(0.4, 0.8); },
+    () => { Object.assign(p, anyLogo()); p.logoMaterial ||= 1 + Math.floor(Math.random() * (byId.logoMaterial.options.length - 1)); },
+    () => { p.twist = p.twist ? 0 : pick([-1, 1]) * between(0.35, 0.8); },
     () => { p.tiles = p.tiles > 1 ? 1 : pick([2, 3]); },
-    () => { p.layer = p.layer ? 0 : pick([4, 6, 8, 12]); p.layerMode = 1; p.layerOpacity = between(0.3, 0.7); },
+  ], weak = [
+    () => { p.trails = p.trails ? 0 : between(0.3, 0.7); },
+    () => { p.punch = between(0.2, 0.5); p.sway = maybe(0.4, between(0.2, 0.6), 0); p.split = maybe(0.5, between(0.3, 0.6), 0); },
+    () => { p.time = p.time ? 0 : 1 + Math.floor(Math.random() * 6); },
+    () => { p.vignette = between(0, 0.9); p.bloom = between(0.2, 1.4); },
   ];
-  for (let n = far < 0.25 ? 0 : far < 0.6 ? 1 + Math.floor(Math.random() * 2) : 2 + Math.floor(Math.random() * 2); n > 0; n--) ideas.splice(Math.floor(Math.random() * ideas.length), 1)[0]();
+  if (far >= 0.25) strong[turn % strong.length]();
+  if (far >= 0.25 && Math.random() < far) pick(weak)();
+  if (far >= 0.6) { strong[(turn + 3) % strong.length](); if (Math.random() < 0.5) strong[(turn + 5) % strong.length](); }
   return { name: '', params: p, mods: structuredClone(look.mods ?? {}), palette };
 }
 
@@ -169,7 +173,7 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
       app.edited = true; document();
     },
     /** Relatives of the look as it is now. */
-    relatives: (count, far) => { const from = { ...looks.compact(), params: { ...values }, palette: app.doc.palette ?? app.autoPalette }; return Array.from({ length: count }, () => relative(from, far)); },
+    relatives: (count, far) => { const from = { ...looks.compact(), params: { ...values }, palette: app.doc.palette ?? app.autoPalette }; const start = Math.floor(Math.random() * 8); return Array.from({ length: count }, (_, i) => relative(from, far, start + i)); },
 
     setCycle(next) { cycle = { ...cycle, ...next }; since = kicks = 0; lastBar = null; bag = []; ears.reset(); },
     /** Shuffled, and nothing repeats until everything has had its turn. */

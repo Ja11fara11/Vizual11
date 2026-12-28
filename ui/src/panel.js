@@ -1,0 +1,313 @@
+import MARK from '../../assets/mark.svg?raw';
+import { h } from './dom.js';
+import { icon } from './icons.js';
+import { activeOf, button, check, chips, choice, createControls, field, iconButton, link, openMenu, section, segmented, slide } from './controls.js';
+import { RATIOS, SIZES } from './ratio.js';
+import { KNOBS, SCENES, byId, defs, values } from './params.js';
+import { SCENE_INFO } from './scenes/index.js';
+import { PHOTO_MODES } from './scenes/photo.js';
+import { MATERIALS, MOTIONS } from './logofx.js';
+import { EXAMPLES, knobsOf } from './scenes/custom.js';
+import { FONTS, HANDOVERS, LOOKS, linesOf } from './text.js';
+import { changeLibrary, library } from './library.js';
+import { clock } from './audio.js';
+import { native, send } from './bridge.js';
+
+const TABS = ['Look', 'Effects', 'Logo', 'Text', 'Sound', 'Export'];
+/** Where each control is, for Find. */
+const HOME = { Response: 'Sound', 'Listens to': 'Sound', Logo: 'Logo', 'Logo effect': 'Logo', Text: 'Text', Moves: 'Effects', Time: 'Effects', Frame: 'Effects', Lens: 'Effects', Fade: 'Effects', Layer: 'Effects', Safety: 'Export' };
+export const tabOf = (d) => (['trails', 'chaos', 'vignette'].includes(d.id) ? 'Effects' : HOME[d.group] ?? 'Look');
+const time = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+export function createPanel(root, app, actions, audio) {
+  const { looks } = actions, controls = createControls(app, actions, audio), { slider, action, rows } = controls;
+  let meterBars = [], kickLight, meterNote, dock, quick, tempo, tools, seekBar = null, page = '', groups = {};
+
+  const group = (name) => defs.filter((d) => d.group === name);
+  const sliders = (list) => list.map((d) => slider(d));
+  const fold = (id, title, list, options = {}) => (groups[id] = section(id, title, list, options));
+  const modePicker = (id, scene) => { const modes = scene !== 4 && SCENE_INFO[scene]?.modes; return modes && field('Mode', choice('Mode', modes.map((m, i) => [i + 1, m]), Math.min(values[id], modes.length), (v) => { looks.remember('Mode', { id }); actions.setParam(id, Number(v)); })); };
+  const filePicker = (accept, use) => h('input', { type: 'file', accept, hidden: true, onchange() { if (this.files[0]) use(this.files[0]); this.value = ''; } });
+
+  /** ‹ name › with everything there is behind the name. */
+  function stepper({ title, name, what, open, previous, next, after }) {
+    return h('div.stepper', {}, h('button', { type: 'button', 'aria-label': `Previous ${what}`, title: `Previous ${what}`, ...previous }, icon('back')),
+      h('button.title', { type: 'button', title: `See every ${what}`, 'aria-label': `${title ?? what}: ${name}`, onclick: open }, title && h('small', {}, title), h('span', {}, name)), after, h('button', { type: 'button', 'aria-label': `Next ${what}`, title: `Next ${what}`, ...next }, icon('next')));
+  }
+  function effectPicker(kind, names, index, set, title) {
+    const step = (by) => () => set((index + by + names.length) % names.length);
+    return stepper({ title, name: names[index], what: 'effect', open: () => actions.browse(kind), previous: { onclick: step(-1) }, next: { onclick: step(1) } });
+  }
+  const pictureIndex = () => Math.min(PHOTO_MODES.length, Math.round(values.picture) || Math.round(values.scene === 4 ? values.mode : values.layerMode)) - 1;
+
+  /** Things only one scene has. */
+  function sceneExtras() {
+    const uses = (i) => Math.round(values.scene) === i || Math.round(values.layer) === i + 1, out = [];
+    if (uses(4)) {
+      const input = filePicker('image/*,video/mp4,video/quicktime,video/webm', actions.useMedia), m = app.doc.media, edit = (name, fn) => actions.edit(name, () => fn(app.doc.media));
+      out.push(input, h('button.wide', { type: 'button', onclick: () => input.click() }, m?.kind === 'camera' ? 'Camera is on' : m?.name ?? 'Choose a photo or video…'),
+        h('div.links', {}, link(m?.kind === 'camera' ? 'Turn camera off' : 'Use camera', () => actions.useCamera(m?.kind !== 'camera')), m?.kind === 'video' && app.hello.standalone && link('Play its sound', actions.useClipSound, { title: 'Use the sound of this clip as the song' }), m && m.kind !== 'camera' && link('Remove', actions.clearMedia), m && link('Use its shape', actions.useClipShape, { title: 'Give the video the shape of this picture' })));
+      out.push(effectPicker('effects', PHOTO_MODES, pictureIndex(), (i) => actions.useEffect('picture', i), 'Effect'));
+      out.push(effectPicker('effects2', ['None', ...PHOTO_MODES.slice(1)], Math.max(0, Math.round(values.picture2) - 1), (i) => actions.useEffect('picture2', i), 'And on top'));
+      if (values.picture2 > 1) out.push(slider(byId.picture2Amount, 'Top effect amount'));
+      if (m?.kind === 'video') out.push(field('Clip speed', segmented('Clip speed', [[0.5, '½'], [1, '1'], [1.5, '1½'], [2, '2']], () => m.speed ?? 1, (v) => edit('Clip speed', (x) => { x.speed = v; }))), field('Jump cuts', choice('Jump cuts', [[0, 'Off'], [1, 'Every kick'], [2, 'Every 2 kicks'], [4, 'Every 4 kicks'], [8, 'Every 8 kicks'], [16, 'Every 16 kicks']], m.cut ?? 0, (v) => edit('Jump cuts', (x) => { x.cut = Number(v); }))));
+      if (m) {
+        out.push(check('Show the whole picture', !!m.fit, (v) => edit('Whole picture', (x) => { x.fit = v; })));
+        out.push(percent('Before / after wipe', () => app.doc.media?.swipe ?? 1, (v) => { app.doc.media.swipe = v; actions.extrasChanged(); }, 1, 'Wipe'));
+      }
+    }
+    if (uses(13)) {
+      const input = filePicker('.glb,.gltf,.obj,.stl,.fbx,.ply', actions.useMedia);
+      out.push(input, h('button.wide', { type: 'button', onclick: () => input.click() }, app.doc.model?.name ?? 'Choose a 3D model…'), h('div.links', {}, app.doc.model && link('Remove', actions.clearModel)));
+    }
+    if (uses(14)) {
+      out.push(h('button.wide', { type: 'button', onclick: actions.toggleEditor }, 'Edit shader code'));
+      for (const k of knobsOf(app.doc.shader?.code ?? EXAMPLES.Ripples)) {
+        out.push(slide({ name: k.name, get: () => app.doc.shader?.knobs?.[k.id] ?? k.value, set: (v) => { app.doc.shader = { code: EXAMPLES.Ripples, ...app.doc.shader, knobs: { ...app.doc.shader?.knobs, [k.id]: v } }; actions.extrasChanged(); }, reset: () => { delete app.doc.shader?.knobs?.[k.id]; actions.extrasChanged(); }, begin: () => looks.remember(k.name, { id: `shader:${k.id}`, with: ['extras'] }),
+          toU: (v) => (v - k.min) / (k.max - k.min), fromU: (u) => k.min + (k.max - k.min) * u, home: (k.value - k.min) / (k.max - k.min), text: (v) => v.toFixed(2), read: (t) => { const n = parseFloat(t); return Number.isFinite(n) ? Math.min(k.max, Math.max(k.min, n)) : null; } }));
+      }
+    }
+    return out;
+  }
+  /** A slider for something saved with the project that is no parameter. */
+  const percent = (name, get, set, home, undoName = name) => slide({ name, get, set, reset: () => set(home), home, begin: () => looks.remember(undoName, { id: `own:${undoName}`, with: ['extras'] }), toU: (v) => v, fromU: (u) => u, text: (v) => `${Math.round(v * 100)}%`, read: (t) => { const n = parseFloat(t); return Number.isFinite(n) ? Math.min(1, Math.max(0, n / 100)) : null; } });
+
+  const tabs = {
+    Look() {
+      const scene = Math.round(values.scene), info = SCENE_INFO[scene], keep = library.ui.keep ?? { logo: true, effects: true };
+      const colour = ['bloom', 'brightness', 'hue', 'hueDrift'].map((id) => byId[id]);
+      return [
+        stepper({ name: app.doc.preset || 'Choose a preset', what: 'preset', open: () => actions.browse('presets'), previous: { onclick: () => actions.stepPreset(-1) }, next: { onclick: () => actions.stepPreset(1) } }),
+        (quick = h('div.quick', {})), refreshQuick(),
+        h('div.field.keep', {}, h('span', { title: 'What Shuffle may change' }, 'Shuffles'), chips('Shuffle changes', [['scene', 'Scene'], ['colours', 'Colours'], ['logo', 'Logo'], ['effects', 'Effects']], (id) => !(library.ui.keep ?? keep)[id],
+          (id) => { library.ui.keep = { ...(library.ui.keep ?? keep), [id]: !(library.ui.keep ?? keep)[id] }; const now = library.ui.keep; changeLibrary((l) => { l.ui.keep = now; }).catch(() => {}); })),
+        slider(byId.energy),
+        fold('scene', 'Scene', [
+          stepper({ name: SCENES[scene], what: 'scene', open: () => actions.browse('scenes'), previous: { onclick: () => actions.goScene(scene - 1), oncontextmenu: (e) => controls.targetMenu(e, 'action:previousScene') }, next: { onclick: () => actions.goScene(scene + 1), oncontextmenu: (e) => controls.targetMenu(e, 'action:nextScene') } }),
+          modePicker('mode', scene), ...sceneExtras(), ...info.uses.map((id) => slider(byId[id], info.names?.[id]))], { summary: () => SCENES[scene] }),
+        fold('colour', 'Colour', [h('button.palette', { type: 'button', 'aria-label': 'All palettes', title: 'All palettes', onclick: () => actions.browse('palettes') }, ...actions.palette().map((c) => h('i', { style: `background:${c}` }))), ...sliders(colour)], { summary: activeOf(controls, colour) }),
+        fold('knobs', 'Knobs', [h('p.note', {}, 'One knob can turn many controls. Right-click any slider and put it on a knob. Your DAW can automate them, and right-click a knob for MIDI.'), ...KNOBS.map((id, i) => knobRow(id, i))], { folded: true, summary: () => (app.doc.knobs ?? []).map((k, i) => Object.keys(k?.links ?? {}).length && controls.knobName(i)).filter(Boolean).join(', ') }),
+      ];
+    },
+
+    Effects() {
+      const layer = Math.round(values.layer), part = (id, title, list, folded, more = list) => fold(id, title, more.map((d) => (d.nodeType ? d : slider(d))), { folded, summary: activeOf(controls, list) });
+      const finish = ['trails', 'chaos', 'vignette'].map((id) => byId[id]), lapse = [byId.time, ...(values.time > 0 ? [byId.timeAmount] : [])];
+      return [part('moves', 'Moves with the kick', group('Moves')), part('time', 'Time', lapse), part('finish', 'Finish', finish), part('frame', 'Frame', group('Frame'), true), part('lens', 'Lens', group('Lens'), true),
+        part('layer', 'Second scene', [byId.layer], true, [byId.layer, ...(layer ? [modePicker('layerMode', layer - 1), byId.layerOpacity, byId.layerBlend].filter(Boolean) : [])]), part('fade', 'Fade from black', group('Fade'), true)];
+    },
+
+    Logo() {
+      const picker = filePicker('.svg,.png,image/svg+xml,image/png', actions.loadLogo), thumb = h('canvas', { width: 256, height: 256 }), place = group('Logo');
+      actions.drawLogo(thumb);
+      return [picker,
+        h('button.card', { type: 'button', onclick: () => picker.click() }, thumb, h('span', {}, app.doc.logo?.name || 'Drop a PNG or SVG, or click')),
+        h('div.swatches', {}, ...actions.palette().map((c, i) => h('input', {
+          type: 'color', value: c, 'aria-label': `Palette colour ${i + 1}`,
+          oninput() { looks.remember('Colours', { id: 'swatch' }); app.doc.palette = [...actions.palette()]; app.doc.palette[i] = this.value; actions.applyPalette(); actions.touched(); actions.save(); },
+          onchange: () => refresh(),
+        }))),
+        h('div.links', {}, link('Palettes', () => actions.browse('palettes')), app.doc.palette && link('Use logo colours', () => actions.setPalette(null)), app.doc.logo && link('Remove logo', actions.clearLogo)),
+        field('Ink', segmented('Logo ink', [['auto', 'Auto'], ['original', 'Original'], ['light', 'Light']], () => app.doc.ink, actions.setInk)),
+        fold('logoeffects', 'Effects', [
+          effectPicker('logo', MATERIALS, Math.round(values.logoMaterial), (i) => actions.useEffect('logoMaterial', i), 'Made of'), values.logoMaterial > 0 && slider(byId.logoMaterialAmount, 'Amount'),
+          effectPicker('logo2', MOTIONS, Math.round(values.logoMotion), (i) => actions.useEffect('logoMotion', i), 'Moves like'), values.logoMotion > 0 && slider(byId.logoMotionAmount, 'Amount'), (values.logoMaterial > 0 || values.logoMotion > 0) && slider(byId.logoGrain, 'Effect size'),
+          check('Keep clear of effects', app.doc.logoClean !== false, (v) => actions.edit('Keep clear of effects', () => { app.doc.logoClean = v; }))], { summary: () => [values.logoMaterial && MATERIALS[values.logoMaterial], values.logoMotion && MOTIONS[values.logoMotion]].filter(Boolean).join(', ') }),
+        fold('logoplace', 'Place and size', sliders(place), { summary: activeOf(controls, place) })];
+    },
+
+    Text() {
+      const t = app.doc.text, set = (key, name, number) => (v) => { actions.edit(name, () => { t[key] = number ? Number(v) : v; }); if (key === 'look' || key === 'font') refresh(); };
+      const input = filePicker('.ttf,.otf,.woff,.woff2', actions.useMedia), count = h('p.note');
+      const showCount = () => { const n = linesOf(t).length; count.textContent = n ? `Showing ${t.on ? `line ${Math.min(t.on, n)}` : 'nothing'} of ${n}` : 'Your name, a track title or lyrics, one line per row.'; };
+      const place = ['textSize', 'textX', 'textY', 'textRotation', 'textOpacity', 'textLine'].map((id) => byId[id]);
+      showCount();
+      return [input,
+        h('textarea', { rows: 5, value: t.lines, spellcheck: false, placeholder: 'Type your words here', 'aria-label': 'Words', oninput() { looks.remember('Words', { id: 'words', with: ['extras'] }); t.lines = this.value; if (!t.on && t.lines.trim()) t.on = 1; showCount(); actions.extrasChanged(); } }), count,
+        h('div.quick', {}, action('Previous', 'action:previousLine', () => { actions.stepLine(-1); showCount(); }), action('Next line', 'action:nextLine', () => { actions.stepLine(1); showCount(); }), button('Clear', () => { t.on = 0; actions.extrasChanged(); showCount(); })),
+        fold('textstyle', 'Style', [
+          field('Movement', choice('Movement', LOOKS.map((x) => [x, x]), t.look, set('look', 'Movement'))), field('Line change', choice('Line change', HANDOVERS.map((x) => [x, x]), t.handover, set('handover', 'Line change'))),
+          ['Spell', 'Stack'].includes(t.look) && field('Step on', choice('Step on', [[1, 'Every kick'], [2, 'Every 2 kicks'], [4, 'Every 4 kicks']], t.every, set('every', 'Step on', true))),
+          field('Font', choice('Font', [...Object.keys(FONTS).map((x) => [x, x]), ...(t.own ? [['own', t.own.name]] : [])], t.own ? 'own' : t.font, (v) => { actions.edit('Font', () => { if (v !== 'own') { t.own = null; t.font = v; } }); refresh(); })),
+          h('div.links', {}, link('Use your own font…', () => input.click())),
+          field('Weight', segmented('Weight', [[300, 'Light'], [500, 'Medium'], [800, 'Bold']], () => ([300, 500, 800].includes(t.weight) ? t.weight : 800), set('weight', 'Weight', true))),
+          field('Colour', choice('Colour', [['light', 'White'], ...[0, 1, 2, 3, 4].map((i) => [i, `Palette ${i + 1}`])], t.colour, set('colour', 'Text colour'))),
+          check('Keep clear of effects', t.clean, (v) => set('clean', 'Keep clear of effects')(v))], { summary: () => `${t.look}, ${t.own ? t.own.name : t.font}` }),
+        fold('textplace', 'Place and size', [slider(byId.textSize), slider(byId.textX, 'Across'), slider(byId.textY, 'Up and down'), slider(byId.textRotation), slider(byId.textOpacity), slider(byId.textLine, 'Pin to line')], { summary: activeOf(controls, place) })];
+    },
+
+    Sound: () => [app.hello.computerAudio && check('Listen to this computer', !!app.computerAudio, actions.setComputerAudio), app.hello.computerAudio && h('p.note', {}, 'Reacts to anything playing on this computer, such as Spotify or a browser. No cable needed.'),
+      fold('response', 'Response', sliders(group('Response')), { summary: activeOf(controls, group('Response')) }), fold('listens', 'Listens to', sliders(group('Listens to')), { summary: activeOf(controls, group('Listens to')) })],
+
+    Export() {
+      const e = app.doc.export, set = (key) => (v) => { e[key] = v; actions.save(); actions.layout(); showSize(); };
+      const size = h('p.note'), custom = !RATIOS.some(([r]) => r === e.ratio);
+      const showSize = () => { const { width, height } = actions.exportSize(); size.textContent = `${width} × ${height}`; };
+      const pick = (ratio) => { actions.setRatio(ratio); refresh(); }, [cw, ch] = e.ratio.split(':');
+      const number = (value, label) => h('input', { type: 'number', min: 1, max: 9999, value, 'aria-label': label, onchange: () => pick(`${Math.max(1, +wide.value || 16)}:${Math.max(1, +high.value || 9)}`) });
+      const wide = number(cw, 'Ratio width'), high = number(ch, 'Ratio height');
+      showSize();
+      return [
+        h('div.ratios', { role: 'group', 'aria-label': 'Video shape' }, ...RATIOS.map(([r, use]) => {
+          const [w, hh] = r.split(':').map(Number);
+          return h('button', { type: 'button', title: use, 'aria-pressed': r === e.ratio, onclick: () => pick(r) }, h('span', {}, h('i', { style: `width:${(24 * w) / Math.max(w, hh)}px;height:${(24 * hh) / Math.max(w, hh)}px` })), r);
+        })),
+        field('Custom ratio', h('div.custom', { 'data-on': custom }, wide, ':', high)),
+        field('Resolution', segmented('Resolution', SIZES, () => e.size, set('size'))), size,
+        h('div.links', {}, link('Set up for Reels and TikTok', () => { Object.assign(e, { ratio: '9:16', size: 1080, fps: 30 }); actions.save(); actions.layout(); refresh(); })),
+        field('Frame rate', segmented('Frame rate', [[24, '24'], [30, '30'], [60, '60']], () => e.fps, set('fps'))),
+        field('Encoder', segmented('Encoder', [['auto', 'Auto'], ['libx264', 'Software']], () => e.encoder, set('encoder'))),
+        !app.hello.standalone && check('Start and stop with the DAW', !!e.withHost, set('withHost')),
+        check('Show video frame', e.framing, set('framing')),
+        h('button.folder', { type: 'button', title: app.hello.outputDir ?? '', onclick: () => send('chooseOutputDir') }, h('span', {}, 'Save to'), h('bdi', {}, (app.hello.outputDir ?? '').split(/[\\/]/).slice(-2).join(' / '))),
+        h('div.links', {}, link('Save a still (PNG)', actions.still, { title: 'Shift+S' })),
+        app.hello.spout && check('Send to OBS or Resolume (Spout)', !!app.spout, actions.setSpout), app.hello.spout && h('p.note', {}, 'Pick “Vizual11” as a Spout source there. The size above is what they get.'),
+      ];
+    },
+  };
+
+  const pages = {
+    settings: ['Settings', () => [
+      field('Interface size', segmented('Interface size', [[0.9, '90%'], [1, '100%'], [1.15, '115%'], [1.3, '130%']], () => library.ui.zoom ?? 1, (v) => { library.ui.zoom = v; changeLibrary((l) => { l.ui.zoom = v; }).catch(() => {}); actions.zoom(); })),
+      field('Panel side', segmented('Panel side', [['left', 'Left'], ['right', 'Right']], () => app.doc.side ?? 'right', (v) => { app.doc.side = v; actions.save(); refresh(); })),
+      field('Preview', segmented('Preview quality', [['', 'Auto', 'Keeps the picture smooth on this computer'], ['full', 'Full', 'Always every pixel'], [true, 'Light', '30 frames a second, to save power']], () => app.doc.light || '', (v) => { app.doc.light = v; actions.save(); actions.layout(); })),
+      h('p.note', {}, 'Videos are always made at full quality.'),
+      h('div.stack', {}, link('Keyboard shortcuts', actions.toggleHelp), link('Back up presets and MIDI…', actions.backUp), link('Restore a backup…', () => send('loadPreset')), app.newVersion ? link(`Get version ${app.newVersion}`, () => send('downloadPage')) : link('Check for updates', actions.checkForUpdate), link('Hide the panel', actions.togglePanel, { title: 'Bring it back with G, or by moving the mouse' })),
+      app.hello.version && h('p.note', {}, `Vizual11 ${app.hello.version}`)]],
+  };
+
+  /** A knob with a name of its own and the controls it turns. */
+  function knobRow(id, i) {
+    const knob = app.doc.knobs?.[i], links = Object.entries(knob?.links ?? {}), name = h('input.plain', { type: 'text', value: knob?.name ?? '', placeholder: `Knob ${i + 1}`, 'aria-label': `Name of knob ${i + 1}`, maxLength: 24, onchange() { actions.nameKnob(i, this.value.trim()); } });
+    const row = slider(byId[id], controls.knobName(i));
+    row.querySelector('.name').replaceChildren(name);
+    return h('div.knob', {}, row, ...links.map(([to, amount]) => slide({ name: controls.plain(byId[to]), get: () => app.doc.knobs[i].links[to] ?? 0, set: (v) => actions.linkKnob(i, to, v, true), toU: (v) => (v + 1) / 2, fromU: (u) => u * 2 - 1, zero: 0.5, text: (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v * 100))}%`,
+      read: (t) => { const n = parseFloat(t.replace('−', '-')); return Number.isFinite(n) ? Math.min(1, Math.max(-1, n / 100)) : null; }, extra: [iconButton('close', `Take ${controls.plain(byId[to])} off this knob`, () => actions.linkKnob(i, to, 0))], amount })));
+  }
+
+  /** Shuffle and friends, plus Save and Revert once a preset has been changed. */
+  function refreshTools() {
+    if (tools) for (const [b, name, what, keys] of [[tools[0], looks.undoName, 'Undo', 'Ctrl+Z'], [tools[1], looks.redoName, 'Redo', 'Ctrl+Y']]) { b.disabled = !name; b.title = name ? `${what}: ${name} (${keys})` : `Nothing to ${what.toLowerCase()}`; }
+  }
+  function refreshQuick() {
+    refreshTools();
+    if (!quick) return null;
+    const own = library.presets.some((p) => p.name === app.doc.preset);
+    quick.replaceChildren(
+      action('Shuffle', 'action:shuffle', () => looks.shuffle(), { title: 'Something new (X)' }), action('Variations', 'action:variations', () => actions.browse('variations'), { title: 'Relatives of this look to choose from (J)' }),
+      button('A/B', looks.swap, { disabled: !looks.canSwap(), title: 'Compare with the look before (B)' }),
+      ...(app.edited ? [h('div.changed', {}, h('span.note', {}, app.doc.preset ? 'Changed' : 'Not saved yet'), own && link('Update', () => actions.savePreset(app.doc.preset)), link('Save as…', () => actions.saveLook()), app.doc.preset && link('Revert', actions.revert))] : []));
+    return null;
+  }
+
+  function refreshExport() {
+    if (!dock) return;
+    const x = app.exporting, active = x.state !== 'idle', t = app.track, children = [], song = app.hello.standalone && t.name;
+    seekBar = null;
+    if (native && 'ffmpeg' in app.hello && !app.hello.ffmpeg) children.push(h('p.note', {}, 'Saving video needs FFmpeg, which was not found. ', link('Locate it…', () => send('chooseFFmpeg'))));
+    if (app.hello.standalone && !active) {
+      const clock = h('output.time');
+      children.push(h('div.song', {},
+        t.name && h('button.round', { type: 'button', onclick: () => send('play'), 'aria-label': t.playing ? 'Pause' : 'Play', title: 'Space' }, h(t.playing ? 'i.pause' : 'i.play')),
+        h('button.link.name', { type: 'button', onclick: () => send('openTrack'), disabled: t.loading, title: t.name ? 'Open another song' : '' }, t.loading ? 'Opening…' : t.name || 'Open a song…'), t.name && clock));
+      if (t.name) { const bar = h('canvas.seek', { width: 520, height: 56, 'aria-hidden': true }); seekBar = { bar, clock, key: '' }; bar.onpointerdown = (e) => { bar.setPointerCapture(e.pointerId); bar.onpointermove(e, true); }; bar.onpointermove = (e, down) => { if (down === true || bar.hasPointerCapture(e.pointerId)) { const b = bar.getBoundingClientRect(); send('seek', { to: Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * t.length }); } }; children.push(bar); }
+    }
+    if (x.totalFrames && active) {
+      children.push(h('div.song', {}, h('span.name', { role: 'status' }, x.state === 'rendering' ? `Rendering ${Math.round(x.progress * 100)}%${app.timeLeft ?? ''}` : 'Finishing…'), link('Cancel', actions.cancel)), h('progress', { max: 1, value: x.progress }));
+    } else {
+      const waiting = x.state === 'recording' && app.doc.export.withHost && !app.hello.standalone && !app.started, off = x.state === 'preparing' || x.state === 'finalising';
+      const recording = waiting ? 'Waiting for play' : { idle: 'Record', preparing: 'Preparing…', recording: 'Stop and save', finalising: 'Finishing…' }[x.state];
+      const record = (main) => h(main ? 'button.rec' : 'button', { type: 'button', onclick: actions.record, disabled: off, 'aria-pressed': x.state === 'recording', title: 'Record what you see and hear, live (R)' }, recording);
+      const more = [song && iconButton('lanes', 'Timeline (Z)', actions.toggleTimeline, { 'aria-pressed': !!app.doc.timeline }), iconButton('output', 'Output window (O)', () => send('toggleOutput'), { 'aria-pressed': app.outputOpen })];
+      if (song && x.state === 'idle') {
+        children.push(h('div.main', {}, h('button.rec', { type: 'button', onclick: actions.render, title: 'Every frame, perfectly in time, at full quality' }, 'Render video'), record(false), ...more),
+          h('div.song', {}, choice('Part to render', [[0, 'Whole song'], [60, '60 s from here'], [30, '30 s from here'], [15, '15 s from here']], app.part ?? 0, (v) => { app.part = Number(v); }), h('span.note', {}, shape())));
+      } else children.push(h('div.main', {}, record(true), ...more.filter(Boolean)));
+    }
+    if (app.saved && !active) children.push(h('div.result', {}, icon('check'), h('span.name', { title: app.saved.file }, app.saved.file.split(/[\\/]/).pop()), link('Show', () => send('reveal')), iconButton('close', 'Dismiss', () => { app.saved = null; refreshExport(); })));
+    dock.replaceChildren(...children);
+    if (seekBar) drawSeek(true);
+  }
+  const shape = () => { const { width, height, fps } = actions.exportSize(); return `${width} × ${height}, ${fps} fps`; };
+  /** The song in small, with where it is. */
+  function drawSeek(force) {
+    const { bar, clock } = seekBar, t = actions.timeline?.position ?? 0, all = app.track.length || 1, x = Math.round((t / all) * 130), key = `${x} ${time(t)}`;
+    if (key === seekBar.key && !force) return;
+    seekBar.key = key;
+    clock.textContent = `${time(t)} / ${time(all)}`;
+    const g = bar.getContext('2d'), peaks = app.track.peaks ?? [];
+    g.clearRect(0, 0, 520, 56);
+    for (let i = 0; i < 130; i++) { const v = (peaks[Math.floor((i / 130) * peaks.length)] ?? 0) / 100, high = Math.max(2, v * 50); g.fillStyle = i <= x ? '#f2f2ee' : '#55554f'; g.fillRect(i * 4, 28 - high / 2, 2.4, high); }
+  }
+
+  let shownTab = '';
+  function refresh() {
+    root.hidden = !app.doc.panel;
+    document.body.classList.toggle('left', app.doc.side === 'left');
+    const tab = page || (tabs[app.doc.tab] ? app.doc.tab : 'Look'), scroll = shownTab === tab ? root.querySelector('.scroll')?.scrollTop ?? 0 : 0;
+    shownTab = tab;
+    controls.clear();
+    quick = null; groups = {};
+    meterBars = ['Sub', 'Low-mid', 'High-mid', 'Highs'].map(() => h('i'));
+    kickLight = h('b');
+    meterNote = h('div.quiet', { hidden: true });
+    dock = h('footer');
+    tempo = button('', actions.tap, { className: 'tempo', title: 'Tap the beat here (T). Right-click for more.', oncontextmenu: (e) => openMenu(e, [['Tap the beat', actions.tap, { hint: 'T' }], ['Twice as fast', () => actions.setTempo(clock.bpm * 2)], ['Half as fast', () => actions.setTempo(clock.bpm / 2)], ['Follow the music', () => actions.setTempo(0), { on: !app.tempo }]], 'Tempo') });
+    tools = [iconButton('undo', 'Undo', actions.undo), iconButton('redo', 'Redo', actions.redo)];
+
+    root.replaceChildren(
+      h('header', {}, h('h1.mark', { title: 'Vizual11', 'aria-label': 'Vizual11', innerHTML: MARK.replace('0 0 120 120', '20 20 80 80') }), h('div.meters', { 'aria-hidden': true }, kickLight, ...meterBars), tempo,
+        ...tools, iconButton('find', 'Find anything (Ctrl+K)', () => actions.find.toggle()), iconButton('settings', 'Settings', () => actions.goPage(page === 'settings' ? '' : 'settings'), { 'aria-pressed': page === 'settings' })),
+      page ? h('nav.page', {}, iconButton('back', 'Back', () => actions.goPage('')), h('h2', {}, pages[page][0])) : h('nav', { role: 'group', 'aria-label': 'Sections' }, ...TABS.map((name) => button(name, () => { app.doc.tab = name; actions.save(); refresh(); }, { 'aria-pressed': name === tab }))),
+      h('div.scroll', {}, meterNote, ...(page ? pages[page][1]() : tabs[tab]()).filter(Boolean)), dock);
+    root.querySelector('.scroll').scrollTop = scroll;
+    refreshQuick();
+    refreshExport();
+  }
+
+  // Buttons must not keep focus, or the space bar would press them again instead of reaching the host.
+  root.addEventListener('click', (e) => { if (e.detail > 0) e.target.closest('button')?.blur(); });
+
+  let lastSound = performance.now();
+  return {
+    refresh, refreshExport, refreshQuick, refreshTools, controls,
+    get page() { return page; },
+    goPage(next) { page = next; if (!app.doc.panel) { app.doc.panel = true; actions.layout(); } refresh(); },
+    /** Brings one control into view and gives it the keyboard. */
+    reveal(id) {
+      const d = byId[id];
+      page = ''; app.doc.tab = tabOf(d); app.doc.panel = true; actions.save(); refresh(); actions.layout();
+      const row = root.querySelector(`[data-param="${id}"]`);
+      if (!row) return actions.toast(`${d.name} does nothing in this scene.`);
+      groups[row.closest('.group')?.dataset.group]?.open();
+      row.scrollIntoView({ block: 'center' });
+      row.classList.add('found'); setTimeout(() => row.classList.remove('found'), 1600);
+      (rows[id]?.track ?? row.querySelector('select'))?.focus({ preventScroll: true });
+    },
+    showValues(changed) {
+      for (const id in changed) rows[id]?.show();
+      const has = (...ids) => ids.some((id) => id in changed);
+      if (page) return;
+      if ((has('scene', 'picture', 'picture2') && shownTab === 'Look') || (has('logoMaterial', 'logoMotion') && shownTab === 'Logo') || (has('time') && shownTab === 'Effects') || (has('layer') && shownTab !== 'Logo')) { if (!root.contains(document.activeElement) || !document.activeElement.matches('input, textarea, [role=slider]')) refresh(); }
+    },
+    showBadges() { for (const id in rows) rows[id].badge?.(); },
+    meters() {
+      if (root.hidden || !meterBars.length) return;
+      audio.bands.forEach((v, i) => meterBars[i].style.setProperty('--v', v));
+      kickLight.style.opacity = 0.15 + 0.85 * audio.kick;
+      const bpm = clock.bpm ? String(Math.round(clock.bpm)) : '–';
+      if (tempo.textContent !== bpm) tempo.textContent = bpm;
+      tempo.classList.toggle('own', !!app.tempo);
+      controls.tick();
+      if (seekBar) drawSeek();
+      const now = performance.now();
+      if (audio.peak > 0.001) lastSound = now;
+      const quiet = now - lastSound > 3000 && app.exporting.state !== 'rendering';
+      if (meterNote.hidden === quiet) {
+        meterNote.hidden = !quiet;
+        if (quiet) meterNote.replaceChildren(h('p', {}, !app.hello.standalone ? 'No sound yet. Press play in your DAW.' : app.computerAudio ? 'No sound yet. Play something on this computer.' : app.track.name && !app.track.playing ? 'The song is paused.' : 'No sound yet.'),
+          ...(app.hello.standalone && !app.computerAudio ? [h('div.links', {}, app.track.name ? link('Play', () => send('play')) : link('Open a song…', () => send('openTrack')), app.hello.computerAudio && link('Listen to this computer', () => { actions.setComputerAudio(true); refresh(); }))] : []));
+      }
+    },
+  };
+}
