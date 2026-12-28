@@ -3,11 +3,12 @@ import { Engine } from './engine.js';
 import { Capture } from './capture.js';
 import { buildLogo, fromFile } from './logo.js';
 import { FLOATS, audio, clock, fromFeatures, fromMessage, tempoOf } from './audio.js';
-import { SCENES, byId, values } from './params.js';
+import { SCENES, byId, defs, values } from './params.js';
 import { api, connect, frameChannel, native, on, role, send } from './bridge.js';
 import { nearestRatio, parseRatio, pixels } from './ratio.js';
 import { createBrowser, createPanel } from './ui.js';
 import { Preview } from './preview.js';
+import { Quality } from './quality.js';
 import { Picture, blobOf, kindOf, store } from './media.js';
 import { emptyText, linesOf } from './text.js';
 import { EXAMPLES } from './scenes/custom.js';
@@ -268,7 +269,9 @@ const actions = {
     if (busy()) return toast('Stop the recording first.');
     const { width, height } = actions.exportSize(), before = [engine.picture.width, engine.picture.height];
     engine.setSize(width, height);
+    engine.exact = true;
     for (let i = 0; i < 12; i++) engine.render(1 / 60, app.doc.mods);             // lets trails and feedback build up again
+    engine.exact = false;
     const px = new Uint8ClampedArray(width * height * 4), flipped = new Uint8ClampedArray(px.length), row = width * 4;
     engine.renderer.readRenderTargetPixels(engine.picture, 0, 0, width, height, px);
     engine.setSize(...before);
@@ -311,11 +314,12 @@ function layout() {
     engine.setSize(Math.max(16, Math.round(width * s)), Math.max(16, Math.round(height * s)));
   } else engine.setSize(w, h);
   if (sendsSpout()) engine.setSize(width, height);           // receivers get the export size, not the window's
-  else if (app.doc.light && Math.min(engine.picture.width, engine.picture.height) > 720) {
-    const s = 720 / Math.min(engine.picture.width, engine.picture.height);
-    engine.setSize(Math.round(engine.picture.width * s), Math.round(engine.picture.height * s));
+  else {
+    const { width, height } = engine.picture, s = app.doc.light === true ? Math.min(1, 720 / Math.min(width, height)) : app.doc.light === 'full' ? 1 : quality.scale;
+    if (s < 1) engine.setSize(Math.round(width * s), Math.round(height * s));
   }
 }
+const quality = new Quality(engine.renderer, layout);
 /** One window sends: the output window when it is open, otherwise this one. */
 const sendsSpout = () => app.spout && (isOutput || !app.outputOpen);
 let spoutChannel = null, spoutBusy = 0;
@@ -339,7 +343,7 @@ let seenKicks = 0;
 function tick(now) {
   requestAnimationFrame(tick);
   const passed = (now - last) / 1000;
-  if (app.doc.light && !busy() && passed < 1 / 31) return;
+  if (app.doc.light === true && !busy() && passed < 1 / 31) return;
   const dt = Math.min(0.1, passed);
   last = now;
   fps += (1 / Math.max(0.001, passed) - fps) * 0.05;
@@ -353,8 +357,8 @@ function tick(now) {
   if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip()) engine.photo.follow(timeline.position, app.track.playing, app.doc.media, engine.hits);
   else if (app.doc.media?.kind === 'video' && app.exporting.state !== 'rendering' && !(isOutput && app.doc.media.song)) engine.photo.wander(app.doc.media, engine.hits);
   if (!busy() && !app.paused) {
-    engine.render(dt, app.doc.mods);
-    engine.present(canvas.width, canvas.height);
+    const draw = () => { engine.render(dt, app.doc.mods); engine.present(canvas.width, canvas.height); };
+    if (app.doc.light || sendsSpout() || engine.waiting) draw(); else quality.frame([values.scene, values.mode, values.layer, values.time, values.logoMaterial, values.logoMotion].join(), passed * 1000, draw);
     if (sendsSpout() && native) sendSpout();
   }
   panel?.meters();
@@ -395,6 +399,7 @@ async function renderOffline({ session, fps, totalFrames }) {
     const live = { ...clock };
     Object.assign(clock, { bpm: tempoOf(kicks) || 120, playing: false });
     const usesPhoto = () => engine.photo.video && (values.scene === 4 || values.layer === 5 || values.logoMaterial === 7);
+    engine.exact = true;
     engine.reset();
     // A few frames are in flight at once, which hides the latency of reading back and sending.
     const flight = [];
@@ -423,7 +428,7 @@ async function renderOffline({ session, fps, totalFrames }) {
   } catch (e) {
     toast(`Render stopped: ${e.message}`);
     send('cancel');
-  }
+  } finally { engine.exact = false; }
 }
 
 on('export', (m) => {
@@ -585,4 +590,5 @@ await loadDocument().catch(() => {});
 layout();
 panel?.refresh();
 requestAnimationFrame(tick);
-if (import.meta.env.DEV) window.viz = { app, engine, actions, audio, capture, looks, midi, timeline, browser, change, clock };
+setTimeout(() => (window.requestIdleCallback ?? setTimeout)(() => engine.warmUp()), 1500);
+if (import.meta.env.DEV) window.viz = { app, engine, actions, audio, capture, looks, midi, timeline, browser, panel, quality, change, clock, values, defs, byId };

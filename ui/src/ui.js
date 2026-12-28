@@ -248,7 +248,7 @@ export function createPanel(root, app, actions, audio) {
         app.hello.spout && check('Send to OBS or Resolume (Spout)', !!app.spout, actions.setSpout), app.hello.spout && h('p.note', {}, 'Pick “Vizual11” as a Spout source there. The size above is what they get.'),
         heading('This window'),
         field('Panel side', segmented('Panel side', [['left', 'Left'], ['right', 'Right']], () => app.doc.side ?? 'right', (v) => { app.doc.side = v; actions.save(); refresh(); })),
-        check('Lighter preview (30 fps, 720p)', !!app.doc.light, (v) => { app.doc.light = v; actions.save(); actions.layout(); }),
+        field('Preview', segmented('Preview quality', [['', 'Auto'], ['full', 'Full'], [true, 'Light']], () => app.doc.light || '', (v) => { app.doc.light = v; actions.save(); actions.layout(); })),
         h('div.links', {}, link('All shortcuts', actions.toggleHelp), app.newVersion ? link(`Get version ${app.newVersion}`, () => send('downloadPage')) : link('Check for updates', actions.checkForUpdate)),
       ];
     },

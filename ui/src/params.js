@@ -20,14 +20,14 @@ export function resetModulation() {
 }
 
 /** Advances every "Move with" envelope and writes the results to `live`. Returns true on a kick. */
-export function modulate(mods, dt, time = 0) {
+export function modulate(mods, dt, time = 0, from = values) {
   const hit = lastKick >= 0 && audio.kickCount !== lastKick;
   lastKick = audio.kickCount;
   const ms = dt * 1000;
 
   for (const d of defs) {           // `reactivity` comes before everything it scales
     const m = d.mod && mods[d.id];
-    let v = values[d.id];
+    let v = from[d.id];
     if (m && m.source !== 'off') {
       const e = (envelopes[d.id] ??= { v: 0, rising: false });
       if (m.source === 'kick') {

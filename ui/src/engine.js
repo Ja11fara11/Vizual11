@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { audio, SPECTRUM, WAVE } from './audio.js';
 import { live, modulate, resetModulation, values } from './params.js';
 import { SCENE_INFO } from './scenes/index.js';
@@ -14,6 +15,30 @@ const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = ve
 const pass = (uniforms, fragmentShader) => new FullScreenQuad(new THREE.ShaderMaterial({
   uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
 }));
+const half = { type: THREE.HalfFloatType, depthBuffer: false };
+/** Which programs a look runs on: these as they are, and the rest by whether they are used at all. */
+const PICKS = ['scene', 'mode', 'layer', 'layerMode', 'picture', 'picture2', 'logoMaterial', 'logoMotion', 'logoBlend', 'time', 'symmetry'];
+const MOVES = ['shake', 'punch', 'sway', 'buzz', 'split', 'flash'], WARPS = ['mirror', 'twist', 'slice', 'chaos', 'lens', 'spin'];
+const AMOUNTS = [...MOVES, ...WARPS, 'layerOpacity', 'picture2Amount', 'logoMaterialAmount', 'logoMotionAmount', 'timeAmount', 'trails'];
+
+/** three's bloom without its last step: the final pass adds the light itself, which saves a draw over the whole picture. */
+class Glow extends UnrealBloomPass {
+  render(renderer, input) {
+    this.quad ??= new FullScreenQuad(null);
+    const draw = (material, target, uniforms) => {
+      for (const k in uniforms) material.uniforms[k].value = uniforms[k];
+      this.quad.material = material; renderer.setRenderTarget(target); this.quad.render(renderer);
+      return target.texture;
+    };
+    const { renderTargetsHorizontal: across, renderTargetsVertical: down } = this;
+    let texture = draw(this.materialHighPassFilter, this.renderTargetBright, { tDiffuse: input.texture });
+    this.separableBlurMaterials.forEach((blur, i) => {
+      texture = draw(blur, across[i], { colorTexture: texture, direction: UnrealBloomPass.BlurDirectionX });
+      texture = draw(blur, down[i], { colorTexture: texture, direction: UnrealBloomPass.BlurDirectionY });
+    });
+    return draw(this.compositeMaterial, across[0], { bloomStrength: this.strength, bloomRadius: this.radius });
+  }
+}
 
 /** Owns the renderer. Time only moves through render(dt), so the same inputs give the same frames. */
 export class Engine {
@@ -22,11 +47,10 @@ export class Engine {
     this.renderer.autoClear = false;
     this.renderer.toneMapping = THREE.NoToneMapping;
 
-    const half = { type: THREE.HalfFloatType };
-    this.hdr = new THREE.WebGLRenderTarget(4, 4, { ...half, samples: 4 });
+    this.hdr = new THREE.WebGLRenderTarget(4, 4, half);
     this.picture = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });     // sRGB-encoded, what you see and export
-    this.field = new THREE.WebGLRenderTarget(512, 512, { ...half, depthBuffer: false });
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 1, 0.55, 0.62);
+    this.field = new THREE.WebGLRenderTarget(512, 512, half);
+    this.bloom = new Glow(new THREE.Vector2(4, 4), 1, 0.55, 0.62);
 
     this.audioData = new Uint16Array(WAVE * 2);
     this.audioTexture = new THREE.DataTexture(this.audioData, WAVE, 2, THREE.RedFormat, THREE.HalfFloatType);
@@ -45,24 +69,27 @@ export class Engine {
       }
       void main() { gl_FragColor = vec4(blur(0.018, 2.0), blur(0.11, 4.0), 0.0, 1.0); }`);
 
-    this.gradePass = pass({ tHdr: { value: null }, uHue: { value: 0 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGain: { value: 1 }, uEdges: { value: 0.5 }, uFade: { value: 1 }, uStyle: { value: 0 } }, /* glsl */`
-      varying vec2 vUv; uniform sampler2D tHdr; uniform float uHue, uSeed, uAspect, uGain, uEdges, uFade; uniform int uStyle;
+    this.dark = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    this.dark.needsUpdate = true;
+    this.gradePass = pass({ tHdr: { value: null }, tGlow: { value: this.dark }, uHue: { value: 0 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGain: { value: 1 }, uEdges: { value: 0.5 }, uFade: { value: 1 }, uStyle: { value: 0 } }, /* glsl */`
+      varying vec2 vUv; uniform sampler2D tHdr, tGlow; uniform float uHue, uSeed, uAspect, uGain, uEdges, uFade; uniform int uStyle;
       float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+      vec3 pic(vec2 uv) { return texture2D(tHdr, uv).rgb + texture2D(tGlow, uv).rgb; }
       // How much of the picture shows while it fades in. Every style ends at exactly 0 and 1.
       vec3 faded(vec2 uv) {
         vec2 p = (uv - 0.5) * vec2(max(uAspect, 1.0), max(1.0 / uAspect, 1.0)); float f = uFade, far = 0.5 * length(vec2(max(uAspect, 1.0), max(1.0 / uAspect, 1.0))), show = f;
-        if (uStyle == 6) { vec3 s = vec3(0.0); for (int i = 0; i < 40; i++) { float a = float(i) * 2.4, r = (1.0 - f) * 0.09 * sqrt(float(i) / 40.0); s += texture2D(tHdr, uv + r * vec2(cos(a) / uAspect, sin(a))).rgb; } return s / 40.0 * smoothstep(0.0, 0.6, f); }
-        if (uStyle == 7) { float n = mix(6.0, 180.0, f * f); vec2 g = vec2(n * uAspect, n); return texture2D(tHdr, (floor(uv * g) + 0.5) / g).rgb * smoothstep(0.0, 0.4, f); }
+        if (uStyle == 6) { vec3 s = vec3(0.0); for (int i = 0; i < 40; i++) { float a = float(i) * 2.4, r = (1.0 - f) * 0.09 * sqrt(float(i) / 40.0); s += pic(uv + r * vec2(cos(a) / uAspect, sin(a))); } return s / 40.0 * smoothstep(0.0, 0.6, f); }
+        if (uStyle == 7) { float n = mix(6.0, 180.0, f * f); vec2 g = vec2(n * uAspect, n); return pic((floor(uv * g) + 0.5) / g) * smoothstep(0.0, 0.4, f); }
         if (uStyle == 1) show = smoothstep(0.0, 0.12, f * (far + 0.12) - length(p));
         else if (uStyle == 2) { vec2 g = p * 7.0, i = floor(g); show = 0.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 k = i + vec2(x, y); show = max(show, smoothstep(0.0, 0.25, max(0.0, f * 1.6 - 0.6 * hash(k)) * 1.6 - length(k + 0.5 - g))); } }
         else if (uStyle == 3) show = smoothstep(0.0, 0.05, f * (far + 0.30) - length(p) - 0.25 * noise(p * 6.0 + 3.0) + 0.0);
         else if (uStyle == 4) show = step(abs(uv.y - 0.5) * 2.0, f);
         else if (uStyle == 5) show = step(hash(floor(gl_FragCoord.xy / 2.0)) * 0.999, f - 0.0005);
-        return texture2D(tHdr, uv).rgb * show;
+        return pic(uv) * show;
       }
       void main() {
-        vec3 c = max(uFade >= 1.0 ? texture2D(tHdr, vUv).rgb : uFade <= 0.0 ? vec3(0.0) : faded(vUv), 0.0) * uGain;
+        vec3 c = max(uFade >= 1.0 ? pic(vUv) : uFade <= 0.0 ? vec3(0.0) : faded(vUv), 0.0) * uGain;
         if (uHue != 0.0) {
           const vec3 k = vec3(0.57735);
           c = max(c * cos(uHue) + cross(k, c) * sin(uHue) + k * dot(k, c) * (1.0 - cos(uHue)), 0.0);
@@ -104,6 +131,7 @@ export class Engine {
   setSize(w, h) {
     if (this.picture.width === w && this.picture.height === h) return;
     this.hdr.setSize(w, h);
+    this.solid?.setSize(w, h);
     this.picture.setSize(w, h);
     this.bloom.setSize(w, h);
     this.shared.uRes.value.set(w, h);
@@ -130,8 +158,10 @@ export class Engine {
     this.changed = room !== 1;
   }
 
-  setPalette(hex) {
-    hex.forEach((h, i) => this.palette[i].set(h));
+  setPalette(hex) { this.colours = hex; if (!this.before) this.paint(); }
+  paint() {
+    this.colours.forEach((h, i) => this.palette[i].set(h));
+    this.colours = null;
     const darkest = this.palette.reduce((a, b) => (b.r + b.g + b.b < a.r + a.g + a.b ? b : a));
     this.background.copy(darkest).multiplyScalar(0.016 / Math.max(0.05, darkest.r + darkest.g + darkest.b));
   }
@@ -148,6 +178,77 @@ export class Engine {
     }
     return list[index];
   }
+  /** A softly lit room for solid things to reflect. Made once, for every scene that needs it. */
+  get room() {
+    if (!this.roomTexture) { const maker = new THREE.PMREMGenerator(this.renderer); this.roomTexture = maker.fromScene(this.lamps ?? new RoomEnvironment(), 0.04).texture; maker.dispose(); }
+    return this.roomTexture;
+  }
+  /** Gets the slowest things ready before anyone asks for them. */
+  async warmUp() {
+    await this.prepare({ ...values, shake: 1, mirror: 1, time: 1, timeAmount: 1, trails: 1 });
+    await this.build((this.lamps = new RoomEnvironment()));
+    this.room;
+    this.lamps = null;
+  }
+
+  /** Has the graphics driver build one program in the background. */
+  build(object, camera = (this.eye ??= new THREE.Camera())) {
+    const { renderer } = this, before = renderer.getRenderTarget();
+    this.sheet ??= new THREE.PlaneGeometry(2, 2).deleteAttribute('normal');       // with normals it would count as another program, and be built twice
+    renderer.setRenderTarget(this.hdr);                                            // the program depends on where it draws
+    const done = renderer.compileAsync(object.isMaterial ? new THREE.Mesh(this.sheet, object) : object, camera);
+    renderer.setRenderTarget(before);
+    return done;
+  }
+  /** What a look still needs, built in the background: null if it can be shown at once, or a promise that resolves when it can. */
+  prepare(p, mods = {}) {
+    const passes = [], jobs = [], built = (this.built ??= new Set()), { effects: fx } = this, on = (id) => p[id] || (mods[id]?.source ?? 'off') !== 'off';
+    const effect = (mode) => [Math.min(p.picture || mode, PHOTO_MODES.length) - 1, p.picture2 > 1 && on('picture2Amount') ? Math.min(p.picture2, PHOTO_MODES.length) - 1 : 0];
+    for (const [index, mode, slot] of [[p.scene, p.mode, 'main'], p.layer > 0 && on('layerOpacity') && [p.layer - 1, p.layerMode, 'layer']].filter(Boolean)) {
+      const s = this.scene(index, slot);
+      s.prepare?.(p);
+      const own = Math.min(mode, SCENE_INFO[index].modes?.length ?? 1) - 1;
+      if (index === 4) { const [first, second] = effect(mode); passes.push(...s.needs(0, first), ...(second ? s.needs(1, second) : [])); } else if (s.pass?.call) passes.push(s.pass(own));
+      for (const part of Object.values(s)) if (part instanceof FullScreenQuad) passes.push(part);
+      if (s.scene?.isScene && !built.has(s.scene)) { built.add(s.scene); jobs.push(this.build(s.scene, s.camera)); }
+    }
+    if (p.logoMaterial && on('logoMaterialAmount')) passes.push(this.logoFx.pass('material', p.logoMaterial));
+    if (p.logoMotion && on('logoMotionAmount')) passes.push(this.logoFx.pass('motion', p.logoMotion));
+    if (MOVES.some(on)) passes.push(fx.moves);
+    if (WARPS.some(on) || p.tiles > 1 || (mods.tiles?.source ?? 'off') !== 'off') passes.push(fx.warp);
+    if (p.time && on('timeAmount')) passes.push(fx.keep, fx.past);
+    if (on('trails')) passes.push(fx.smear);
+    passes.push(fx.blend, p.logoBlend ? fx.logoMix : fx.logo);
+    for (const { material } of passes) if (material && !built.has(material)) { built.add(material); jobs.push(this.build(material)); }
+    return jobs.length ? Promise.all(jobs) : null;
+  }
+
+  /** What to draw now: the look as it is set, or the one before it for as long as the graphics driver still builds the new one.
+      So the picture never stops. An offline render (`exact`) waits instead. */
+  current(mods) {
+    const key = PICKS.map((id) => values[id]).join() + AMOUNTS.map((id) => (values[id] || (mods[id]?.source ?? 'off') !== 'off' ? 1 : 0)).join('') + (values.tiles > 1);
+    if (key !== this.key) {
+      this.key = key;
+      const job = this.exact || !this.before ? null : this.prepare(values, mods), turn = (this.turn = {});
+      this.waiting = !!job;
+      if (job) Promise.race([job, new Promise((ok) => { setTimeout(ok, 6000); })]).then(() => { if (turn === this.turn) this.waiting = false; });
+    }
+    if (this.waiting && !this.exact) return this.before;
+    if (this.colours) this.paint();
+    if (this.wish) { if (this.out) this.effects.startDissolve(this.wish, this.out.texture, this.glow); this.wish = 0; }
+    this.before ??= { values: {} };
+    Object.assign(this.before.values, values);
+    this.before.mods = mods;
+    return this.before;
+  }
+
+  /** Where a scene draws. Only solid geometry has edges to smooth, and smoothing is the most expensive thing on integrated graphics. */
+  canvasFor(info, plain, owner, name) {
+    if (!info.make.solid) return plain;
+    const t = (owner[name] ??= new THREE.WebGLRenderTarget(plain.width, plain.height, { type: THREE.HalfFloatType, samples: 4 }));
+    if (t.width !== plain.width || t.height !== plain.height) t.setSize(plain.width, plain.height);
+    return t;
+  }
   each(fn) { for (const list of this.scenes) list?.forEach(fn); }
 
   setExtras(extras) {
@@ -158,7 +259,7 @@ export class Engine {
 
   /** Back to time zero, so that an offline render always starts the same way. */
   reset() {
-    this.time = this.spin = this.frame = this.punch = this.hueTurn = this.hits = this.step = 0;
+    this.time = this.spin = this.frame = this.punch = this.hueTurn = this.hits = this.step = this.wish = 0;
     resetModulation();
     this.ages.value.set(9, 9, 9, 9);
     this.text.reset();
@@ -167,10 +268,10 @@ export class Engine {
     this.each((s) => s.reset?.());
   }
 
-  render(dt, mods) {
-    const hit = modulate(mods, dt, this.time), r = live.reactivity, u = this.shared;
+  render(dt, next) {
+    const { values: base, mods } = this.current(next), hit = modulate(mods, dt, this.time, base), r = live.reactivity, u = this.shared;
     this.time += dt * live.speed;
-    if (values.logoSpin || (mods.logoSpin?.source ?? 'off') !== 'off') this.spin += dt * live.logoSpin * 2;
+    if (base.logoSpin || (mods.logoSpin?.source ?? 'off') !== 'off') this.spin += dt * live.logoSpin * 2;
     else {                                             // spinning was turned off: settle upright again
       this.spin -= Math.round(this.spin / (2 * Math.PI)) * 2 * Math.PI;
       this.spin *= Math.exp(-dt * 5);
@@ -209,7 +310,8 @@ export class Engine {
     const context = { dt, hit, time: this.time, u, picture: null }, fx = this.effects, info = SCENE_INFO[live.scene];
     // A logo nobody sees is not worth changing.
     const hidden = live.logoOpacity <= 0 && live.scene === 4 && this.photo.texture, short = Math.min(this.picture.width, this.picture.height);
-    const mark = hidden ? null : this.logoFx.run(dt, hit, { material: live.logoMaterial, motion: live.logoMotion, madeAmount: live.logoMaterialAmount, movedAmount: live.logoMotionAmount, grain: live.logoGrain }, short < 200 ? 512 : short <= 800 ? 1024 : short <= 1500 ? 1536 : 2048);
+    const sharp = Math.min(2048, Math.max(512, Math.ceil((short * 1.15 * Math.max(0.6, base.logoScale)) / 256) * 256));        // as many pixels as the logo covers
+    const mark = hidden ? null : this.logoFx.run(dt, hit, { material: live.logoMaterial, motion: live.logoMotion, madeAmount: live.logoMaterialAmount, movedAmount: live.logoMotionAmount, grain: live.logoGrain }, sharp);
     if (mark) this.showLogo(mark.texture, mark.room, 32); else if (this.changed) this.showLogo(this.logo.texture, 1, 96);
     const effectOf = (mode) => ({ first: Math.min(live.picture || mode, PHOTO_MODES.length) - 1, second: live.picture2 > 1 ? Math.min(live.picture2, PHOTO_MODES.length) - 1 : 0, amount: live.picture2Amount });
     context.picture = effectOf(live.mode);
@@ -217,9 +319,9 @@ export class Engine {
     // The tunnel's logo is solid geometry, which cannot melt. While an effect is on, the flat one stands in for it.
     const stand = mark && live.scene === 1, seen = u.uOpacity.value;
     if (stand) u.uOpacity.value = 0;
-    this.scene(live.scene).render(this.renderer, this.hdr, context);
+    let out = this.canvasFor(info, this.hdr, this, 'solid');
+    this.scene(live.scene).render(this.renderer, out, context);
     u.uOpacity.value = seen;
-    let out = this.hdr;
 
     let logoShown = !info.make.overlay && !stand;
     if (live.layer > 0 && live.layerOpacity > 0) {
@@ -228,14 +330,15 @@ export class Engine {
       if (live.scene === 4) context.picture = { first: Math.min(live.layerMode, PHOTO_MODES.length) - 1, second: 0, amount: 0 };       // two pictures: this one keeps to its own mode
       else context.picture = effectOf(live.layerMode);
       u.uRes.value.set(fx.layer.width, fx.layer.height);
-      this.scene(live.layer - 1, 'layer').render(this.renderer, fx.layer, context);
+      const over = this.canvasFor(second, fx.layer, fx, 'layerSolid');
+      this.scene(live.layer - 1, 'layer').render(this.renderer, over, context);
       u.uRes.value.set(this.picture.width, this.picture.height);
-      out = fx.mix(out, fx.layer, live.layerBlend, live.layerOpacity);
+      out = fx.mix(out, over, live.layerBlend, live.layerOpacity);
     }
 
     const { text } = this.extras, words = this.text.update(dt, hit, text, live.textLine, this.palette) && live.textOpacity > 0;
-    const drawLogo = () => { if (!logoShown && live.logoOpacity > 0) { if (live.logoBlend) out = fx.draw(fx.logoMix, fx.other(out), { tIn: out.texture, uKind: live.logoBlend }); else fx.draw(fx.logo, out, { uShadow: live.logoShadow }); } logoShown = true; };
-    const drawText = () => fx.draw(fx.words, out, { tText: this.text.texture, uAlpha: live.textOpacity, uSize: live.textSize * (1 + 0.04 * u.uKick.value), uAt: fx.words.material.uniforms.uAt.value.set(live.textX, live.textY) });
+    const drawLogo = () => { if (!logoShown && live.logoOpacity > 0) { if (live.logoBlend) out = fx.draw(fx.logoMix, fx.other(out), { tIn: out.texture, uKind: live.logoBlend }); else fx.draw(fx.logo, out = fx.flat(out), { uShadow: live.logoShadow }); } logoShown = true; };
+    const drawText = () => fx.draw(fx.words, out = fx.flat(out), { tText: this.text.texture, uAlpha: live.textOpacity, uSize: live.textSize * (1 + 0.04 * u.uKick.value), uAt: fx.words.material.uniforms.uAt.value.set(live.textX, live.textY) });
     if (this.extras.logoClean === false) drawLogo();         // through the effects, or on top of them
     if (words && !text.clean) drawText();
     out = fx.run(out, dt, live, hit);
@@ -249,15 +352,14 @@ export class Engine {
     if (words && text.clean) drawText();
     this.out = out;
 
-    if (live.bloom > 0.001) {
-      // White gives bloom far more light than any colour does, so white logos get less of it.
-      this.bloom.strength = live.bloom * (1 - 0.6 * this.logo.lightness ** 2) * (0.55 + 0.5 * u.uKick.value);
-      this.bloom.render(this.renderer, null, out, dt, false);
-    }
+    // White gives bloom far more light than any colour does, so white logos get less of it.
+    this.bloom.strength = live.bloom * (1 - 0.6 * this.logo.lightness ** 2) * (0.55 + 0.5 * u.uKick.value);
+    this.glow = live.bloom > 0.001 ? this.bloom.render(this.renderer, out) : this.dark;
     this.hueTurn += dt * live.hueDrift * 0.6;
     if (!live.hueDrift) this.hueTurn = 0;
     const g = this.gradePass.material.uniforms;
     g.tHdr.value = out.texture;
+    g.tGlow.value = this.glow;
     g.uHue.value = THREE.MathUtils.degToRad(live.hue) + this.hueTurn;
     g.uSeed.value = this.frame++ % 1024;
     g.uAspect.value = this.picture.width / this.picture.height;
@@ -270,7 +372,7 @@ export class Engine {
   }
 
   /** The next change of scene glides instead of cutting. */
-  dissolve(seconds) { if (this.out) this.effects.startDissolve(seconds, this.out); }
+  dissolve(seconds) { this.wish = seconds; }
 
   /** Shows the last picture, letterboxed if the shapes differ. */
   present(width, height) {

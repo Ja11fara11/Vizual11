@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { shaderPass } from './common.js';
 
 /** A scene that is one full-screen shader. The engine puts the logo on top of these. */
-const field = (code) => class {
+const field = (code, uniforms = () => ({})) => class {
   static overlay = true;
-  constructor(engine) { this.pass = shaderPass(engine, {}, code); }
-  render(renderer, target) { renderer.setRenderTarget(target); this.pass.render(renderer); }
+  constructor(engine) { this.engine = engine; this.uniforms = uniforms(); this.passes = []; }
+  /** One program per mode. With all of them in one, the graphics card works out every mode and throws the others away. */
+  pass(mode = this.engine.shared.uMode.value) { return (this.passes[mode] ??= shaderPass(this.engine, this.uniforms, `#define uMode ${mode}\n${code}`)); }
+  render(renderer, target) { renderer.setRenderTarget(target); this.pass().render(renderer); }
 };
 
 /** Folding sheets of light, warped by the low end. */
@@ -31,36 +33,49 @@ export const Silk = field(/* glsl */`
     gl_FragColor = vec4(col, 1.0);
   }`);
 
-/** Projectors along the floor, scanning through haze. */
-export const Lasers = field(/* glsl */`
-  float beam(vec2 p, vec2 from, float angle, float thick) {
-    vec2 d = vec2(sin(angle), cos(angle)), q = p - from;
-    float along = dot(q, d), across = abs(q.x * d.y - q.y * d.x);
-    return step(0.0, along) * (exp(-across * across / (thick * thick)) + 0.10 * exp(-across / (thick * 7.0))) / (1.0 + 0.45 * along);
+const BEAMS = 7 * 12, smooth = (x) => x * x * (3 - 2 * x);
+/** Projectors along the floor, scanning through haze. Where each beam points is the same for the whole picture, so it is worked out here, once. */
+export class Lasers {
+  static overlay = true;
+  constructor(engine) {
+    this.engine = engine;
+    this.uniforms = { uBeam: { value: Array.from({ length: BEAMS }, () => new THREE.Vector4()) }, uInk: { value: Array.from({ length: BEAMS }, () => new THREE.Vector3()) }, uCount: { value: 0 } };
+    this.only = shaderPass(engine, this.uniforms, /* glsl */`
+      uniform vec4 uBeam[${BEAMS}]; uniform vec3 uInk[${BEAMS}]; uniform int uCount;      // from, direction; colour
+      void main() {
+        vec2 p = screen(), span = uRes / min(uRes.x, uRes.y);
+        float thick = 0.0035 + 2.0 / min(uRes.x, uRes.y), haze = 0.45 + 0.9 * fbm(p * 1.6 + vec2(uT * 0.12, -uT * 0.05));
+        vec3 col = vec3(0.0);
+        for (int i = 0; i < uCount; i++) {
+          vec2 q = p - uBeam[i].xy, d = uBeam[i].zw; float along = dot(q, d), across = abs(q.x * d.y - q.y * d.x) / thick;
+          if (along > 0.0) col += uInk[i] * (exp(-across * across) + 0.10 * exp(-across / 7.0)) / (1.0 + 0.45 * along);
+        }
+        gl_FragColor = vec4(uBg * 0.7 + (col + uPal[0] * 0.05 * uLevel * smoothstep(1.0, -1.0, p.y / span.y)) * haze, 1.0);
+      }`);
   }
-  void main() {
-    vec2 p = screen(), span = uRes / min(uRes.x, uRes.y);
-    float px = 2.0 / min(uRes.x, uRes.y), haze = 0.45 + 0.9 * fbm(p * 1.6 + vec2(uT * 0.12, -uT * 0.05));
-    int rigs = 3 + int(uDetail * 4.0), rays = 4 + int(uIntensity * 8.0);
-    vec3 col = uBg * 0.7;
-    float open = mix(0.25, 1.5, uShape);
-    for (int r = 0; r < rigs; r++) {
-      float s = rigs > 1 ? float(r) / float(rigs - 1) * 2.0 - 1.0 : 0.0;
-      bool top = uMode == 1 && r % 2 == 1;                  // Cross: every other projector hangs from the truss
-      vec2 from = vec2(s * span.x * 0.92, top ? span.y * 1.02 : -span.y * 1.02);
-      vec2 q = top ? vec2(p.x, -p.y) : p; if (top) from.y = -from.y;
-      for (int b = 0; b < rays; b++) {
-        float k = float(b) / float(rays - 1) * 2.0 - 1.0, on = 1.0, angle;
-        if (uMode == 2) angle = k * open * 0.8 + 0.5 * sin(uT * 0.9 + k * 3.0 + s * 2.5);                                 // Wave
-        else if (uMode == 3) { angle = k * open - s * 0.35; on = 0.06 + step(abs(float(b) - mod(floor(uStep + 0.5) + float(r), float(rays))), 1.2); }   // Chase
-        else if (uMode == 4) angle = open * 0.7 * sin(uT * 1.4 + float(b) * 6.283 / float(rays)) - s * 0.5;                // Cone
-        else angle = k * open + 0.28 * uCam * sin(uT * 0.6 + s * 3.0) - s * 0.3;                                          // Fan, Cross
-        col += ramp(float(b) / float(rays) * 0.6 + float(r) * 0.2 + 0.05 * uStep) * beam(q, from, angle, 0.0035 + px) * on * haze * (0.20 + 0.5 * uBands.y + 0.9 * uKick);
+  pass() { return this.only; }
+  render(renderer, target, { u }) {
+    const mode = u.uMode.value, t = u.uT.value, step = u.uStep.value, wide = target.width / Math.min(target.width, target.height), high = target.height / Math.min(target.width, target.height), { palette } = this.engine;
+    const rigs = 3 + Math.floor(u.uDetail.value * 4), rays = 4 + Math.floor(u.uIntensity.value * 8), open = 0.25 + 1.25 * u.uShape.value, light = 0.20 + 0.5 * u.uBands.value.y + 0.9 * u.uKick.value;
+    let n = 0;
+    for (let r = 0; r < rigs; r++) {
+      const s = (r / (rigs - 1)) * 2 - 1, top = mode === 1 && r % 2 === 1;                  // Cross: every other projector hangs from the truss
+      for (let b = 0; b < rays; b++, n++) {
+        const k = (b / (rays - 1)) * 2 - 1;
+        let on = 1, angle = k * open + 0.28 * u.uCam.value * Math.sin(t * 0.6 + s * 3) - s * 0.3;                 // Fan, Cross
+        if (mode === 2) angle = k * open * 0.8 + 0.5 * Math.sin(t * 0.9 + k * 3 + s * 2.5);                        // Wave
+        else if (mode === 3) { angle = k * open - s * 0.35; on = 0.06 + (Math.abs(b - ((Math.floor(step + 0.5) + r) % rays)) <= 1.2 ? 1 : 0); }      // Chase
+        else if (mode === 4) angle = open * 0.7 * Math.sin(t * 1.4 + (b * 6.283) / rays) - s * 0.5;                // Cone
+        const x = (((b / rays) * 0.6 + r * 0.2 + 0.05 * step) % 1) * 5, i = Math.floor(x), f = smooth(x - i), one = palette[i % 5], two = palette[(i + 1) % 5];
+        this.uniforms.uBeam.value[n].set(s * wide * 0.92, (top ? 1.02 : -1.02) * high, Math.sin(angle), top ? -Math.cos(angle) : Math.cos(angle));
+        this.uniforms.uInk.value[n].set(one.r + (two.r - one.r) * f, one.g + (two.g - one.g) * f, one.b + (two.b - one.b) * f).multiplyScalar(on * light);
       }
     }
-    col += uPal[0] * 0.05 * haze * uLevel * smoothstep(1.0, -1.0, p.y / span.y);
-    gl_FragColor = vec4(col, 1.0);
-  }`);
+    this.uniforms.uCount.value = n;
+    renderer.setRenderTarget(target);
+    this.only.render(renderer);
+  }
+}
 
 /** An endless carved structure. Kicks change the fold it is built from. */
 const FractalFull = field(/* glsl */`
@@ -102,22 +117,23 @@ const FractalFull = field(/* glsl */`
   }`);
 
 /** Tracing is costly, so it runs on fewer pixels and is scaled up. The glow hides the difference. */
-export class Fractal extends FractalFull {
+const traced = (Full, scale) => class extends Full {
   constructor(engine) {
     super(engine);
     this.small = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthBuffer: false });
     this.copy = shaderPass(engine, { tSmall: { value: this.small.texture } }, 'uniform sampler2D tSmall; void main() { gl_FragColor = texture2D(tSmall, vUv); }');
   }
   render(renderer, target) {
-    this.small.setSize(Math.ceil(target.width * 0.6), Math.ceil(target.height * 0.6));
+    this.small.setSize(Math.ceil(target.width * scale), Math.ceil(target.height * scale));
     super.render(renderer, this.small);
     renderer.setRenderTarget(target);
     this.copy.render(renderer);
   }
-}
+};
+export const Fractal = traced(FractalFull, 0.6);
 
 /** Light bent around a black hole, traced for every pixel. */
-export const BlackHole = field(/* glsl */`
+export const BlackHole = traced(field(/* glsl */`
   void main() {
     vec2 s = screen();
     float tilt = mix(0.04, 1.35, uShape) + 0.08 * uCam * sin(uT * 0.1), dist = 11.0 - 0.6 * uPunch * uCam;
@@ -150,7 +166,7 @@ export const BlackHole = field(/* glsl */`
       col += seen * (star * (0.25 + 0.7 * uBands.w) + uPal[1] * 0.018 * fbm(d.xy * 3.0 + d.z));
     }
     gl_FragColor = vec4(uBg * 0.4 + col, 1.0);
-  }`);
+  }`), 0.7);
 
 /** Compass-drawn figures that light up along their lines. */
 export const Geometry = field(/* glsl */`

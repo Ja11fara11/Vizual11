@@ -10,7 +10,7 @@ export class Effects {
     this.engine = engine;
     this.targets = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, half));
     this.trail = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, half));
-    this.layer = new THREE.WebGLRenderTarget(4, 4, { ...half, depthBuffer: true, samples: 4 });
+    this.layer = new THREE.WebGLRenderTarget(4, 4, half);
     this.frozen = new THREE.WebGLRenderTarget(4, 4, half);
     const v = (value) => ({ value });
 
@@ -139,6 +139,8 @@ export class Effects {
   }
   other(t) { return this.targets[t === this.targets[0] ? 1 : 0]; }
 
+  /** A smoothed target cannot be drawn on without paying for the smoothing again, so its picture moves to a plain one first. */
+  flat(t) { return t.samples ? this.draw(this.blend, this.other(t), { tA: t.texture, tB: t.texture, uKind: 4, uAmount: 0 }) : t; }
   mix(under, over, kind, amount) { return this.draw(this.blend, this.other(under), { tA: under.texture, tB: over.texture, uKind: kind, uAmount: amount }); }
 
   /** Shows an earlier moment. After a kick, Stutter repeats the last beat fragment, Rewind runs back and Freeze holds. */
@@ -187,5 +189,5 @@ export class Effects {
   }
 
   /** Holds the last picture and lets the new scene come through it. */
-  startDissolve(seconds, picture) { this.dissolve = this.dissolveLength = seconds; if (picture) this.draw(this.blend, this.frozen, { tA: picture.texture, tB: picture.texture, uKind: 4, uAmount: 0 }); }
+  startDissolve(seconds, picture, glow) { this.dissolve = this.dissolveLength = seconds; this.draw(this.blend, this.frozen, { tA: picture, tB: glow, uKind: 0, uAmount: 1 }); }
 }

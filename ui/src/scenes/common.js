@@ -25,8 +25,8 @@ export const head = /* glsl */`
   vec4 logoAt(vec2 p) { return texture2D(tLogo, p / uRoom * 0.5 + 0.5); }
   vec2 fieldAt(vec2 p) { return texture2D(tField, p / uRoom * 0.5 + 0.5).rg; }
   float boxed(vec2 p) { return step(max(abs(p.x), abs(p.y)), uRoom); }
-  float wave(float x) { return texture2D(tAudio, vec2(x, 0.25)).r; }
-  float spectrum(float x) { return texture2D(tAudio, vec2(x, 0.75)).r; }
+  float wave(float x) { return textureLod(tAudio, vec2(x, 0.25), 0.0).r; }
+  float spectrum(float x) { return textureLod(tAudio, vec2(x, 0.75), 0.0).r; }
   float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = rot(0.6) * p * 2.03 + 7.1; a *= 0.5; } return s; }
   /** The palette as a continuous loop. */
   vec3 ramp(float x) { x = fract(x) * 5.0; int i = int(x); return mix(uPal[i], uPal[(i + 1) % 5], smoothstep(0.0, 1.0, fract(x))); }

@@ -23,8 +23,6 @@ export class Preview {
         c = c / max(1.0, max(c.r, max(c.g, c.b))); c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); gl_FragColor = vec4(c, 1.0);
       }`);
     this.pixels = new Uint8Array(W * H * 4);
-    this.camera = new THREE.Camera();
-    this.sheet = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal');       // with normals it would count as another program, and be built twice
   }
 
   /** Has the graphics driver build the effect without stopping the picture behind the gallery. */
@@ -33,10 +31,7 @@ export class Preview {
     let pass = null;
     if (kind.startsWith('picture')) { if (index !== PARTICLES) pass = photo.pass(0, index); } else if (index) pass = logoFx.pass(kind === 'logoMaterial' ? 'material' : 'motion', index);
     if (!pass) return;
-    engine.renderer.setRenderTarget(this.raw);                 // the program depends on where it draws
-    const ready = engine.renderer.compileAsync(new THREE.Mesh(this.sheet, pass.material), this.camera);
-    engine.renderer.setRenderTarget(null);
-    await ready;
+    await engine.build(pass.material);
   }
 
   /** `live` follows the music. Otherwise it shows the moment just after a kick. Returns pixels, first row at the top. */

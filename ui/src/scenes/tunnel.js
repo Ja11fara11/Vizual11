@@ -1,21 +1,19 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const RINGS = 44, SPACING = 1.15, GHOSTS = 10;
 const m = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), size = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1);
 
 /** The logo extruded into solid geometry, floating in a tunnel whose rings are the spectrum. */
 export class Tunnel {
+  static solid = true;
   constructor(engine) {
     this.engine = engine;
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(0x000000, 6, RINGS * SPACING * 0.8);
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 80);
 
-    const pmrem = new THREE.PMREMGenerator(engine.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = engine.room;
     this.scene.environmentIntensity = 0.45;
-    pmrem.dispose();
 
     this.key = new THREE.PointLight(0xffffff, 40);
     this.rimA = new THREE.PointLight(0xffffff, 0);
@@ -31,6 +29,7 @@ export class Tunnel {
   }
 
   setLogo(logo) { this.pending = logo; }
+  prepare({ symmetry }) { if (this.pending) this.build(); if (this.sides !== symmetry) this.buildRings(symmetry); }
   reset() { this.travel = 0; }
 
   build() {

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { blobOf } from '../media.js';
 
 export const MODEL_MODES = ['Solid', 'Chrome', 'Wireframe', 'Dust', 'Shatter', 'Slices'];
@@ -20,13 +19,12 @@ async function read(item) {
 }
 
 export class Model {
+  static solid = true;
   constructor(engine) {
     this.engine = engine;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
-    const pmrem = new THREE.PMREMGenerator(engine.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    this.scene.environment = engine.room;
     this.lights = [0, 1, 2].map(() => new THREE.PointLight(0xffffff, 30));
     this.pivot = new THREE.Group();
     this.scene.add(this.pivot, ...this.lights);

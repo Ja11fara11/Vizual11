@@ -176,6 +176,9 @@ export class Photo {
     return (this.steps[step].passes[mode] ??= shaderPass(this.engine, { ...this.uniforms, tPhoto: { value: null }, tPrev: { value: null }, uPhoto: { value: 1 }, uHas: { value: 0 }, uFit: { value: 0 }, uWet: { value: 1 }, uFresh: { value: 0 } }, `#define MODE ${mode}\n${this.fragment}`));
   }
 
+  /** Everything one effect draws with. */
+  needs(step, mode) { return mode === PARTICLES ? [this.pass(step, COPY)] : FEEDBACK.has(mode) ? [this.pass(step, mode), this.pass(step, COPY)] : [this.pass(step, mode)]; }
+
   /** One effect: from a picture to a target. */
   draw(renderer, step, mode, source, wet, target) {
     const at = this.steps[step], set = (p, prev) => { const u = p.material.uniforms; u.tPhoto.value = source.texture; u.uPhoto.value = source.aspect; u.uHas.value = source.texture ? 1 : 0; u.uFit.value = source.fit; u.uWet.value = wet; u.tPrev.value = prev; u.uFresh.value = at.fresh; return p; };

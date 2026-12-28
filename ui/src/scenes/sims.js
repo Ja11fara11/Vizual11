@@ -40,7 +40,7 @@ export class Growth {
         gl_FragColor = vec4(col * (0.7 + 0.5 * uLevel), 1.0);
       }`);
   }
-  setSize(w, h) { const k = 380 / Math.min(w, h); for (const t of this.targets) t.setSize(Math.round(w * k), Math.round(h * k)); this.dirty = true; }
+  setSize(w, h) { const k = 380 / Math.min(w, h), [a, b] = [Math.round(w * k), Math.round(h * k)]; if (this.targets[0].width === a && this.targets[0].height === b) return; for (const t of this.targets) t.setSize(a, b); this.dirty = true; }
   setLogo() { this.dirty = true; }
   reset() { this.dirty = true; }
   render(renderer, target, { dt, hit, u }) {
@@ -103,7 +103,7 @@ export class Swarm {
           vec2 q = p.xy * 3.0 / z + uPos;
           vec3 own = mix(ramp(seed.x + 0.04 * uStep), uRoom > 1.0 ? textureLod(tLogo, logoPoint / uRoom * 0.5 + 0.5, 1.0).rgb : logoColour * logoColour, logoish);
           vColor = own * (0.16 + 0.35 * uLevel + 0.5 * uKick * seed.z + 0.8 * step(0.985, seed.w) * uBands.w) * mix(1.0, uOpacity, logoish);
-          gl_PointSize = min(uRes.x, uRes.y) / 1080.0 * mix(1.6, 5.0, uDetail * (0.4 + seed.w)) * 3.0 / max(0.5, z);
+          float size = min(uRes.x, uRes.y) / 1080.0 * mix(1.6, 5.0, uDetail * (0.4 + seed.w)) * 3.0 / max(0.5, z); gl_PointSize = max(size, 1.6); vColor *= pow(min(1.0, size / 1.6), 2.0);      // in a small window a grain gets dimmer, not lost between the pixels
           gl_Position = vec4(q * min(uRes.x, uRes.y) / uRes, 0.0, z > 0.2 ? 1.0 : 0.0);
         }`,
       fragmentShader: 'varying vec3 vColor; void main() { gl_FragColor = vec4(vColor * smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5)), 1.0); }',
@@ -148,7 +148,9 @@ export class Meters {
     this.data = new Uint16Array(128 * ROWS);
     this.history = new THREE.DataTexture(this.data, 128, ROWS, THREE.RedFormat, THREE.HalfFloatType);
     this.history.minFilter = this.history.magFilter = THREE.LinearFilter;
-    this.pass = shaderPass(engine, { tHistory: { value: this.history }, uXY: { value: Array.from({ length: Meters.points }, () => new THREE.Vector2()) } }, /* glsl */`
+    this.uniforms = { tHistory: { value: this.history }, uXY: { value: Array.from({ length: Meters.points }, () => new THREE.Vector2()) } };
+    this.passes = [];
+    this.code = /* glsl */`
       uniform sampler2D tHistory; uniform vec2 uXY[${Meters.points}];
       void main() {
         vec2 p = screen(), span = uRes / min(uRes.x, uRes.y); float px = 2.0 / min(uRes.x, uRes.y), x = vUv.x;
@@ -178,7 +180,7 @@ export class Meters {
               float z = float(i) / 36.0, depth = mix(0.9, 6.0, z), base = horizon - 1.15 / depth;
               float u = p.x * depth * 0.32 / span.x + 0.5;
               if (u < 0.0 || u > 1.0) continue;
-              float h = texture2D(tHistory, vec2(u, z * 0.98 + 0.01)).r * (0.25 + 0.9 * uIntensity) * mix(0.5, 1.4, uShape) / depth, d = p.y - base - h;
+              float h = textureLod(tHistory, vec2(u, z * 0.98 + 0.01), 0.0).r * (0.25 + 0.9 * uIntensity) * mix(0.5, 1.4, uShape) / depth, d = p.y - base - h;
               float w = px * 1.4 + 0.003 / depth;
               if (d < 0.0) col = mix(uBg * 0.6, uPal[1] * 0.12, h);                        // nearer ridges hide farther ones
               col += ramp(z * 0.7) * smoothstep(w, 0.0, abs(d)) * exp(-z * 1.6) * (0.5 + 1.6 * h * depth + 0.4 * uKick);
@@ -186,11 +188,12 @@ export class Meters {
           }
         }
         gl_FragColor = vec4(col, 1.0);
-      }`);
+      }`;
   }
+  pass(mode = this.engine.shared.uMode.value) { return (this.passes[mode] ??= shaderPass(this.engine, this.uniforms, `#define uMode ${mode}\n${this.code}`)); }      // one program per mode, as in fields.js
   reset() { this.data.fill(0); this.owed = 0; }
   render(renderer, target, { dt }) {
-    this.pass.material.uniforms.uXY.value.forEach((v, i) => v.set((0.5 - audio.side[i + 16]) * 2, (audio.wave[i + 16] - 0.5) * 2));
+    this.uniforms.uXY.value.forEach((v, i) => v.set((0.5 - audio.side[i + 16]) * 2, (audio.wave[i + 16] - 0.5) * 2));
     this.owed = (this.owed ?? 0) + dt * 45;
     for (; this.owed >= 1; this.owed--) {
       this.data.copyWithin(128, 0, 128 * (ROWS - 1));
@@ -198,6 +201,6 @@ export class Meters {
     }
     this.history.needsUpdate = true;
     renderer.setRenderTarget(target);
-    this.pass.render(renderer);
+    this.pass().render(renderer);
   }
 }

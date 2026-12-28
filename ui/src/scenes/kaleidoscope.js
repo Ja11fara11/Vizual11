@@ -36,8 +36,9 @@ export class Kaleidoscope {
                             texture2D(tField, cell + e.yx).r - texture2D(tField, cell - e.yx).r);
           vec4 mark = textureGrad(tLogo, cell, dx, dy);
           float power = uIntensity * (0.7 + 1.3 * uKick);
-          // Each channel bends a little more than the last, like a prism.
-          vec3 glass = vec3(flow(q + slope * power * 0.8).r, flow(q + slope * power * 1.05).g, flow(q + slope * power * 1.35).b);
+          // Each channel bends a little more than the last, like a prism. Only where there is glass: this is the costly part.
+          vec3 glass = vec3(0.0);
+          if (mark.a * fade > 0.002) glass = vec3(flow(q + slope * power * 0.8).r, flow(q + slope * power * 1.05).g, flow(q + slope * power * 1.35).b);
           float rim = pow(clamp(length(slope) * 1.3, 0.0, 1.0), 1.6);
           vec3 tint = mix(uPal[3], uPal[4], z);
           col = mix(col, glass * 1.5 + mark.rgb * (0.16 + 0.34 * uBands.y), mark.a * fade * 0.85);

@@ -51,11 +51,11 @@ useShape(app.ratio);
 new ResizeObserver(layout).observe(stage);
 
 async function start() {
-  const [{ Engine }, { buildLogo, fromFile }, { fromMessage }, { defs, values }, { createMock }, { Song }] = await Promise.all([
-    import('../src/engine.js'), import('../src/logo.js'), import('../src/audio.js'), import('../src/params.js'), import('../src/mock.js'), import('./song.js'),
+  const [{ Engine }, { Quality }, { buildLogo, fromFile }, { fromMessage }, { defs, values }, { createMock }, { Song }] = await Promise.all([
+    import('../src/engine.js'), import('../src/quality.js'), import('../src/logo.js'), import('../src/audio.js'), import('../src/params.js'), import('../src/mock.js'), import('./song.js'),
   ]);
-  const engine = new Engine(canvas);
-  let quality = 1, mods = {}, ownColours = [], colours = null;
+  const engine = new Engine(canvas), quality = new Quality(engine.renderer, layout);
+  let mods = {}, ownColours = [], colours = null;
 
   async function useLogo(source) {
     const logo = await buildLogo(source);
@@ -65,7 +65,7 @@ async function start() {
   }
 
   const draw = (dt) => { engine.render(dt, mods); engine.present(canvas.width, canvas.height); };
-  const settle = () => { for (let i = 0; i < 20; i++) engine.render(1 / 30, mods); draw(1 / 30); };        // a still needs some history behind it
+  const settle = () => { engine.exact = true; for (let i = 0; i < 20; i++) engine.render(1 / 30, mods); draw(1 / 30); engine.exact = false; };        // a still needs some history behind it
 
   demo = {
     preset(p) {
@@ -77,7 +77,7 @@ async function start() {
       if (app.paused) settle();
     },
     resize(width, height) {
-      const k = Math.min(devicePixelRatio, 2, 1920 / width) * quality, w = Math.max(16, Math.round(width * k)), h = Math.max(16, Math.round(height * k));
+      const k = Math.min(devicePixelRatio, 2, 1920 / width) * quality.scale, w = Math.max(16, Math.round(width * k)), h = Math.max(16, Math.round(height * k));
       if (canvas.width === w && canvas.height === h) return;
       engine.renderer.setSize(w, h, false);
       engine.setSize(w, h);
@@ -131,22 +131,19 @@ async function start() {
   new IntersectionObserver(([e]) => { app.visible = e.isIntersecting; }).observe(stage);
   canvas.addEventListener('webglcontextlost', () => { app.paused = true; });
 
-  let last = 0, slow = 0;
+  let last = 0;
   requestAnimationFrame(function tick(now) {
     requestAnimationFrame(tick);
     const gap = (now - last) / 1000, dt = Math.min(0.1, gap);
     last = now;
     if (app.paused || !app.visible) return;
     app.song?.update(dt);
-    draw(dt);
-    // Weak graphics: draw fewer pixels rather than fewer frames.
-    if (gap < 0.5) slow = Math.max(0, slow + (gap > 0.026 ? 1 : -1));
-    if (slow > 45 && quality > 0.4) { slow = 0; quality *= 0.75; layout(); }
+    if (engine.waiting) draw(dt); else quality.frame(app.preset, gap * 1000, () => draw(dt));
   });
   setPaused(app.paused);
   $('controls').hidden = $('faders').hidden = false;
   layout();
-  if (import.meta.env.DEV) window.viz = { app, engine, open, usePreset, useShape, values };
+  if (import.meta.env.DEV) window.viz = { app, engine, quality, open, usePreset, useShape, values };
 }
 
 start().catch((e) => {                                 // no WebGL: the still picture stays
