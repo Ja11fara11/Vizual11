@@ -22,6 +22,8 @@ The package is not signed with Apple yet, so macOS will say it cannot check it. 
 
 To remove it, delete `/Applications/Vizual11.app`, `/Library/Audio/Plug-Ins/VST3/Vizual11.vst3`, `/Library/Audio/Plug-Ins/Components/Vizual11.component` and `/Library/Application Support/Vizual11`.
 
+If your speakers are connected to a sound card that also has inputs, macOS asks for the microphone at the first start. The answer only matters for *Listen to a microphone or mixer*; songs play either way.
+
 Listening to the computer's sound and sending the picture to OBS or Resolume are Windows only for now. A microphone or a mixer works on both.
 
 ## Your first video

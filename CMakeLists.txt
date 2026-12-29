@@ -39,7 +39,8 @@ juce_add_plugin(Vizual11
     VST3_CATEGORIES Fx Analyzer
     AU_MAIN_TYPE kAudioUnitType_Effect
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT "Vizual11 reacts to the audio input you choose."
+    # macOS shows this when the microphone is switched on, and at the first start if the speakers are on a sound card that has inputs too.
+    MICROPHONE_PERMISSION_TEXT "Vizual11 can move to live music from a microphone or mixer, if you switch that on. macOS also asks when your sound card has inputs. Songs play either way."
     CAMERA_PERMISSION_ENABLED TRUE
     CAMERA_PERMISSION_TEXT "Vizual11 can use your camera as a visual."
     # The UI is served from 127.0.0.1, which App Transport Security must be told about.

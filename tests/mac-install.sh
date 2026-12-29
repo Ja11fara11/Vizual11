@@ -54,13 +54,18 @@ for kind in /Library/Audio/Plug-Ins/VST3/Vizual11.vst3 /Library/Audio/Plug-Ins/C
     check "$name opens and closes" sh -c "grep -q 'opens its window' '$out/$name.log' && ! grep -q FAIL '$out/$name.log'"
 done
 
-# The app opens without a question. A slow Mac takes a while.
+# The app opens no microphone by itself. macOS asks for one all the same if the speakers are on a sound card that has inputs, as on these rented Macs.
+# One of them gets a no: everything but the microphone has to work then. A slow Mac takes a while to ask.
 window() { [ "$(osascript -e "tell application \"System Events\" to exists window 1 of process \"$1\"" 2>/dev/null)" = true ]; }
-await() { for i in $(seq 45); do window "$1" && return; sleep 2; done; return 1; }
-not() { ! "$@"; }
-rm -rf "$videos"; open /Applications/Vizual11.app; await Vizual11; sleep 12; screencapture -x "$out/app.png"
+reply=Allow; [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 26 ] || reply="Don’t Allow"
+answer() { asked=yes; screencapture -x "$out/app-asks.png"; osascript -e "tell application \"System Events\" to tell process \"UserNotificationCenter\" to click button \"$reply\" of window 1"; }
+system_profiler SPAudioDataType; inputs=$(system_profiler SPAudioDataType -json | python3 -c 'import json, sys; print(any("coreaudio_default_audio_output_device" in d and "coreaudio_device_input" in d for s in json.load(sys.stdin)["SPAudioDataType"] for d in s.get("_items", [])))')
+rm -rf "$videos"; open /Applications/Vizual11.app; asked=no
+for i in $(seq 45); do window Vizual11 && break; ! window UserNotificationCenter || answer; sleep 2; done
+sleep 12; screencapture -x "$out/app.png"; echo "asked for the microphone at the start: $asked, the speakers' sound card has inputs: $inputs, the answer: $reply"
 check "the app is running" pgrep -x Vizual11
-check "macOS has nothing to ask at the start" not window UserNotificationCenter
+check "the app shows its window" window Vizual11
+check "macOS asks at the start only for such a sound card" test "$asked $inputs" != "yes False"
 
 # A first video the way a newcomer makes one, by keyboard: a test beat, cut to the song, a look at every tab, rendered.
 find_it() { press "/"; sleep 2; press "$1"; sleep 2; osascript -e 'tell application "System Events" to key code 36'; sleep 3; }
@@ -73,11 +78,10 @@ case $webgl in "yes: WebKit"*)
     echo "rendered after $SECONDS s"; sleep 3; screencapture -x "$out/app-rendered.png"; ls -l "$videos"
     check "the app renders the 30 seconds of the song" sh -c "'$shared/ffmpeg' -hide_banner -i '$video' 2>&1 | grep -q 'Duration: 00:00:3'"
     sheet "$video" app 1/4; "$shared/ffmpeg" -loglevel error -ss 13 -i "$video" -frames:v 1 -y "$out/app-video-frame.png"
-    # Live music: macOS asks for the microphone once somebody wants it.
-    find_it "microphone or mixer"; press " "
-    check "macOS asks for the microphone when it is switched on" await UserNotificationCenter
-    screencapture -x "$out/app-asks.png"; osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1'
-    sleep 6; screencapture -x "$out/app-listens.png"; check "the app still runs" pgrep -x Vizual11;;
+    # Live music: it listens, or says why it cannot.
+    find_it "microphone or mixer"; press " "; sleep 4
+    [ $asked = yes ] || { ! window UserNotificationCenter || answer; check "macOS asks for the microphone when it is switched on" test $asked = yes; }
+    sleep 3; screencapture -x "$out/app-listens.png"; check "the app still runs" pgrep -x Vizual11;;
 *) echo "skip  the app's video: no graphics here";;
 esac
 osascript -e 'tell application "Vizual11" to quit'; sleep 4
