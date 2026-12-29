@@ -37,7 +37,13 @@ export async function convertMedia(id, tell) {
     await new Promise((ok) => { setTimeout(ok, 250); });
   }
 }
-export async function uploadSong(file, tell) { return api(`track?name=${encodeURIComponent(file.name)}${juce ? `&upload=${await upload(file, tell)}` : ''}`, ''); }
+/** Opens a song, unless it is no longer `wanted` when all of it has arrived. */
+export async function uploadSong(file, tell, wanted) {
+  const id = juce ? `&upload=${await upload(file, tell)}` : '';
+  if (!wanted()) return false;
+  await api(`track?name=${encodeURIComponent(file.name)}${id}`, '');
+  return true;
+}
 
 /** Sends a file in pieces, however large it is, and returns the name it can be asked for by. `tell` hears how much has arrived, from 0 to 1. */
 async function upload(file, tell) {

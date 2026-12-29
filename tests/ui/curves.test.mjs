@@ -1,25 +1,11 @@
 // The timeline and the looks as they are in the app, without a page: a curve borrows a control and has to give it back.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { close, element, load, made } from './page.mjs';
 
-let server, ui;
-const made = [];                                                        // every element, so that buttons can be pressed
-const element = () => {
-  const el = { attributes: {}, style: {}, children: [], classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, append(...c) { el.children.push(...c); }, replaceChildren(...c) { el.children = c; }, setAttribute(k, v) { el.attributes[k] = v; }, addEventListener() {}, getContext: () => null, querySelector: () => element() };
-  made.push(el);
-  return el;
-};
-
-before(async () => {
-  Object.assign(globalThis, { window: globalThis, location: { search: '' }, addEventListener() {}, devicePixelRatio: 1, document: { createElement: element, createElementNS: element, addEventListener() {}, body: element(), documentElement: element() } });
-  const { createServer } = await import(pathToFileURL(createRequire(new URL('../../ui/package.json', import.meta.url)).resolve('vite')));
-  server = await createServer({ root: fileURLToPath(new URL('../../ui/', import.meta.url)), logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
-  const load = (name) => server.ssrLoadModule(`/src/${name}.js`);
-  ui = Object.assign({}, ...await Promise.all(['params', 'looks', 'timeline', 'songmap', 'mock', 'library'].map(load)));
-});
-after(() => server?.close());
+let ui;
+before(async () => { ui = await load('params', 'looks', 'timeline', 'songmap', 'mock', 'library'); });
+after(close);
 /** Undo is done a moment later. */
 const soon = () => new Promise((ok) => { setImmediate(ok); });
 

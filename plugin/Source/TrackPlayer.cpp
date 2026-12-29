@@ -33,7 +33,7 @@ void TrackPlayer::addTo (AudioBuffer<float>& buffer)
 
 void TrackPlayer::load (const File& file, const File& ffmpegOverride, const String& title)
 {
-    if (loading) return;
+    if (loading) { next = [this, file, ffmpegOverride, title] { load (file, ffmpegOverride, title); }; return; }
     loading = true;
     error.clear();
     if (onChange) onChange();
@@ -49,8 +49,8 @@ void TrackPlayer::load (const File& file, const File& ffmpegOverride, const Stri
             tempDir.createDirectory();
             playable = tempDir.getChildFile (Uuid().toString() + ".wav");
             if (exe == File()) problem = "FFmpeg is needed to open this file type.";
-            else if (! ffmpeg::run (exe, { "-i", file.getFullPathName(), "-map", "0:a:0", "-ac", "2", "-c:a", "pcm_f32le", playable.getFullPathName() }, problem)
-                     && problem.isEmpty()) problem = "Could not decode this file.";
+            else if (! ffmpeg::run (exe, { "-i", file.getFullPathName(), "-map", "0:a:0", "-ac", "2", "-c:a", "pcm_f32le", playable.getFullPathName() }, problem))
+                problem = problem.containsIgnoreCase ("No space left") ? "There is not enough free space on the disk to open " + shown + "." : shown + " has no sound that can be read.";
         }
         Array<var> shape;
         if (std::unique_ptr<AudioFormatReader> reader (problem.isEmpty() ? formats.createReaderFor (playable) : nullptr); reader != nullptr)
@@ -93,9 +93,10 @@ void TrackPlayer::finishLoading (const File& originalFile, const String& title, 
             { const ScopedLock hold (fileLock); decoded = decodedFile; }
             peaks = shape;
         }
-        else error = "Could not open this file.";
+        else error = title + " could not be opened.";
     }
     if (onChange) onChange();
+    if (const auto wish = std::exchange (next, nullptr)) wish();
 }
 
 void TrackPlayer::togglePlay()

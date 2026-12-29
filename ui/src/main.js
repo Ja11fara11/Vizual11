@@ -24,7 +24,7 @@ import { MOST, makeMark } from './marks.js';
 import { createStems, guess } from './stems.js';
 import { PHOTO_MODES } from './scenes/photo.js';
 import { MATERIALS, MOTIONS } from './logofx.js';
-import { SCENE_INFO } from './scenes/index.js';
+import { SCENE_INFO, logoIn } from './scenes/index.js';
 import { PALETTES } from './palettes.js';
 import { emptyText, linesOf } from './text.js';
 import { EXAMPLES } from './scenes/custom.js';
@@ -83,7 +83,6 @@ function save() {
 
 /** What the engine draws besides parameters. */
 let mediaRequest = 0;
-const drops = {};                                               // how many files of each kind were dropped, so that only the newest counts
 function applyExtras() {
   engine.setExtras(app.doc);
   const item = app.doc.media, key = item && `${item.kind}:${item.id}`;
@@ -145,6 +144,10 @@ function applyPalette() {
   document.documentElement.style.setProperty('--accent', own.reduce((a, b) => (score(rgb(b)) > score(rgb(a)) ? b : a)));
 }
 
+/** Files on their way in, by kind. The function that comes back tells whether a file is still the newest of its kind. */
+const coming = {};
+const newest = (kind) => { const turn = coming[kind] = (coming[kind] ?? 0) + 1; return () => turn === coming[kind]; };
+
 async function loadLogo(file) {
   const before = app.doc.logo;
   try {
@@ -152,10 +155,12 @@ async function loadLogo(file) {
     looks.remember('Logo', { with: ['logo', 'look'] });
     app.doc.logo = logo;
     app.doc.palette = null;                            // a new logo brings its own colours
+    if (values.logoOpacity < 0.3) change({ logoOpacity: 1 });           // a photo or clip hides the logo, but whoever brings one wants to see it
     await applyLogo();
     applyPalette();
     save();
-    if (before && before.name !== logo.name) toast(`${file.name} is the logo now.`, 8000, { text: 'Keep both', run() { looks.undo(); actions.addMark(file); } });
+    if (!logoIn(values)) toast('This scene does not show the logo.', 8000, { text: 'Put it on top', run: actions.logoOnTop });
+    else if (before && before.name !== logo.name) toast(`${file.name} is the logo now.`, 8000, { text: 'Keep both', run() { looks.undo(); actions.addMark(file); } });
   } catch (e) { toast(e.message); }
   panel?.refresh();
 }
@@ -330,25 +335,25 @@ const actions = {
   },
 
   async useMedia(file) {
-    const kind = kindOf(file.name), slot = kind === 'image' ? 'video' : kind, turn = drops[slot] = (drops[slot] ?? 0) + 1;
+    const kind = kindOf(file.name);
     if (!kind) return toast('Drop a logo, photo, video, 3D model, font or song.');
-    const say = arriving('Adding', file);
+    const wanted = newest(kind === 'image' ? 'video' : kind);
     try {
-      const item = await store(file, say);
-      if (turn !== drops[slot]) return;                         // another one was dropped meanwhile
+      const item = await store(file, arriving('Adding', file, wanted));
+      if (!wanted()) return;                                    // another one was dropped meanwhile
       looks.remember(file.name, { with: ['extras', 'look'], big: true });
       if (kind === 'font') app.doc.text.own = item;
       else if (kind === 'model') { app.doc.model = item; if (values.scene !== 13 && values.layer !== 14) change({ scene: 13, mode: 1 }); }
       else { app.doc.media = item; if (kind === 'video') await actions.startClip(item); else if (!showsPicture()) change({ scene: 4, picture: 2, logoOpacity: 0 }); }
       actions.extrasChanged(); panel.refresh(); if (kind !== 'video') toast(`${file.name} added.`);
-    } catch (e) { if (turn === drops[slot]) toast(e.message); }
+    } catch (e) { if (wanted()) toast(e.message); }
   },
   /** A dropped clip moves to the music at once: to the song that is there, or else to its own sound. */
   async startClip(item) {
     if (!showsPicture()) change({ scene: 4, picture: 1, logoOpacity: 0, shake: 0.35, punch: 0.45, buzz: 0.4, split: 0.3, bloom: 0.2, vignette: 0.3 });
     const clip = await openClip(item), tall = clip.videoHeight > clip.videoWidth;
     closeClip(clip);
-    const own = app.hello.standalone && !app.track.name && !app.listening.to;
+    const own = app.hello.standalone && !app.track.name && !app.track.loading && !app.songComing && !app.listening.to;
     if (tall !== (parseRatio(app.doc.export.ratio) < 1) && !busy()) actions.setRatio(tall ? '9:16' : '16:9');
     if (own) { app.playSoon = 'clip'; await actions.useClipSound(); } else toast(`${item.name} moves to the music. Pick an effect under Look.`, 7000);
   },
@@ -437,16 +442,18 @@ const actions = {
 let mapping = 0;
 /** Hears the whole song at once, to know its beats, bars and parts before they come. */
 async function listen() {
-  const { name, loading } = app.track;
+  const { name, loading, error } = app.track;
   if (loading || !name) { app.mapped = ''; mapping++; if (!loading) app.map = app.raw = null; return; }
   if (app.mapped === name) return;
   app.mapped = name;
+  if (error && app.raw && app.heard === name) return;           // another file could not be opened, so this song is still there and known
   app.map = app.raw = null;
   const mine = ++mapping;
   try {
     const raw = read(await (await api('analysis')).arrayBuffer());
     if (mine !== mapping || !raw) return;
     app.raw = raw;
+    app.heard = name;
     remap();
     if (!isOutput && !app.song.hasParts && !app.playSoon) toast(`${name}: ${app.map.bpm.toFixed(app.map.bpm % 1 ? 1 : 0)} BPM.`, 10000, { text: 'Cut the video to the song', run: () => timeline.cutToSong() });
   } catch { /* the app goes on without knowing what comes */ }
@@ -609,7 +616,7 @@ on('recovered', (m) => toast(`The last recording was cut off. It was saved as ${
 on('spout', (m) => { app.spout = m.on; layout(); });
 on('hello', (m) => { app.hello = m; app.listening = m.listening; panel?.refresh(); });
 on('listening', (m) => { app.listening = m.listening; app.moved = true; if (m.listening.problem && !isOutput) toast(m.listening.problem, 9000); panel?.refresh(true); });
-on('track', (m) => { const { name } = app.track; app.track = m.track; app.moved ||= app.live || m.track.name !== name; stemsFor(m.track); listen(); timeline?.refresh(); if (isOutput) return; if (m.track.error) toast(app.playSoon === 'clip' ? 'This clip has no sound that can be read. Drop a song to go with it.' : m.track.error, 9000);
+on('track', (m) => { const { name, loading, error } = app.track; app.track = m.track; if (!m.track.loading) app.songComing = false; app.moved ||= app.live || m.track.name !== name; stemsFor(m.track); listen(); timeline?.refresh(); if (isOutput) return; if (m.track.error && (loading || error !== m.track.error)) toast(app.playSoon === 'clip' ? 'This clip has no sound that can be read. Drop a song to go with it.' : m.track.error, 9000);
   if (app.playSoon && !m.track.loading) { const why = app.playSoon; app.playSoon = false; if (!m.track.error && m.track.name) { if (why === 'clip') toast(`${m.track.name} moves to its own sound. Pick an effect, or drop another song.`, 7000); if (!m.track.playing) send('play'); } }
   panel?.refreshExport(); });
 on('output', (m) => { app.outputOpen = m.open; layout(); panel?.refreshExport(); });
@@ -668,28 +675,34 @@ addEventListener('paste', (e) => {
   if (hasLink(text)) actions.useLink(text); else if (files.length) receive(files, e.target); else return;
   e.preventDefault();
 });
-function receive(files, target) {
-  const [file] = files;
-  if (!file) return;
-  if (target.closest?.('[data-group=marks]') && /^image\//.test(file.type)) return actions.addMark(file);
-  if (files.length > 1 && files.every(isAudio) && app.hello.standalone) return useAudio(files);
-  if (isAudio(file) && app.track.name && app.doc.tab === 'Sound' && target.closest?.('#panel')) return stems.add([file]);
-  if (!isAudio(file)) {
-    if (/\.(lrc|srt|vtt|txt)$/i.test(file.name)) return actions.useLyrics(file);
-    // A PNG or SVG is a logo. Everything else is a picture, clip, model or font.
-    const logo = /\.(svg|png)$/i.test(file.name) && !(values.scene === 4 && /png$/i.test(file.name));
-    return logo ? loadLogo(file) : actions.useMedia(file);
+/** Files that were dropped or pasted. They can come together, and each finds its place: a song, its words, a photo and a logo. */
+async function receive(files, target) {
+  const take = (test) => { const found = files.filter(test); files = files.filter((f) => !found.includes(f)); return found; };
+  const marks = target.closest?.('[data-group=marks]') ? take((f) => /^image\//.test(f.type)) : [], songs = take(isAudio), [words] = take((f) => /\.(lrc|srt|vtt|txt)$/i.test(f.name));
+  // A PNG or SVG is a logo. Everything else is a picture, clip, model or font.
+  const photo = files.some((f) => !/\.png$/i.test(f.name) && /image|video/.test(kindOf(f.name))), logos = take((f) => /\.svg$/i.test(f.name) || (/\.png$/i.test(f.name) && (values.scene !== 4 || photo)));
+  const known = files.filter((f, i) => kindOf(f.name) && files.findIndex((x) => kindOf(x.name) === kindOf(f.name)) === i);
+  if (songs.length) {
+    if (!app.hello.standalone) toast('Songs can be dropped in the Standalone app. In a DAW, use Rec instead.');
+    else if (songs.length > 1) useAudio(songs);
+    else if (app.track.name && app.doc.tab === 'Sound' && target.closest?.('#panel')) stems.add(songs);
+    else openSong(songs[0]);
   }
-  if (!app.hello.standalone) return toast('Songs can be dropped in the Standalone app. In a DAW, use Rec instead.');
-  openSong(file);
+  if (words) await actions.useLyrics(words);
+  if (files.length && !known.length && !logos.length && !songs.length && !words && !marks.length) actions.useMedia(files[0]);       // says what can be dropped
+  for (const file of known) await actions.useMedia(file);
+  for (const [i, file] of logos.entries()) await (i ? actions.addMark(file) : loadLogo(file));                  // after the photo, which would hide it
+  for (const file of marks) await actions.addMark(file);
 }
 async function openSong(file) {
-  try { await uploadSong(file, arriving('Loading', file)); return true; } catch { toast('This song could not be loaded.'); return false; }
+  const wanted = newest('song');
+  app.songComing = true;
+  try { return await uploadSong(file, arriving('Loading', file, wanted), wanted); } catch { if (wanted()) { app.songComing = false; toast('This song could not be loaded.'); } return false; }
 }
-/** Says that a file is on its way, and for large ones how far it has come. */
-function arriving(what, file) {
+/** Says that a file is on its way, and for large ones how far it has come, for as long as it is wanted. */
+function arriving(what, file, wanted) {
   let shown = '';
-  const say = (done = 0, now = what) => { const text = `${now} ${file.name}…${(file.size > 100e6 || now !== what) && done < 1 ? ` ${Math.floor(done * 100)}%` : ''}`; if (text !== shown) toast((shown = text), 600000); };
+  const say = (done = 0, now = what) => { if (!wanted()) return; const text = `${now} ${file.name}…${(file.size > 100e6 || now !== what) && done < 1 ? ` ${Math.floor(done * 100)}%` : ''}`; if (text !== shown) toast((shown = text), 600000); };
   say();
   return say;
 }

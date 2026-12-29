@@ -689,6 +689,20 @@ struct TrackPlayerTests : UnitTest
         for (size_t i = jmax ((size_t) 1, end - jmin (end, (size_t) 1000)); i < jmin (end + 1, heard.size()); ++i) step = jmax (step, std::abs (heard[i] - heard[i - 1]));
         expect (end > 2000, "the song was heard");
         expectLessThan (step, 0.03f);
+
+        beginTest ("the last of several songs counts");
+        for (const auto* title : { "one", "two", "three" }) player.load (file.getFile(), {}, title);
+        for (int i = 0; i < 500 && player.getTitle() != "three"; ++i) MessageManager::getInstance()->runDispatchLoopUntil (10);
+        expectEquals (player.getTitle(), String ("three"));
+
+        beginTest ("a file that is no song is named in a plain sentence, and the open song stays");
+        const TemporaryFile other (".mp3");
+        other.getFile().replaceWithText ("This is no song.");
+        player.load (other.getFile(), {});
+        const auto said = [&] { return player.toVar()["error"].toString(); };
+        for (int i = 0; i < 2000 && said().isEmpty(); ++i) MessageManager::getInstance()->runDispatchLoopUntil (10);
+        expect (said().endsWithChar ('.') && ! said().containsAnyOf ("\\/[\n"), said());
+        expectEquals (player.getTitle(), String ("three"));
     }
 };
 

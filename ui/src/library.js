@@ -8,11 +8,16 @@ export const library = empty();
 export async function readLibrary() {
   try { Object.assign(library, empty(), JSON.parse(await (await api('library')).text()) ?? {}); } catch { /* first run */ }
 }
-/** Reads the newest file first, so two open windows do not undo each other's work. */
-export async function changeLibrary(change) {
-  await readLibrary();
-  change(library);
-  await api('library', JSON.stringify(library));
+let turn = Promise.resolve();
+/** One change after the other, and each in the newest file, so that neither two open windows nor two quick clicks undo each other's work. */
+export function changeLibrary(change) {
+  const mine = turn.then(async () => {
+    await readLibrary();
+    change(library);
+    await api('library', JSON.stringify(library));
+  });
+  turn = mine.catch(() => {});
+  return mine;
 }
 
 const factory = PRESETS.map((p, i) => ({ ...p, factory: i, folder: 'Vizual11' }));

@@ -41,6 +41,7 @@ private:
     juce::String error, name;
     juce::Array<juce::var> peaks;           // loudness outline, 0..100, for drawing the song
     bool loading = false;
+    std::function<void()> next;             // another song was asked for meanwhile. The last one counts.
     juce::ThreadPool pool { 1 };
     JUCE_DECLARE_WEAK_REFERENCEABLE (TrackPlayer)
 };

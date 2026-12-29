@@ -33,7 +33,7 @@ Listening to the computer's sound and sending the picture to OBS or Resolume are
 3. Under **Look**, pick a preset. *Shuffle* makes something new, *Variations* shows twelve relatives of the look you have, and *Undo* takes you back step by step.
 4. Under **Export**, choose where the video goes, then *Render video*. In a DAW, *Record* saves what you see and hear.
 
-Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY) and fonts can be dropped too. A clip moves to its own sound, or to the song that is playing.
+Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY), lyrics (LRC, SRT, VTT, TXT) and fonts can be dropped too, several files at once if you like. A clip moves to its own sound, or to the song that is playing.
 
 | Tab | |
 |---|---|
