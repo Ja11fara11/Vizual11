@@ -11,7 +11,7 @@ const KINDS = { mp4: 'MP4', gif: 'GIF', overlay: 'see-through MOV' };
 /** Makes the videos: live, one picture for each frame of the sound, or from the song, where every picture gets the time it needs.
     `now()` gives the parts of the app that are made later: { timeline, panel }. The output window only watches. */
 export function createVideo(app, { engine, capture, canvas, follow, keepUp, layout, toast, restored, now, output, stems }) {
-  let channel = null, last = -1, waiting = 0, queue = null, check = null;
+  let channel = null, last = -1, waiting = 0, queue = null, filming = false, check = null;
   /** Busy is whoever draws for the video. The output window goes on through a live take, and rests while a song is rendered. */
   const settings = () => app.doc.export, state = () => app.exporting.state, busy = () => state() === 'rendering' || (state() === 'recording' && !output);
   const hasSong = () => !!app.hello.standalone && !!app.track.name;
@@ -52,7 +52,7 @@ export function createVideo(app, { engine, capture, canvas, follow, keepUp, layo
   }
 
   function render() {
-    if (!hasSong() || state() !== 'idle') return;
+    if (!hasSong() || state() !== 'idle' || queue || app.track.loading) return;
     const { span, shapes, cut, target, part } = plan(), { fps, encoder, type, silent } = settings(), { start, length, loop, lead } = span;
     const what = target?.id === 'canvas' ? ' Canvas' : loop ? ' loop' : cut === 'part' ? ` ${part.label}` : cut === 'whole' ? '' : ` ${cut.slice(1)}s`;
     queue = { at: 0, made: [], checks: [], began: performance.now(), jobs: shapes.map((ratio) => ({ ...size(ratio), fps, encoder, kind: type, silent: !!silent, start, length, lead, loop, suffix: what + (shapes.length > 1 ? ` ${ratio.replace(':', 'x')}` : '') })) };
@@ -88,6 +88,7 @@ export function createVideo(app, { engine, capture, canvas, follow, keepUp, layo
     const mine = queue, job = mine?.jobs[mine.at], active = () => app.exporting.session === session && state() === 'rendering', { timeline } = now();
     if (!job) return send('cancel');
     let seam = null, back = () => {};
+    filming = true;
     try {
       await Promise.all([stems.ready(), engine.marks.ready()]);
       const rows = new Float32Array(await (await api('features')).arrayBuffer()), count = (row) => rows[row * FLOATS + 5], kicks = [];
@@ -137,7 +138,7 @@ export function createVideo(app, { engine, capture, canvas, follow, keepUp, layo
     } catch (e) {
       toast(`Render stopped: ${e.message}`);
       send('cancel');
-    } finally { engine.exact = false; app.timeLeft = ''; seam?.dispose(); back(); }
+    } finally { engine.exact = false; app.timeLeft = ''; seam?.dispose(); back(); filming = false; }
   }
 
   /** One video is done, or nothing came of it. */
@@ -199,8 +200,10 @@ export function createVideo(app, { engine, capture, canvas, follow, keepUp, layo
 
   return {
     busy, size, plan, describe, use, dress, record, render, receive, frame, still, hasSong,
-    /** Between two videos nothing is being made for a moment, and still it goes on. */
+    /** From the button to the last video. Nothing may change meanwhile, or the rest of the video would change with it. */
     get going() { return !!queue; },
+    /** What arrives while a video is made waits here until it is done. */
+    async free() { while (queue || filming) await new Promise((ok) => { setTimeout(ok, 100); }); },
     get turn() { return queue && queue.jobs.length > 1 ? `${queue.at + 1} of ${queue.jobs.length}: ` : ''; },
     cancel() { send('cancel'); },
   };

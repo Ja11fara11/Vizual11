@@ -10,7 +10,7 @@ function ask(accept, use) {
 }
 
 /** Everything that can be done without pointing at it: the source of the shortcuts, the list of them, Find, and what MIDI pads can start.
-    `key` is a letter for the app; in a DAW it needs Shift, because there bare letters play notes. */
+    `key` is a letter for the app; in a DAW it needs Shift, because there bare letters play notes. `always` means also while a video is made. */
 export function createCommands(app, actions, { browser, find, toggleDebug }) {
   const { looks } = actions, alone = () => app.hello.standalone, song = () => alone() && app.track.name;
   const list = [
@@ -47,8 +47,8 @@ export function createCommands(app, actions, { browser, find, toggleDebug }) {
     { id: 'still', name: 'Save a still', key: 'S', run: () => actions.still() },
     { id: 'shape', name: 'Next video shape', key: 'A', run: () => actions.nextRatio() },
     { id: 'safe', name: 'Show what phone apps leave free', run: () => actions.toggleSafe() },
-    { id: 'output', name: 'Output window', key: 'O', run: () => send('toggleOutput') },
-    { id: 'fill', name: 'Fill the screen', key: 'F', run: () => send('fullscreen') },
+    { id: 'output', name: 'Output window', key: 'O', always: true, run: () => send('toggleOutput') },
+    { id: 'fill', name: 'Fill the screen', key: 'F', always: true, run: () => send('fullscreen') },
     { id: 'pause', name: 'Pause the picture', key: 'K', run: () => actions.togglePause() },
     ['Song'],
     { id: 'play', name: 'Play or pause the song', code: 'Space', shows: 'Space', bare: true, if: song, run: () => send('play') },
@@ -62,12 +62,12 @@ export function createCommands(app, actions, { browser, find, toggleDebug }) {
     { id: 'tap', name: 'Tap the tempo', key: 'T', run: () => actions.tap() },
     ['Window'],
     { id: 'find', name: 'Find anything', also: `${CTRL}K`, code: 'Slash', shows: '/', run: () => find().toggle() },
-    { id: 'panel', name: 'Show or hide the panel', key: 'G', run: () => actions.togglePanel() },
+    { id: 'panel', name: 'Show or hide the panel', key: 'G', always: true, run: () => actions.togglePanel() },
     { id: 'settings', name: 'Settings', run: () => actions.goPage('settings') },
     { id: 'soundSettings', name: 'Speakers and MIDI controllers', if: alone, run: () => send('soundSettings') },
     { id: 'welcome', name: 'Show the first steps again', run: () => actions.welcome() },
     { id: 'help', name: 'All shortcuts', key: 'H', run: () => actions.toggleHelp() },
-    { id: 'debug', name: 'Speed and levels', key: 'D', run: toggleDebug },
+    { id: 'debug', name: 'Speed and levels', key: 'D', always: true, run: toggleDebug },
   ];
   const all = list.filter((c) => c.id), byCode = Object.fromEntries(all.filter((c) => c.key || c.code).map((c) => [c.code ?? `Key${c.key}`, c]));
   return {

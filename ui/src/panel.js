@@ -291,7 +291,7 @@ export function createPanel(root, app, actions, audio) {
       if (t.name) { const bar = h('canvas.seek', { width: 520, height: 56, 'aria-hidden': true }); seekBar = { bar, clock, key: '' }; bar.onpointerdown = (e) => { bar.setPointerCapture(e.pointerId); bar.onpointermove(e, true); }; bar.onpointermove = (e, down) => { if (down === true || bar.hasPointerCapture(e.pointerId)) send('seek', { to: Math.max(0, Math.min(1, inside(bar, e)[0] / bar.offsetWidth)) * t.length }); }; children.push(bar); }
     }
     if (active && (video.going || x.totalFrames)) {
-      children.push(h('div.song', {}, h('span.name', { role: 'status' }, video.turn, x.state === 'rendering' ? `Rendering ${Math.round(x.progress * 100)}%${app.timeLeft ?? ''}` : x.state === 'finalising' ? 'Finishing…' : 'Preparing…'), link('Cancel', actions.cancel)), h('progress', { max: 1, value: x.state === 'finalising' ? 1 : x.progress ?? 0 }));
+      children.push(h('div.song', {}, h('span.name', { role: 'status' }, video.turn, x.state === 'rendering' ? `Rendering ${Math.round(x.progress * 100)}%${app.timeLeft ?? ''}` : x.state === 'finalising' ? 'Finishing…' : 'Preparing…'), link('Cancel', actions.cancel)), h('progress', { max: 1, value: x.state === 'finalising' ? 1 : x.progress ?? 0 }), video.going && h('p.note', {}, 'Everything else rests until it is done.'));
     } else {
       const waiting = x.state === 'recording' && e.withHost && !app.hello.standalone && !app.started, off = x.state === 'preparing' || x.state === 'finalising';
       const recording = waiting ? 'Waiting for play' : { idle: 'Record', preparing: 'Preparing…', recording: 'Stop and save', finalising: 'Finishing…' }[x.state];
@@ -299,12 +299,13 @@ export function createPanel(root, app, actions, audio) {
       const more = [song && iconButton('lanes', 'Timeline (Z)', actions.toggleTimeline, { 'aria-pressed': !!app.doc.timeline }), iconButton('output', 'Output window (O)', () => send('toggleOutput'), { 'aria-pressed': app.outputOpen })];
       if (song && x.state === 'idle') {
         const plan = video.plan(), put = (key) => (v) => { e[key] = v; actions.save(); refreshExport(); };
-        children.push(h('div.main', {}, h('button.rec', { type: 'button', onclick: actions.render, title: `${video.describe()}\nEvery frame, perfectly in time` }, plan.button), record(false), ...more),
+        children.push(h('div.main', {}, h('button.rec', { type: 'button', onclick: actions.render, disabled: t.loading, title: `${video.describe()}\nEvery frame, perfectly in time` }, plan.button), record(false), ...more),
           h('div.song.cut', {}, cutChoice(plan, put('cut')), plan.placed ? choice('Where in the song', [['drop', plan.drop.label === 'Drop' ? 'At the drop' : 'At its best part'], ['here', 'From here']], plan.from, put('from')) : h('span.note', {}, video.describe().split(',')[0])));
       } else children.push(h('div.main', {}, record(true), ...more.filter(Boolean)));
     }
     if (app.saved && !active) children.push(...result(app.saved));
-    dock.replaceChildren(...children);
+    dock.replaceChildren(...children.filter(Boolean));
+    for (const el of [...root.children, ...document.querySelectorAll('#stage > section, #screen > section')]) el.inert = video.going && el !== dock;
     if (seekBar) drawSeek(true);
   }
   function cutChoice({ cuts, cut }, set) {

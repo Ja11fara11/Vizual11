@@ -63,8 +63,8 @@ function startEngine() {
 }
 const engine = startEngine(), capture = new Capture(engine.renderer);
 let panel = null;
-const stems = createStems(app, { toast, remember: (name) => looks.remember(name, { with: ['song'] }), changed() { save(); panel?.refresh(); } });
-const video = createVideo(app, { engine, capture, canvas, follow, keepUp, layout, toast, stems, output: isOutput, now: () => ({ panel, timeline }), restored() { lastSlot = values.presetSlot; applyPalette(); } }), { busy } = video;
+const stems = createStems(app, { toast, remember: (name) => looks.remember(name, { with: ['song'] }), changed() { save(); panel?.refresh(); }, free: () => video.free() });
+const video = createVideo(app, { engine, capture, canvas, follow, keepUp, layout, toast, stems, output: isOutput, now: () => ({ panel, timeline }), restored() { lastSlot = values.presetSlot; applyPalette(); save(); } }), { busy } = video;
 
 // ---------------------------------------------------------------- document
 let savedText = 'null', saveTimer = 0, savedAt = -1e9, saves = 0, sending = 0, missed = false;
@@ -313,6 +313,8 @@ const actions = {
   async useLink(text) {
     const look = await fromLink(text, defs);
     if (!look) return toast('This link holds no look.');
+    if (video.going) toast('This look comes in as soon as the video is done.', 6000);
+    await video.free();
     looks.load({ ...look, name: '' });
     touched(); save(); panel.refresh();
     toast(look.name ? `Here is “${look.name}” from the link.` : 'Here is the look from the link.', 9000, { text: 'Save it', run: actions.saveLook });
@@ -340,6 +342,7 @@ const actions = {
     const wanted = newest(kind === 'image' ? 'video' : kind);
     try {
       const item = await store(file, arriving('Adding', file, wanted));
+      await video.free();
       if (!wanted()) return;                                    // another one was dropped meanwhile
       looks.remember(file.name, { with: ['extras', 'look'], big: true });
       if (kind === 'font') app.doc.text.own = item;
@@ -574,7 +577,7 @@ function tick(now) {
     if (!clock.host && !app.tempo && (!app.map || app.live)) clock.bpm = tempoOf(kickTimes) || clock.bpm;
   }
   if (!busy()) keepUp();
-  if (!isOutput) { midi.poll(); if (app.exporting.state !== 'rendering') looks.tick(dt); }
+  if (!isOutput && !video.going) { midi.poll(); looks.tick(dt); }
   if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip() && !songRests()) engine.photo.follow(app.position, app.track.playing, app.doc.media, engine.hits);
   else if (app.doc.media?.kind === 'video' && app.exporting.state !== 'rendering' && !(isOutput && app.doc.media.song && !songRests())) engine.photo.wander(app.doc.media, engine.hits);
   engine.poster = !isOutput && !busy() && !app.track.playing && !(clock.host && clock.playing) && !!timeline?.waits();
@@ -604,7 +607,7 @@ on('frame', (m) => {
   if (isOutput && m.t !== undefined && app.doc.media?.song && !songRests()) { engine.photo.follow(m.t, m.t !== app.lastT, app.doc.media, engine.hits); app.lastT = m.t; }
   const where = m.t ?? m.c?.[3];
   if (where !== undefined) { if (!app.track.playing && !(clock.host && clock.playing) ? where !== app.position : Math.abs(where - app.position) > 0.2) app.moved = true; app.position = where; }
-  if (m.m && !isOutput) m.m.forEach(midi.receive);
+  if (m.m && !isOutput && !video.going) m.m.forEach(midi.receive);
   if (app.exporting.state === 'rendering' && !isOutput) return;      // features come from the file instead
   const { heard } = audio;
   fromMessage(m);
@@ -677,6 +680,8 @@ addEventListener('paste', (e) => {
 });
 /** Files that were dropped or pasted. They can come together, and each finds its place: a song, its words, a photo and a logo. */
 async function receive(files, target) {
+  if (video.going && files.length) toast(`${files.length > 1 ? 'These files come' : `${files[0].name} comes`} in as soon as the video is done.`, 6000);
+  await video.free();
   const take = (test) => { const found = files.filter(test); files = files.filter((f) => !found.includes(f)); return found; };
   const marks = target.closest?.('[data-group=marks]') ? take((f) => /^image\//.test(f.type)) : [], songs = take(isAudio), [words] = take((f) => /\.(lrc|srt|vtt|txt)$/i.test(f.name));
   // A PNG or SVG is a logo. Everything else is a picture, clip, model or font.
@@ -697,7 +702,7 @@ async function receive(files, target) {
 async function openSong(file) {
   const wanted = newest('song');
   app.songComing = true;
-  try { return await uploadSong(file, arriving('Loading', file, wanted), wanted); } catch { if (wanted()) { app.songComing = false; toast('This song could not be loaded.'); } return false; }
+  try { return await uploadSong(file, arriving('Loading', file, wanted), async () => { await video.free(); return wanted(); }); } catch { if (wanted()) { app.songComing = false; toast('This song could not be loaded.'); } return false; }
 }
 /** Says that a file is on its way, and for large ones how far it has come, for as long as it is wanted. */
 function arriving(what, file, wanted) {
@@ -723,6 +728,7 @@ function stemsFor({ name, loading, error }) {
   if (!error) stems.add(files);
 }
 
+const rests = () => toast('A video is being made. Everything else rests until it is done.', 3000);
 const outputKeys = { KeyO: () => send('windowClose'), Escape: () => send('windowClose'), KeyF: () => send('windowFill') };
 /** Escape closes whatever lies on top. */
 function escape() {
@@ -741,14 +747,14 @@ function key(e, down) {
   const alone = app.hello.standalone, code = !alone && /^Digit/.test(e.code) ? e.code : meant(e), chord = (e.ctrlKey || e.metaKey) && !e.altKey;        // in a DAW it is Shift and a digit, which prints something else
   if (chord && !isOutput) {
     const run = { KeyK: () => find.toggle(), KeyF: () => find.toggle(), KeyS: () => browser.save(), ...(!typing(e) && { KeyZ: () => (e.shiftKey ? actions.redo() : actions.undo()), KeyY: actions.redo }) }[code];
-    if (run) { e.preventDefault(); if (down && (!e.repeat || /Key[ZY]/.test(code))) run(); return; }
+    if (run) { e.preventDefault(); if (down && (!e.repeat || /Key[ZY]/.test(code))) (video.going ? rests : run)(); return; }
   }
   if (e.key === 'Tab' || typing(e) || usesArrows(e) || presses(e)) return;
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey, printed = alone && e.altKey && ['[', ']', '/'].includes(e.key);        // some keyboards have these under AltGr
   // In a DAW bare letters play notes, so only Shift+letter is ours. The output window's Esc is always safe.
   if (plain && e.code === 'Escape') { e.preventDefault(); if (down && !e.repeat) (isOutput ? outputKeys.Escape : escape)(); return; }
   const ours = ((plain && (e.shiftKey || alone)) || printed) && (isOutput ? outputKeys[code] && { run: outputKeys[code] } : commands.forKey(code));
-  if (ours && !(ours.bare && !alone)) { e.preventDefault(); if (down && !e.repeat) ours.run(); return; }
+  if (ours && !(ours.bare && !alone)) { e.preventDefault(); if (down && !e.repeat) (video.going && !ours.always ? rests : ours.run)(); return; }
   if (!alone && native && plain && !e.shiftKey) { e.preventDefault(); send('hostKey', { code: e.keyCode, down }); }
 }
 addEventListener('keydown', (e) => key(e, true));
@@ -775,7 +781,7 @@ if (isOutput) {
 if (!isOutput) {
   timeline = createTimeline($('timeline'), app, actions, { change, slot: loadSlot });
   tapper = createTapper($('tapper'), app, actions);
-  stageBox = createStageBox(stage, app, actions, { engine, busy });
+  stageBox = createStageBox(stage, app, actions, { engine, busy: () => busy() || video.going });
   welcome = createWelcome($('welcome'), app, actions, audio);
   panel = createPanel($('panel'), app, actions, audio);
   browser = createBrowser($('browser'), app, actions, { url: URL.createObjectURL(new Blob([Uint8Array.from(atob(THUMBS.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' })), rows: Math.ceil(PRESETS.length / 6) });

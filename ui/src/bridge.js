@@ -40,7 +40,7 @@ export async function convertMedia(id, tell) {
 /** Opens a song, unless it is no longer `wanted` when all of it has arrived. */
 export async function uploadSong(file, tell, wanted) {
   const id = juce ? `&upload=${await upload(file, tell)}` : '';
-  if (!wanted()) return false;
+  if (!await wanted()) return false;
   await api(`track?name=${encodeURIComponent(file.name)}${id}`, '');
   return true;
 }

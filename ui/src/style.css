@@ -374,6 +374,9 @@ i.pause { width: 8px; height: 10px; border: solid currentColor; border-width: 0 
 .main .rec[aria-pressed=true], .main button[aria-pressed=true]:not(.icon-button) { background: var(--text); color: var(--ground); }
 .result { padding-top: 2px; }
 .result .i-check { flex: none; color: var(--accent); }
+/* While a video is made. What lies on the picture makes room for it. */
+#panel > [inert], #timeline[inert] { opacity: .35; }
+#stage > section[inert]:not(#timeline), #screen > section[inert] { display: none; }
 progress { appearance: none; -webkit-appearance: none; width: 100%; height: 3px; }
 progress::-webkit-progress-bar { background: var(--line); border-radius: 2px; }
 progress::-webkit-progress-value { background: var(--accent); border-radius: 2px; }

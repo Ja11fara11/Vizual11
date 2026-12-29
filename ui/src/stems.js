@@ -12,7 +12,7 @@ export const guess = (name) => { const words = name.replace(/\.\w+$/, '').replac
 
 /** Instruments heard on their own: the separate tracks of a song, which are never played, or tracks of a DAW where another Vizual11 listens.
     What each one does moves things, live and in finished videos. */
-export function createStems(app, { toast, remember, changed }) {
+export function createStems(app, { toast, remember, changed, free }) {
   const curves = new Map(), key = (s) => `${s.id} ${s.part}`, song = () => app.track.name, list = () => (song() && app.doc.stems?.[song()]) || [];
 
   function curve(stem) {
@@ -60,6 +60,7 @@ export function createStems(app, { toast, remember, changed }) {
           found.push(stem);
         } catch { failed.push(f.name); }
       }
+      await free();
       if (song() !== mine) return;
       if (found.length) {
         remember('Stems');
