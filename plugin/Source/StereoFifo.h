@@ -52,3 +52,47 @@ private:
     juce::AudioBuffer<float> buffer { 2, 1 };
     juce::AbstractFifo fifo { 1 };
 };
+
+/** Sound that comes from another device than the one played to: neither its blocks nor its clock are quite ours.
+    One thread pushes, the audio thread reads and never waits. */
+class OtherClock
+{
+public:
+    /** Not thread-safe: call only while neither side is running. */
+    void prepare (double sampleRate)
+    {
+        rate = sampleRate;
+        fifo.resize ((int) sampleRate);
+        filling = true;
+    }
+
+    void push (const float* l, const float* r, int n) noexcept { fifo.push (l, r, n); }
+
+    /** Fills the block, with silence where nothing has come. */
+    void read (float* l, float* r, int n) noexcept
+    {
+        // A small cushion absorbs the two devices' different block sizes and slightly different clocks.
+        const int cushion = (int) (rate * 0.02), ready = fifo.available();
+        if (filling && ready >= n + cushion) filling = false;
+        int got = 0;
+        if (! filling)
+        {
+            got = fifo.pop (l, r, n);
+            if (got < n) filling = true;
+            for (int extra = fifo.available() - (int) (rate * 0.12); extra > 0;)       // fell behind: drop the oldest
+            {
+                float a[64], b[64];
+                const int k = fifo.pop (a, b, juce::jmin (64, extra));
+                if (k == 0) break;
+                extra -= k;
+            }
+        }
+        std::fill (l + got, l + n, 0.0f);
+        std::fill (r + got, r + n, 0.0f);
+    }
+
+private:
+    StereoFifo fifo;
+    double rate = 48000;
+    bool filling = true;            // audio thread
+};

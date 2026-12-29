@@ -5,12 +5,13 @@ import { buildLogo, fromFile } from './logo.js';
 import { audio, clock, fromMessage, tempoOf } from './audio.js';
 import { KNOBS, SCENES, byId, defs, format, parse, values } from './params.js';
 import { api, connect, frameChannel, native, on, role, send, uploadSong } from './bridge.js';
-import { RATIOS, nearestRatio, parseRatio } from './ratio.js';
+import { RATIOS, SIZES, TARGETS, nearestRatio, parseRatio } from './ratio.js';
 import { createVideo } from './video.js';
-import { createPanel, tabOf } from './panel.js';
+import { TABS, createPanel, tabOf } from './panel.js';
 import { createBrowser } from './browser.js';
 import { createCommands } from './commands.js';
-import { createFind } from './find.js';
+import { createFind, plain } from './find.js';
+import { PLACES, SIZE_WORDS, TARGET_WORDS, WORDS } from './synonyms.js';
 import { closeMenu } from './controls.js';
 import { Preview } from './preview.js';
 import { Miniature } from './miniature.js';
@@ -50,7 +51,7 @@ const emptyDoc = () => ({
   text: emptyText(), media: null, model: null, shader: null, logoClean: true, songs: {}, cues: {}, grids: {}, stems: {}, instruments: { on: true, turn: 0 }, knobs: [], marks: [], morph: 0, side: 'right',
   export: { size: 1080, ratio: '16:9', fps: 60, encoder: 'auto', framing: true, type: 'mp4', silent: false, bare: false, also: [], cut: 'whole' },
 });
-const app = { doc: emptyDoc(), hello: {}, track: {}, exporting: { state: 'idle' }, autoPalette: [], outputOpen: false, position: 0, map: null };
+const app = { doc: emptyDoc(), hello: {}, track: {}, listening: { to: '' }, exporting: { state: 'idle' }, autoPalette: [], outputOpen: false, position: 0, map: null };
 
 function startEngine() {
   try { return new Engine(canvas); } catch (e) {
@@ -339,7 +340,7 @@ const actions = {
     if (!showsPicture()) change({ scene: 4, picture: 1, logoOpacity: 0, shake: 0.35, punch: 0.45, buzz: 0.4, split: 0.3, bloom: 0.2, vignette: 0.3 });
     const clip = await openClip(item), tall = clip.videoHeight > clip.videoWidth;
     closeClip(clip);
-    const own = app.hello.standalone && !app.track.name && !app.computerAudio;
+    const own = app.hello.standalone && !app.track.name && !app.listening.to;
     if (tall !== (parseRatio(app.doc.export.ratio) < 1) && !busy()) actions.setRatio(tall ? '9:16' : '16:9');
     if (own) { app.playSoon = 'clip'; await actions.useClipSound(); } else toast(`${item.name} moves to the music. Pick an effect under Look.`, 7000);
   },
@@ -390,7 +391,8 @@ const actions = {
     else { t.on = next; actions.extrasChanged(); }
   },
 
-  setComputerAudio(on) { app.computerAudio = on; send('computerAudio', { on }); },
+  /** To this computer ('computer'), to a microphone or mixer ('input', by its name), or only to songs. */
+  listenTo(to, name = '') { app.listening = { ...app.listening, to, name }; send('listenTo', { to, name }); panel.refresh(); },
   setSpout(on) { app.spout = on; send('spout', { on }); layout(); },
   togglePanel() { app.doc.panel = !app.doc.panel; $('reveal').hidden = true; panel.refresh(); save(); layout(); },
   toggleTimeline() { if (!app.track.name) return toast('Open a song first. The timeline belongs to it.'); app.doc.timeline = !app.doc.timeline; timeline.refresh(); save(); },
@@ -453,25 +455,32 @@ function follow(t, quiet = false) {
 const commands = createCommands(app, actions, { browser: () => browser, find: () => find, toggleDebug() { app.debug = !app.debug; $('debug').hidden = !app.debug; } });
 /** Everything Find knows. */
 function findable() {
-  const at = (scene) => SCENE_INFO[scene].modes ?? [];
+  const at = (scene) => SCENE_INFO[scene].modes ?? [], { hello, doc: { export: e } } = app, has = { alone: hello.standalone, daw: !hello.standalone, computerAudio: hello.computerAudio, spout: hello.spout };
+  const toExport = (change, label) => () => { change(); save(); layout(); panel.show('Export', label); }, plainVideo = () => { if (e.type === 'gif') Object.assign(e, { type: 'mp4', size: 1080, fps: 30, silent: false }); };
   return [
-    ...commands.all.filter((c) => commands.can(c) && !c.quiet && c.id !== 'find').map((c) => ({ key: `do:${c.id}`, name: c.name, kind: 'Action', hint: commands.shows(c), target: `action:${c.id}`, lift: 1, first: ['presets', 'shuffle', 'variations', 'render', 'record', 'timeline'].includes(c.id), run: c.run })),
+    ...TABS.map((name) => ({ key: `page:${name}`, name, kind: 'Page', lift: 3, run: () => panel.show(name) })),
+    ...PLACES.filter(([, , , , when]) => !when || has[when]).map(([name, where, label, also]) => ({ key: `place:${name}`, name, also, kind: where === 'settings' ? 'Settings' : where, lift: 1, run: () => panel.show(where, label) })),
+    ...TARGETS.filter((t) => hello.standalone || !t.song).map((t) => ({ key: `target:${t.id}`, name: TARGET_WORDS[t.id][0], also: TARGET_WORDS[t.id][1], kind: 'Export', lift: 1, run: toExport(() => video.use(t), t.name) })),
+    ...SIZES.map(([v, name]) => ({ key: `size:${v}`, name: `Resolution ${name}`, also: SIZE_WORDS[v], kind: 'Export', run: toExport(() => { plainVideo(); e.size = v; }, 'Resolution') })),
+    ...[24, 30, 60].map((n) => ({ key: `fps:${n}`, name: `${n} frames a second`, also: `fps, ${n} fps, ${n}fps, frame rate`, kind: 'Export', run: toExport(() => { plainVideo(); e.fps = n; }, 'Frame rate') })),
+    ...commands.all.filter((c) => commands.can(c) && !c.quiet && c.id !== 'find').map((c) => ({ key: `do:${c.id}`, name: c.name, also: WORDS.do[c.id], kind: 'Action', hint: commands.shows(c), target: `action:${c.id}`, lift: 1, first: ['presets', 'shuffle', 'variations', 'render', 'record', 'timeline'].includes(c.id), run: c.run })),
     ...allPresets().map((p) => ({ key: `preset:${p.name}`, name: p.name, words: SCENES[p.params.scene ?? 0], kind: 'Preset', target: `preset:${p.name}`, run: () => looks.load(p) })),
-    ...SCENES.flatMap((name, i) => [{ key: `scene:${i}`, name, kind: 'Scene', target: `scene:${i}`, lift: 2, run: () => actions.goScene(i) }, ...(i === 4 ? [] : at(i).map((mode, m) => ({ key: `mode:${i}:${m}`, name: `${name}: ${mode}`, kind: 'Scene', run: () => { looks.remember(`${name}: ${mode}`, { big: true }); change({ scene: i, mode: m + 1 }); touched(); panel.refresh(); save(); } })))]),
-    ...PHOTO_MODES.map((name, i) => ({ key: `picture:${i}`, name, kind: 'Picture effect', run: () => actions.useEffect('picture', i) })),
-    ...MATERIALS.map((name, i) => i && { key: `made:${i}`, name: `Logo made of ${name.toLowerCase()}`, kind: 'Logo effect', run: () => actions.useEffect('logoMaterial', i) }), ...MOTIONS.map((name, i) => i && { key: `moves:${i}`, name: `Logo: ${name}`, kind: 'Logo effect', run: () => actions.useEffect('logoMotion', i) }),
-    ...PALETTES.map((p) => ({ key: `palette:${p.name}`, name: p.name, kind: 'Palette', words: 'colours palette', run: () => actions.setPalette(p.colours) })),
-    ...defs.filter((d) => !['scene', 'picture', 'presetSlot'].includes(d.id)).map((d) => ({ key: `control:${d.id}`, name: d.name, kind: `Control, ${tabOf(d)}`, target: `param:${d.id}`, lift: 1, run: () => panel.reveal(d.id) })),
+    ...SCENES.flatMap((name, i) => [{ key: `scene:${i}`, name, also: WORDS.scene[name], kind: 'Scene', target: `scene:${i}`, lift: 2, run: () => actions.goScene(i) }, ...(i === 4 ? [] : at(i).map((mode, m) => ({ key: `mode:${i}:${m}`, name: `${name}: ${mode}`, kind: 'Scene', run: () => { looks.remember(`${name}: ${mode}`, { big: true }); change({ scene: i, mode: m + 1 }); touched(); panel.refresh(); save(); } })))]),
+    ...PHOTO_MODES.map((name, i) => ({ key: `picture:${i}`, name, also: WORDS.picture[name], kind: 'Picture effect', run: () => actions.useEffect('picture', i) })),
+    ...MATERIALS.map((name, i) => i && { key: `made:${i}`, name: `Logo made of ${name.toLowerCase()}`, also: `${name}, ${WORDS.made[name]}`, kind: 'Logo effect', run: () => actions.useEffect('logoMaterial', i) }), ...MOTIONS.map((name, i) => i && { key: `moves:${i}`, name: `Logo: ${name}`, also: `${name}, ${WORDS.moves[name]}`, kind: 'Logo effect', run: () => actions.useEffect('logoMotion', i) }),
+    ...PALETTES.map((p) => ({ key: `palette:${p.name}`, name: p.name, also: WORDS.palette[p.name], kind: 'Palette', words: 'colours palette', run: () => actions.setPalette(p.colours) })),
+    ...defs.filter((d) => !['scene', 'picture', 'presetSlot'].includes(d.id)).map((d) => ({ key: `control:${d.id}`, name: d.name, also: WORDS.control[d.id], kind: `Control, ${tabOf(d)}`, target: `param:${d.id}`, lift: 1, run: () => panel.reveal(d.id) })),
     ...RATIOS.map(([r, use]) => ({ key: `shape:${r}`, name: `Video shape ${r}`, words: use, kind: 'Export', run: () => { actions.setRatio(r); panel.refresh(); } })),
   ].filter(Boolean);
 }
-/** "bloom 80" or "lens style water": sets a control without going there. */
+/** "bloom 80", "logo size 50" or "lens style melt": sets a control without going there. */
 function setBySaying(text) {
-  const words = text.trim().toLowerCase().split(/\s+/), out = [];
+  const words = plain(text).trim().split(/\s+/), out = [];
   for (let n = words.length - 1; n > 0; n--) {
-    const name = words.slice(0, n).join(' '), rest = words.slice(n).join(' ');
+    const name = words.slice(0, n), rest = words.slice(n).join(' ');
     for (const d of defs) {
-      if (['scene', 'picture', 'presetSlot'].includes(d.id) || !d.name.toLowerCase().split(' ').some((w) => w.startsWith(words[0])) || !name.split(' ').every((w) => d.name.toLowerCase().split(' ').some((x) => x.startsWith(w)))) continue;
+      const own = plain(d.name).split(' '), called = name.every((w) => own.some((x) => x.startsWith(w))) || WORDS.control[d.id]?.split(', ').includes(name.join(' '));
+      if (['scene', 'picture', 'presetSlot'].includes(d.id) || !called) continue;
       if (d.type !== 'choice' && !/^[-−]?[\d.,]+ ?(%|°|k|khz|hz|ms|db)?$|^off$/.test(rest)) continue;
       const v = parse(d, rest);
       if (v !== null && !out.some((x) => x.key === `control:${d.id}`)) out.push({ key: `control:${d.id}`, name: `${d.name} → ${format(d, v)}`, kind: 'Set', run: () => { looks.remember(d.name, { id: d.id }); setParam(d.id, v); panel.refresh(); toast(`${d.name} is ${format(d, v)}.`, 1800); } });
@@ -585,7 +594,8 @@ on('frame', (m) => {
 });
 on('recovered', (m) => toast(`The last recording was cut off. It was saved as ${m.file}`, 20000));
 on('spout', (m) => { app.spout = m.on; layout(); });
-on('hello', (m) => { app.hello = m; app.computerAudio = m.computerAudioOn; panel?.refresh(); });
+on('hello', (m) => { app.hello = m; app.listening = m.listening; panel?.refresh(); });
+on('listening', (m) => { app.listening = m.listening; if (m.listening.problem && !isOutput) toast(m.listening.problem, 9000); panel?.refresh(true); });
 on('track', (m) => { app.track = m.track; stemsFor(m.track); listen(); timeline?.refresh(); if (isOutput) return; if (m.track.error) toast(app.playSoon === 'clip' ? 'This clip has no sound that can be read. Drop a song to go with it.' : m.track.error, 9000);
   if (app.playSoon && !m.track.loading) { const why = app.playSoon; app.playSoon = false; if (!m.track.error && m.track.name) { if (why === 'clip') toast(`${m.track.name} moves to its own sound. Pick an effect, or drop another song.`, 7000); if (!m.track.playing) send('play'); } }
   panel?.refreshExport(); });
@@ -697,6 +707,8 @@ function escape() {
 
 const typing = (e) => e.target.matches?.('input[type=text], input[type=number], select, textarea');
 const usesArrows = (e) => e.target.matches?.('[role=slider]') && /^(Arrow|Page|Home|End|Enter|Delete|Backspace)/.test(e.key);
+/** The space bar presses a button or switch that visibly has the keyboard. Otherwise it is free for the song. */
+const presses = (e) => e.code === 'Space' && e.target.matches?.('button:focus-visible, input:focus-visible');
 
 function key(e, down) {
   if (e.key === 'Escape' && e.target.matches?.('textarea, input')) e.target.blur();
@@ -705,7 +717,7 @@ function key(e, down) {
     const run = { KeyK: () => find.toggle(), KeyF: () => find.toggle(), KeyS: () => browser.save(), ...(!typing(e) && { KeyZ: () => (e.shiftKey ? actions.redo() : actions.undo()), KeyY: actions.redo }) }[code];
     if (run) { e.preventDefault(); if (down && (!e.repeat || /Key[ZY]/.test(code))) run(); return; }
   }
-  if (e.key === 'Tab' || typing(e) || usesArrows(e)) return;
+  if (e.key === 'Tab' || typing(e) || usesArrows(e) || presses(e)) return;
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey, printed = alone && e.altKey && ['[', ']', '/'].includes(e.key);        // some keyboards have these under AltGr
   // In a DAW bare letters play notes, so only Shift+letter is ours. The output window's Esc is always safe.
   if (plain && e.code === 'Escape') { e.preventDefault(); if (down && !e.repeat) (isOutput ? outputKeys.Escape : escape)(); return; }

@@ -1,6 +1,13 @@
 import { SCENES, values } from './params.js';
 import { send } from './bridge.js';
-import { CTRL } from './dom.js';
+import { CTRL, h } from './dom.js';
+
+/** Asks for a file. */
+function ask(accept, use) {
+  const input = h('input', { type: 'file', accept, hidden: true, onchange() { this.remove(); if (this.files[0]) use(this.files[0]); }, oncancel() { this.remove(); } });
+  document.body.append(input);
+  input.click();
+}
 
 /** Everything that can be done without pointing at it: the source of the shortcuts, the list of them, Find, and what MIDI pads can start.
     `key` is a letter for the app; in a DAW it needs Shift, because there bare letters play notes. */
@@ -15,6 +22,7 @@ export function createCommands(app, actions, { browser, find, toggleDebug }) {
     { id: 'diceLook', name: 'Vary effects and colours', key: 'L', run: () => looks.diceLook() },
     { id: 'undo', name: 'Undo', key: 'U', also: `${CTRL}Z`, run: () => actions.undo() },
     { id: 'redo', name: 'Redo', key: 'Y', also: `${CTRL}Y`, run: () => actions.redo() },
+    { id: 'revert', name: 'Back to the preset as it was', if: () => app.edited && app.doc.preset, run: () => actions.revert() },
     { id: 'compare', name: 'Compare with the look before', key: 'B', run: () => looks.swap() },
     { id: 'savePreset', name: 'Save this look as a preset', also: `${CTRL}S`, run: () => browser().save() },
     { id: 'share', name: 'Copy a link to this look', run: () => actions.share() },
@@ -26,6 +34,8 @@ export function createCommands(app, actions, { browser, find, toggleDebug }) {
     { id: 'palettes', name: 'Palettes', key: 'P', run: () => browser().toggle('palettes') },
     { id: 'effects', name: 'Picture effects', key: 'V', run: () => browser().toggle('effects') },
     { id: 'logo', name: 'Logo effects', key: 'M', run: () => browser().toggle('logo') },
+    { id: 'openLogo', name: 'Open a logo', run: () => ask('.svg,.png,image/svg+xml,image/png', actions.loadLogo) },
+    { id: 'openMedia', name: 'Open a photo or video', run: () => ask('image/*,video/*,.mkv,.avi,.mts,.m2ts,.mxf,.glb,.gltf,.obj,.stl,.fbx,.ply', actions.useMedia) },
     { id: 'addPicture', name: 'Add a picture beside the logo', run: () => actions.chooseMark() },
     { id: 'camera', name: 'Camera on or off', key: 'C', run: () => actions.useCamera(app.doc.media?.kind !== 'camera') },
     { id: 'shader', name: 'Shader code', key: 'E', run: () => { if (values.scene !== 14) actions.goScene(14); actions.toggleEditor(); } },
@@ -46,6 +56,7 @@ export function createCommands(app, actions, { browser, find, toggleDebug }) {
     { id: 'beat', name: 'Play a test beat', if: alone, run: () => actions.playTestBeat() },
     { id: 'cut', name: 'Cut the video to the song', key: 'W', if: song, run: () => actions.timeline.cutToSong() },
     { id: 'part', name: 'New part at the playhead', key: 'I', if: song, run: () => actions.timeline.splitAt(app.position) },
+    { id: 'openLyrics', name: 'Open lyrics', run: () => ask('.lrc,.srt,.vtt,.txt', actions.useLyrics) },
     { id: 'tapLyrics', name: 'Tap the lyrics along', run: () => actions.tapLyrics() },
     { id: 'timeline', name: 'Timeline', key: 'Z', if: alone, run: () => actions.toggleTimeline() },
     { id: 'tap', name: 'Tap the tempo', key: 'T', run: () => actions.tap() },
@@ -53,6 +64,7 @@ export function createCommands(app, actions, { browser, find, toggleDebug }) {
     { id: 'find', name: 'Find anything', also: `${CTRL}K`, code: 'Slash', shows: '/', run: () => find().toggle() },
     { id: 'panel', name: 'Show or hide the panel', key: 'G', run: () => actions.togglePanel() },
     { id: 'settings', name: 'Settings', run: () => actions.goPage('settings') },
+    { id: 'soundSettings', name: 'Speakers and MIDI controllers', if: alone, run: () => send('soundSettings') },
     { id: 'welcome', name: 'Show the first steps again', run: () => actions.welcome() },
     { id: 'help', name: 'All shortcuts', key: 'H', run: () => actions.toggleHelp() },
     { id: 'debug', name: 'Speed and levels', key: 'D', run: toggleDebug },

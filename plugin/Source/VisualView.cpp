@@ -1,4 +1,5 @@
 #include "VisualView.h"
+#include "AppWindow.h"
 #include "OutputWindow.h"
 
 #if JUCE_WINDOWS
@@ -167,6 +168,14 @@ void VisualView::timerCallback()
         m->setProperty ("on", sentSpout);
         send (m);
     }
+    if (const int revision = processor.listeningRevision; revision != sentListening)
+    {
+        sentListening = revision;
+        auto* m = new DynamicObject();
+        m->setProperty ("type", "listening");
+        m->setProperty ("listening", processor.getListening());
+        send (m);
+    }
     if (status.revision != sentStatus) { sentStatus = status.revision; sendExportStatus(); }
     const bool playing = processor.isStandalone() && processor.track.isPlaying();
     if (processor.trackRevision != sentTrack || playing != sentPlaying) { sentTrack = processor.trackRevision; sentPlaying = playing; sendTrack(); }
@@ -198,7 +207,7 @@ void VisualView::sendHello()
     m->setProperty ("standalone", processor.isStandalone());
     m->setProperty ("version", VIZUAL11_VERSION);
     m->setProperty ("computerAudio", processor.isStandalone() && ComputerAudio::isSupported);
-    m->setProperty ("computerAudioOn", processor.computer.isActive());
+    m->setProperty ("listening", processor.getListening());
     m->setProperty ("spout", SpoutOutput::isSupported);
     m->setProperty ("tells", processor.parts.getSending());
     m->setProperty ("ffmpeg", ffmpeg::locate (settings.ffmpegOverride).getFullPathName());
@@ -252,12 +261,13 @@ void VisualView::handleMessage (const var& m)
         sentParams.clear();
         sentDocument = processor.getDocumentRevision();     // the page fetches it on start-up
         sentStatus = sentTrack = -1;
+        sentListening = processor.listeningRevision;
         sentOutput = sentSpout = false;
         sendHello();
         if (role == Role::editor)
         {
             processor.warmUpEncoder();
-            MessageManager::callAsync ([weak = WeakReference<VizualProcessor> (&processor)] { if (weak != nullptr) weak->restoreOutputWindow(); });
+            MessageManager::callAsync ([weak = WeakReference<VizualProcessor> (&processor)] { if (weak != nullptr) { weak->restoreListening(); weak->restoreOutputWindow(); } });
         }
     }
     else if (type == "params")     // many at once: a preset, or automation
@@ -289,7 +299,8 @@ void VisualView::handleMessage (const var& m)
     else if (type == "cancel")       processor.exporter.cancel();
     else if (type == "toggleOutput") processor.toggleOutputWindow();
     else if (type == "seek")         processor.track.seek ((double) m["to"]);
-    else if (type == "computerAudio") processor.setComputerAudio ((bool) m["on"]);
+    else if (type == "listenTo")     processor.listenTo (m["to"].toString(), m["name"].toString());
+    else if (type == "soundSettings") appwindow::showSoundSettings();
     else if (type == "spout")        processor.spout.setActive ((bool) m["on"]);
     else if (type == "tells")        { processor.parts.setSending ((int) m["part"]); processor.updateHostDisplay (AudioProcessorListener::ChangeDetails().withNonParameterStateChanged (true)); }
     else if (type == "fullscreen" && processor.isStandalone())

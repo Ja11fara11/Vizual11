@@ -22,7 +22,7 @@ The package is not signed with Apple yet, so macOS will say it cannot check it. 
 
 To remove it, delete `/Applications/Vizual11.app`, `/Library/Audio/Plug-Ins/VST3/Vizual11.vst3`, `/Library/Audio/Plug-Ins/Components/Vizual11.component` and `/Library/Application Support/Vizual11`.
 
-Listening to the computer's sound and sending the picture to OBS or Resolume are Windows only for now.
+Listening to the computer's sound and sending the picture to OBS or Resolume are Windows only for now. A microphone or a mixer works on both.
 
 ## Your first video
 
@@ -39,7 +39,7 @@ Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY) and fonts can be dropped too.
 | Effects | Shake, zoom, sway and colour split on the kick; echo, stutter, rewind and freeze; trails, mirror, tiles, twist, lens, a second scene on top, fade from black |
 | Logo | The file, its colours and its place; 12 materials such as chrome, neon and fire; 16 motions such as melt, shatter and 3D turn; up to four more pictures beside it |
 | Text | Titles and lyrics, in any font on your computer |
-| Sound | Separate instruments and what the visuals react to; the Windows app can listen to anything playing on the computer |
+| Sound | A microphone, a mixer or, on Windows, anything playing on the computer; separate instruments; what the visuals react to |
 | Export | Where the video goes, its shape and quality, stills, Flash Guard, and Spout for OBS or Resolume (Windows) |
 
 ## Everything else
@@ -47,6 +47,8 @@ Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY) and fonts can be dropped too.
 **Cut the video to the song** (app). One click finds the beat and the parts of the song, such as intro, build and drop, and gives each part a look of fitting strength. Change anything while a part plays, and that part keeps it. The timeline shows the parts, the lyrics, and a curve for every control that moves over the song. Drag the border between two parts, right-click a part for another look, or press *Write moves* and use the sliders while the song plays. Right-click a point to ease or hold, or a lane's name to copy its curve.
 
 **Instruments.** In the app, add the stems of your song under Sound; they are only listened to, never played. In a DAW, put Vizual11 on single tracks and choose what each one is. Kick, snare, hats, percussion, bass, vocals, lead and pads then each move something of their own.
+
+**Live music** (app). Under Sound, switch on *Listen to a microphone or mixer* and choose the input. It is only listened to: nothing from it reaches the speakers. On Windows, *Listen to this computer* follows whatever is playing instead. Press O for a window with nothing but the picture, for a projector or a second screen.
 
 **Sliders.** `∿` next to a slider makes it move with the kick, the volume, one instrument, one part of the sound, or a wave in time with the beat. Hold Shift for fine steps, click the number to type, double-click to reset. Right-click for MIDI, a game controller, a curve over the song, or a knob that turns several sliders at once.
 
@@ -62,11 +64,11 @@ Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY) and fonts can be dropped too.
 
 **Your own looks.** In the preset browser you can save looks into folders, mark favourites, number them for MIDI program changes, or let them change by themselves every few bars. *Copy a link* makes a link that shows the look, moving, in any browser; paste it in the app to use it. Presets, favourites and MIDI assignments are shared by the app and every plugin on the computer; under Settings you can back them up to one file and restore them.
 
-**Good to know.** Auto-change, preset numbers, the timeline and MIDI work while the plugin or app window is open; in a DAW you can also automate the parameters directly. The app starts with its audio input muted to avoid feedback; change that under Options. A clip can bring its own song: add it under Photo & Video, then choose *Play its sound*.
+**Good to know.** Auto-change, preset numbers, the timeline and MIDI work while the plugin or app window is open; in a DAW you can also automate the parameters directly. The app's speakers and MIDI controllers are chosen under Settings. A clip can bring its own song: add it under Photo & Video, then choose *Play its sound*.
 
 ## Shortcuts
 
-Press `/` or Ctrl+K and type to find any preset, slider, effect or action. `bloom 80` sets Bloom to 80%. In a DAW the letters need Shift, because bare letters play notes there. On a Mac, use ⌘ instead of Ctrl. What is printed on the keys counts, so the shortcuts also fit German, French and other keyboards.
+Press `/` or Ctrl+K and type to find any preset, slider, effect or action. Your own words do as well: `bigger logo`, `projector`, `where are my videos`. `bloom 80` sets Bloom to 80%. In a DAW the letters need Shift, because bare letters play notes there. On a Mac, use ⌘ instead of Ctrl. What is printed on the keys counts, so the shortcuts also fit German, French and other keyboards.
 
 | Key | | Key | |
 |---|---|---|---|
@@ -120,6 +122,8 @@ plugin/Source/
   VideoExporter, FFmpeg    Live and offline export; finding and running FFmpeg
   TrackPlayer              Song playback in the app
   ComputerAudio            Hears what the computer plays (Windows)
+  LiveInput                Hears a microphone or a mixer; Microphone.mm asks macOS for it
+  AppWindow                What only the app has: its dialog for speakers and MIDI
   SpoutOutput              Sends the picture to other programs (Windows)
 ui/src/
   main.js, bridge.js       The interface and its line to C++; mock.js stands in for C++
@@ -136,7 +140,7 @@ ui/src/
   presets.js, library.js   Factory presets; what is saved for the person
   panel.js, controls.js    The panel and its sliders
   browser.js, stagebox.js  Galleries of looks and effects; handles on the picture
-  commands.js, find.js     Every action with its shortcut; finding anything
+  commands.js, find.js     Every action with its shortcut; finding anything, by other words too (synonyms.js)
   params.js, midi.js       Values and what moves them; MIDI and controllers
   ratio.js, cuts.js        Where videos go, their shapes and sizes; which stretch of the song
   video.js, capture.js     Record and render; reading the picture back as NV12

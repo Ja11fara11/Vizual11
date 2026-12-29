@@ -54,16 +54,13 @@ for kind in /Library/Audio/Plug-Ins/VST3/Vizual11.vst3 /Library/Audio/Plug-Ins/C
     check "$name opens and closes" sh -c "grep -q 'opens its window' '$out/$name.log' && ! grep -q FAIL '$out/$name.log'"
 done
 
-# The app's window comes once macOS has an answer about the microphone. A slow Mac takes a while to ask.
-rm -rf "$videos"; open /Applications/Vizual11.app; asked=no
-for i in $(seq 30); do
-    if [ "$(osascript -e 'tell application "System Events" to exists window 1 of process "UserNotificationCenter"' 2>/dev/null)" = true ]; then
-        asked=yes; screencapture -x "$out/app-asks.png"; osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1'; break
-    fi
-    sleep 2
-done
-echo "macOS asked for the microphone: $asked"; sleep 12; screencapture -x "$out/app.png"
+# The app opens without a question. A slow Mac takes a while.
+window() { [ "$(osascript -e "tell application \"System Events\" to exists window 1 of process \"$1\"" 2>/dev/null)" = true ]; }
+await() { for i in $(seq 45); do window "$1" && return; sleep 2; done; return 1; }
+not() { ! "$@"; }
+rm -rf "$videos"; open /Applications/Vizual11.app; await Vizual11; sleep 12; screencapture -x "$out/app.png"
 check "the app is running" pgrep -x Vizual11
+check "macOS has nothing to ask at the start" not window UserNotificationCenter
 
 # A first video the way a newcomer makes one, by keyboard: a test beat, cut to the song, a look at every tab, rendered.
 find_it() { press "/"; sleep 2; press "$1"; sleep 2; osascript -e 'tell application "System Events" to key code 36'; sleep 3; }
@@ -75,7 +72,12 @@ case $webgl in "yes: WebKit"*)
     until [ -e "$video" ] || [ $SECONDS -gt 360 ]; do sleep 2; [ $SECONDS -gt 10 ] && [ ! -e "$out/app-renders.png" ] && screencapture -x "$out/app-renders.png"; done
     echo "rendered after $SECONDS s"; sleep 3; screencapture -x "$out/app-rendered.png"; ls -l "$videos"
     check "the app renders the 30 seconds of the song" sh -c "'$shared/ffmpeg' -hide_banner -i '$video' 2>&1 | grep -q 'Duration: 00:00:3'"
-    sheet "$video" app 1/4; "$shared/ffmpeg" -loglevel error -ss 13 -i "$video" -frames:v 1 -y "$out/app-video-frame.png";;
+    sheet "$video" app 1/4; "$shared/ffmpeg" -loglevel error -ss 13 -i "$video" -frames:v 1 -y "$out/app-video-frame.png"
+    # Live music: macOS asks for the microphone once somebody wants it.
+    find_it "microphone or mixer"; press " "
+    check "macOS asks for the microphone when it is switched on" await UserNotificationCenter
+    screencapture -x "$out/app-asks.png"; osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow" of window 1'
+    sleep 6; screencapture -x "$out/app-listens.png"; check "the app still runs" pgrep -x Vizual11;;
 *) echo "skip  the app's video: no graphics here";;
 esac
 osascript -e 'tell application "Vizual11" to quit'; sleep 4

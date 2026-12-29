@@ -1,3 +1,4 @@
+#include "LiveInput.h"
 #include "LocalServer.h"
 #include "Parts.h"
 #include "SongMap.h"
@@ -439,6 +440,130 @@ struct PartsTests : UnitTest
     }
 };
 
+/** Two microphones that hum, at a rate and with as many channels as they please. The test itself plays the part of the sound card. */
+struct Hum : AudioIODeviceType
+{
+    struct Device : AudioIODevice
+    {
+        Device (const String& name) : AudioIODevice (name, "Hum"), channels (name == "Webcam" ? 1 : 2) {}
+        StringArray getOutputChannelNames() override { return {}; }
+        StringArray getInputChannelNames() override { return channels == 1 ? StringArray { "Only" } : StringArray { "Left", "Right" }; }
+        Array<double> getAvailableSampleRates() override { return { channels == 1 ? 48000.0 : 44100.0 }; }
+        Array<int> getAvailableBufferSizes() override { return { 441 }; }
+        int getDefaultBufferSize() override { return 441; }
+        String open (const BigInteger& in, const BigInteger&, double, int) override { active = in; active.setRange (channels, 64, false); return {}; }
+        void close() override { stop(); }
+        bool isOpen() override { return true; }
+        void start (AudioIODeviceCallback* c) override { callback = c; c->audioDeviceAboutToStart (this); }
+        void stop() override { if (auto* c = std::exchange (callback, nullptr)) c->audioDeviceStopped(); }
+        bool isPlaying() override { return callback != nullptr; }
+        String getLastError() override { return {}; }
+        int getCurrentBufferSizeSamples() override { return 441; }
+        double getCurrentSampleRate() override { return getAvailableSampleRates()[0]; }
+        int getCurrentBitDepth() override { return 32; }
+        BigInteger getActiveOutputChannels() const override { return {}; }
+        BigInteger getActiveInputChannels() const override { return active; }
+        int getOutputLatencyInSamples() override { return 0; }
+        int getInputLatencyInSamples() override { return 0; }
+
+        /** The next block of 1 kHz on the left and 500 Hz on the right. */
+        void play()
+        {
+            std::array<float, 441> l, r;
+            for (size_t i = 0; i < l.size(); ++i, ++at)
+            {
+                const auto x = MathConstants<double>::twoPi * 1000.0 * (double) at / getCurrentSampleRate();
+                l[i] = 0.5f * (float) std::sin (x);
+                r[i] = 0.25f * (float) std::sin (x * 0.5);
+            }
+            const float* in[] { l.data(), r.data() };
+            if (callback != nullptr) callback->audioDeviceIOCallbackWithContext (in, channels, nullptr, 0, (int) l.size(), {});
+        }
+
+        const int channels;
+        AudioIODeviceCallback* callback = nullptr;
+        BigInteger active;
+        int64 at = 0;
+    };
+
+    explicit Hum (StringArray n) : AudioIODeviceType ("Hum"), names (std::move (n)) {}
+    void scanForDevices() override {}
+    StringArray getDeviceNames (bool isInput) const override { return isInput ? names : StringArray(); }
+    int getDefaultDeviceIndex (bool isInput) const override { return isInput ? names.size() - 1 : -1; }
+    int getIndexOfDevice (AudioIODevice* d, bool) const override { return d != nullptr ? names.indexOf (d->getName()) : -1; }
+    bool hasSeparateInputsAndOutputs() const override { return true; }
+    AudioIODevice* createDevice (const String&, const String& in) override { return last = new Device (in); }
+
+    const StringArray names;
+    static inline Device* last = nullptr;
+};
+
+struct LiveInputTests : UnitTest
+{
+    LiveInputTests() : UnitTest ("Live input") {}
+
+    struct Heard { float peak; int turns; };
+    /** Two seconds of it, read in blocks of another size. How often it rises through zero in the last one is its pitch. */
+    static std::pair<Heard, Heard> hear (LiveInput& input, double rate)
+    {
+        std::vector<float> l, r;
+        std::array<float, 512> a, b;
+        double played = 0;
+        while ((double) l.size() < rate * 2)
+        {
+            for (; played * rate <= (double) l.size() + 1000; played += 441 / Hum::last->getCurrentSampleRate()) Hum::last->play();
+            input.sound.read (a.data(), b.data(), 512);
+            l.insert (l.end(), a.begin(), a.end());
+            r.insert (r.end(), b.begin(), b.end());
+        }
+        const auto measure = [rate] (const std::vector<float>& v)
+        {
+            Heard h { 0, 0 };
+            for (size_t i = v.size() - (size_t) rate; i < v.size(); ++i) { h.peak = jmax (h.peak, std::abs (v[i])); h.turns += v[i - 1] < 0 && v[i] >= 0; }
+            return h;
+        };
+        return { measure (l), measure (r) };
+    }
+
+    void runTest() override
+    {
+        const ScopedJuceInitialiser_GUI messages;
+        LiveInput input (std::make_unique<Hum> (StringArray { "Webcam", "Mixer" }));
+
+        beginTest ("opens the usual input, or the one that was chosen");
+        expect (input.getNames() == StringArray { "Mixer", "Webcam" }, input.getNames().joinIntoString (", "));
+        expect (! input.isActive() && input.getName().isEmpty());
+        input.start ({}, 48000);
+        expect (input.isActive() && input.getProblem().isEmpty(), input.getProblem());
+        expectEquals (input.getName(), String ("Mixer"));
+
+        beginTest ("keeps the pitch when the input has another sample rate");
+        const auto two = hear (input, 48000);
+        expectWithinAbsoluteError (two.first.turns, 1000, 3);
+        expectWithinAbsoluteError (two.second.turns, 500, 3);
+        expectWithinAbsoluteError (two.first.peak, 0.5f, 0.02f);
+        expectWithinAbsoluteError (two.second.peak, 0.25f, 0.02f);
+
+        beginTest ("hears a single microphone on both sides");
+        input.start ("Webcam", 48000);
+        expectEquals (input.getName(), String ("Webcam"));
+        const auto one = hear (input, 48000);
+        expect (one.first.turns == one.second.turns && exactlyEqual (one.first.peak, one.second.peak), String (one.first.turns) + " / " + String (one.second.turns));
+        expectWithinAbsoluteError (one.first.turns, 1000, 1);
+
+        beginTest ("closes, and says when there is nothing to open");
+        input.stop();
+        expect (! input.isActive());
+        input.start ("Pulled out", 48000);
+        expectEquals (input.getName(), String ("Mixer"));
+        LiveInput none (std::make_unique<Hum> (StringArray()));
+        none.start ({}, 48000);
+        expect (! none.isActive() && none.getProblem().isNotEmpty());
+        input.start ({}, 48000, false);
+        expect (! input.isActive() && input.getProblem().contains ("Privacy"), "macOS said no");
+    }
+};
+
 struct ServerTests : UnitTest
 {
     ServerTests() : UnitTest ("Server") {}
@@ -510,6 +635,7 @@ struct ServerTests : UnitTest
 
 static AnalyzerTests analyzerTests;
 static PartsTests partsTests;
+static LiveInputTests liveInputTests;
 static ServerTests serverTests;
 static SongMapTests songMapTests;
 static FifoTests fifoTests;

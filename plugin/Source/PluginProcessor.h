@@ -1,6 +1,7 @@
 #pragma once
 #include "AudioAnalyzer.h"
 #include "ComputerAudio.h"
+#include "LiveInput.h"
 #include "LocalServer.h"
 #include "Parts.h"
 #include "SpoutOutput.h"
@@ -52,7 +53,12 @@ public:
     void restoreOutputWindow();
     bool isOutputOpen() const { return output != nullptr; }
 
-    void setComputerAudio (bool);
+    /** What the app reacts to besides the songs opened in it: "computer", "input" (a microphone or a mixer, by its name) or nothing.
+        Remembered for the next start. */
+    void listenTo (const juce::String& what, const juce::String& name = {});
+    void restoreListening();
+    /** The same, for the interface: to, name, names, problem. */
+    juce::var getListening();
 
     /** Where the DAW is in the song, for bar-synced changes, waves and timed words. */
     struct Transport { std::atomic<double> bpm { 120 }, beat { 0 }, seconds { 0 }; std::atomic<bool> playing { false }, known { false }; } transport;
@@ -68,16 +74,17 @@ public:
     AnalysisThread analysis;
     VideoExporter exporter;
     TrackPlayer track;
-    ComputerAudio computer;
     SpoutOutput spout;
     Parts parts;                            // what other tracks say about themselves, and what this one tells them
     LocalServer server;
     juce::PropertiesFile preferences;       // per user, shared by all instances
-    std::atomic<int> trackRevision { 0 };
+    std::atomic<int> trackRevision { 0 }, listeningRevision { 0 };
     juce::String recovered;                 // a take saved after a crash. Message thread.
     int editorWidth = 1100, editorHeight = 680;
 
 private:
+    static BusesProperties buses();
+    void switchTo (const juce::String& what, const juce::String& name, bool allowed);
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     LocalServer::Response handle (const LocalServer::Request&);
     juce::File uploaded (const juce::String& id) const;
@@ -95,10 +102,16 @@ private:
     std::unique_ptr<OutputWindow> output;
     juce::AbstractFifo midiFifo { 512 };
     std::array<std::array<juce::uint8, 3>, 512> midiEvents {};
-    juce::AudioBuffer<float> heard;         // standalone: what the computer plays, seen but not passed on
+    ComputerAudio computer;
+    LiveInput input;
+    juce::String listensTo;                 // message thread, like the two above
+    int listeningWish = 0;
+    double listeningRate = 0;
+    std::atomic<OtherClock*> elsewhere { nullptr };     // where the sound comes from while no song plays
+    juce::AudioBuffer<float> heard;                     // that sound: seen, but not passed on
     std::array<std::atomic<float>*, 10> analysisParams {};
     std::atomic<bool> closing { false }, warmedUp { false };
-    bool outputRestored = false;
+    bool outputRestored = false, listeningRestored = false;
     struct Conversion { std::atomic<float> progress { 0.0f }; std::atomic<bool> failed { false }, dropped { false }; };
     std::map<juce::String, std::shared_ptr<Conversion>> conversions;
     juce::CriticalSection conversionLock;

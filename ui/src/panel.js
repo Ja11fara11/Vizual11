@@ -15,7 +15,7 @@ import { PARTS, clock } from './audio.js';
 import { api, native, send, streamUrl } from './bridge.js';
 import { MOST } from './marks.js';
 
-const TABS = ['Look', 'Effects', 'Logo', 'Text', 'Sound', 'Export'];
+export const TABS = ['Look', 'Effects', 'Logo', 'Text', 'Sound', 'Export'];
 /** Where each control is, for Find. */
 const HOME = { Response: 'Sound', 'Listens to': 'Sound', Logo: 'Logo', 'Logo effect': 'Logo', Text: 'Text', Moves: 'Effects', Time: 'Effects', Frame: 'Effects', Lens: 'Effects', Fade: 'Effects', Layer: 'Effects', Safety: 'Export' };
 export const tabOf = (d) => (['trails', 'chaos', 'vignette'].includes(d.id) ? 'Effects' : HOME[d.group] ?? 'Look');
@@ -88,6 +88,18 @@ export function createPanel(root, app, actions, audio) {
     };
     return fold('marks', 'More pictures', [input, ...marks.map(card), !marks.length && h('p.note', {}, 'A label, a guest or a QR code beside the logo. Drag them on the picture.'),
       marks.length < MOST && h('div.quick', {}, button('Add a picture…', () => input.click(), { title: 'PNG, JPG or SVG. You can also drop it here.' }))], { summary: () => marks.map((m) => m.name).join(', ') });
+  }
+
+  // ---------------------------------------------------------- live sound
+  /** What the app reacts to when no song plays: the computer, or a microphone or mixer. Either is only listened to. */
+  function liveSound() {
+    const { listening: { to, name, names = [] }, hello } = app, turn = (what) => (on) => actions.listenTo(on ? what : '');
+    if (!hello.standalone) return [];
+    return [
+      hello.computerAudio && check('Listen to this computer', to === 'computer', turn('computer')), hello.computerAudio && h('p.note', {}, 'Reacts to anything playing on this computer, such as Spotify or a browser. No cable needed.'),
+      check('Listen to a microphone or mixer', to === 'input', turn('input')), to === 'input' && names.length > 0 && field('Input', choice('Input', names.map((n) => [n, n]), name, (v) => actions.listenTo('input', v))),
+      h('p.note', {}, 'For live music, a DJ mixer or an instrument. It is only listened to, never played back.'),
+    ];
   }
 
   // ---------------------------------------------------------- instruments
@@ -187,8 +199,7 @@ export function createPanel(root, app, actions, audio) {
         fold('textplace', 'Place and size', [slider(byId.textSize), slider(byId.textX, 'Across'), slider(byId.textY, 'Up and down'), slider(byId.textRotation), slider(byId.textOpacity), slider(byId.textLine, 'Pin to line')], { summary: activeOf(controls, place) })];
     },
 
-    Sound: () => [app.hello.computerAudio && check('Listen to this computer', !!app.computerAudio, actions.setComputerAudio), app.hello.computerAudio && h('p.note', {}, 'Reacts to anything playing on this computer, such as Spotify or a browser. No cable needed.'),
-      instruments(), fold('response', 'Response', sliders(group('Response')), { summary: activeOf(controls, group('Response')) }), fold('listens', 'Listens to', sliders(group('Listens to')), { summary: activeOf(controls, group('Listens to')) })],
+    Sound: () => [...liveSound(), instruments(), fold('response', 'Response', sliders(group('Response')), { summary: activeOf(controls, group('Response')) }), fold('listens', 'Listens to', sliders(group('Listens to')), { summary: activeOf(controls, group('Listens to')) })],
 
     Export() {
       const e = app.doc.export, alone = app.hello.standalone, { video } = actions, plan = video.plan(), again = () => { actions.save(); actions.layout(); refresh(); }, set = (key) => (v) => { e[key] = v; again(); };
@@ -230,7 +241,7 @@ export function createPanel(root, app, actions, audio) {
       field('Panel side', segmented('Panel side', [['left', 'Left'], ['right', 'Right']], () => app.doc.side ?? 'right', (v) => { app.doc.side = v; actions.save(); refresh(); })),
       field('Preview', segmented('Preview quality', [['', 'Auto', 'Keeps the picture smooth on this computer'], ['full', 'Full', 'Always every pixel'], [true, 'Light', '30 frames a second, to save power']], () => app.doc.light || '', (v) => { app.doc.light = v; actions.save(); actions.layout(); })),
       h('p.note', {}, 'Videos are always made at full quality.'),
-      h('div.stack', {}, link('Keyboard shortcuts', actions.toggleHelp), link('Back up presets and MIDI…', actions.backUp), link('Restore a backup…', () => send('loadPreset')), app.newVersion ? link(`Get version ${app.newVersion}`, () => send('downloadPage')) : link('Check for updates', actions.checkForUpdate), link('Hide the panel', actions.togglePanel, { title: 'Bring it back with G, or by moving the mouse' })),
+      h('div.stack', {}, link('Keyboard shortcuts', actions.toggleHelp), app.hello.standalone && link('Speakers and MIDI controllers…', () => send('soundSettings')), link('Back up presets and MIDI…', actions.backUp), link('Restore a backup…', () => send('loadPreset')), app.newVersion ? link(`Get version ${app.newVersion}`, () => send('downloadPage')) : link('Check for updates', actions.checkForUpdate), link('Hide the panel', actions.togglePanel, { title: 'Bring it back with G, or by moving the mouse' })),
       app.hello.version && h('p.note', {}, `Vizual11 ${app.hello.version}`)]],
   };
 
@@ -330,7 +341,8 @@ export function createPanel(root, app, actions, audio) {
   function refresh(gently = false) {
     if (gently === true && inHand()) { late = true; return; }
     late = false;
-    const had = root.contains(document.activeElement) ? document.activeElement : null, label = had?.getAttribute('aria-label') || had?.textContent;
+    // The keyboard stays where it was. What was only clicked gives it up, or the space bar would press it again instead of playing the song.
+    const called = (x) => x.getAttribute('aria-label') || x.textContent || x.closest('label')?.textContent, now = document.activeElement, had = root.contains(now) && (now.matches(':focus-visible') || !now.matches('button, [type=checkbox]')) ? now : null, label = had && called(had);
     root.hidden = !app.doc.panel;
     document.body.classList.toggle('left', app.doc.side === 'left');
     const tab = page || (tabs[app.doc.tab] ? app.doc.tab : 'Look'), scroll = shownTab === tab ? root.querySelector('.scroll')?.scrollTop ?? 0 : 0;
@@ -352,10 +364,18 @@ export function createPanel(root, app, actions, audio) {
     root.querySelector('.scroll').scrollTop = scroll;
     refreshQuick();
     refreshExport();
-    if (had && !had.isConnected) [...root.querySelectorAll(had.tagName)].find((x) => (x.getAttribute('aria-label') || x.textContent) === label)?.focus({ preventScroll: true });       // the keyboard stays where it was
+    if (label && !had.isConnected) [...root.querySelectorAll(had.tagName)].find((x) => called(x) === label)?.focus({ preventScroll: true });
   }
 
-  // Buttons must not keep focus, or the space bar would press them again instead of reaching the host.
+  /** Brings a row or a fold into view, shows which one it is and gives it the keyboard. */
+  function point(row, control = row.querySelector('[aria-pressed=true]') ?? row.querySelector('input, select, textarea, button') ?? row) {
+    groups[row.closest('.group')?.dataset.group]?.open();
+    row.scrollIntoView({ block: 'center' });
+    row.classList.add('found'); setTimeout(() => row.classList.remove('found'), 1600);
+    control?.focus({ preventScroll: true });
+  }
+
+  // The same for buttons that change nothing here.
   root.addEventListener('click', (e) => { if (e.detail > 0) e.target.closest('button')?.blur(); });
 
   let lastSound = performance.now();
@@ -369,10 +389,14 @@ export function createPanel(root, app, actions, audio) {
       page = ''; app.doc.tab = tabOf(d); app.doc.panel = true; actions.save(); refresh(); actions.layout();
       const row = root.querySelector(`[data-param="${id}"]`);
       if (!row) return actions.toast(`${d.name} does nothing in this scene.`);
-      groups[row.closest('.group')?.dataset.group]?.open();
-      row.scrollIntoView({ block: 'center' });
-      row.classList.add('found'); setTimeout(() => row.classList.remove('found'), 1600);
-      (rows[id]?.track ?? row.querySelector('select'))?.focus({ preventScroll: true });
+      point(row, rows[id]?.track);
+    },
+    /** Opens a page and points at something there: a fold ("#lyrics"), or whatever has this label. */
+    show(where, label = '') {
+      page = pages[where] ? where : ''; if (!page) app.doc.tab = where;
+      app.doc.panel = true; actions.save(); refresh(); actions.layout();
+      const it = label[0] === '#' ? groups[label.slice(1)] : label && [...root.querySelectorAll('.scroll [aria-label], .scroll .field > span, .scroll .folder > span, .scroll .link, .targets button')].find((x) => (x.getAttribute('aria-label') ?? x.textContent) === label);
+      if (it) point(it.closest('.field, .swatches, .folder') ?? it, it.closest('.targets') ? null : undefined);
     },
     showValues(changed) {
       for (const id in changed) rows[id]?.show();
@@ -400,8 +424,10 @@ export function createPanel(root, app, actions, audio) {
       const quiet = now - lastSound > 3000 && app.exporting.state !== 'rendering';
       if (meterNote.hidden === quiet) {
         meterNote.hidden = !quiet;
-        if (quiet) meterNote.replaceChildren(h('p', {}, !app.hello.standalone ? 'No sound yet. Press play in your DAW.' : app.computerAudio ? 'No sound yet. Play something on this computer.' : app.track.name && !app.track.playing ? 'The song is paused.' : 'No sound yet.'),
-          ...(app.hello.standalone && !app.computerAudio ? [h('div.links', {}, app.track.name ? link('Play', () => send('play')) : link('Open a song…', () => send('openTrack')), app.hello.computerAudio && link('Listen to this computer', () => { actions.setComputerAudio(true); refresh(); }))] : []));
+        const { to, name } = app.listening, alone = app.hello.standalone;
+        if (quiet) meterNote.replaceChildren(h('p', {}, !alone ? 'No sound yet. Press play in your DAW.' : to === 'computer' ? 'No sound yet. Play something on this computer.' : to ? `No sound from ${name || 'the input'} yet.` : app.track.name && !app.track.playing ? 'The song is paused.' : 'No sound yet.'),
+          ...(alone && to !== 'computer' ? [h('div.links', {}, to ? link('Choose another input', () => this.show('Sound', 'Input')) : app.track.name ? link('Play', () => send('play')) : link('Open a song…', () => send('openTrack')),
+            !to && app.hello.computerAudio && link('Listen to this computer', () => actions.listenTo('computer')), !to && link('Use a microphone', () => actions.listenTo('input')))] : []));
       }
     },
   };

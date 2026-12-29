@@ -49,10 +49,11 @@ export function createMock(dispatch) {
   return {
     receive(type, data) {
       if (type === 'ready') {
-        dispatch('hello', { standalone: !daw, computerAudio: !daw, spout: true, tells: -1, version: 'dev', ffmpeg: '', outputDir: '(browser preview)' });
+        dispatch('hello', { standalone: !daw, computerAudio: !daw, listening: { to: '' }, spout: true, tells: -1, version: 'dev', ffmpeg: '', outputDir: '(browser preview)' });
         tellTrack();
         if (daw) { const curves = [0, 1, 4].map((p) => [p, new Uint8Array(partOf(p), 8)]), steps = curves[0][1].length / 2; told = (t) => { const q = [0, ...new Array(16).fill(0)], i = Math.min(steps - 1, Math.floor(t * 44100 / 512)); for (const [p, c] of curves) { q[0] |= 1 << p; q[1 + p] = c[i] / 255; let n = 0; for (let k = 0; k <= i; k++) n += c[steps + k]; q[9 + p] = n; } return q; }; }
-      } else if (type === 'seek') { from = Math.max(0, Math.min(LENGTH - 0.1, data.to)); since = performance.now(); } else if (type === 'play') { from = at(); since = performance.now(); playing = !playing; tellTrack(); }
+      } else if (type === 'listenTo') dispatch('listening', { listening: { to: data.to, problem: '', ...(data.to === 'input' && { name: data.name || 'USB Audio CODEC', names: ['USB Audio CODEC', 'Microphone Array'] }) } });
+      else if (type === 'seek') { from = Math.max(0, Math.min(LENGTH - 0.1, data.to)); since = performance.now(); } else if (type === 'play') { from = at(); since = performance.now(); playing = !playing; tellTrack(); }
     },
     async api(path, body) {
       if (path === 'library') { if (body) saved.library = body; const text = saved.library ?? 'null'; return { text: async () => text, json: async () => JSON.parse(text) }; }

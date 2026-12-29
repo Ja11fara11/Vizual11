@@ -91,7 +91,7 @@ int main (int argc, char** argv)
     for (int i = 0; i < 400; ++i)
     {
         while (juce::Time::getMillisecondCounterHiRes() < begin + i * 10.0) juce::Thread::sleep (1);     // at the pace of a real device
-        computer.read (l.data(), r.data(), 441);
+        computer.sound.read (l.data(), r.data(), 441);
         float p = 0;
         for (auto v : l) p = std::max (p, std::abs (v));
         pattern << (p < 1.0e-5f ? '.' : '#');

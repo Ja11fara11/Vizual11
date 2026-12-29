@@ -19,32 +19,8 @@ void ComputerAudio::start (double sampleRate)
     if (! isSupported) return;
     stop();
     rate = sampleRate;
-    fifo.resize ((int) sampleRate);
-    filling = true;
-    active = true;
+    sound.prepare (sampleRate);
     startThread (Priority::high);
-}
-
-void ComputerAudio::read (float* l, float* r, int n) noexcept
-{
-    // A small cushion absorbs the two devices' different block sizes and slightly different clocks.
-    const int cushion = (int) (rate * 0.02), ready = fifo.available();
-    if (filling && ready >= n + cushion) filling = false;
-    int got = 0;
-    if (! filling)
-    {
-        got = fifo.pop (l, r, n);
-        if (got < n) filling = true;
-        for (int extra = fifo.available() - (int) (rate * 0.12); extra > 0;)       // fell behind: drop the oldest
-        {
-            float a[64], b[64];
-            const int k = fifo.pop (a, b, jmin (64, extra));
-            if (k == 0) break;
-            extra -= k;
-        }
-    }
-    std::fill (l + got, l + n, 0.0f);
-    std::fill (r + got, r + n, 0.0f);
 }
 
 void ComputerAudio::run()
@@ -100,7 +76,7 @@ String ComputerAudio::capture()
             const bool silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
             for (UINT32 i = 0; i < frames; ++i) { l[i] = silent ? 0.0f : x[i * 2]; r[i] = silent ? 0.0f : x[i * 2 + 1]; }
             reader->ReleaseBuffer (frames);
-            fifo.push (l.data(), r.data(), (int) frames);
+            sound.push (l.data(), r.data(), (int) frames);
         }
         if (round % 200 == 199)     // once a second: follow the user to another output
         {

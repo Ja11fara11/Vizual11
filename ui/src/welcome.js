@@ -11,11 +11,11 @@ export function createWelcome(root, app, actions, audio) {
   const forget = () => { root.hidden = true; key = ''; if (!library.ui.welcomed) know(true); };
 
   function steps() {
-    const alone = app.hello.standalone, logo = !!app.doc.logo, music = alone ? !!app.track.name || !!app.computerAudio : heard > 60, look = !!app.doc.preset || !!app.edited || actions.looks.canSwap();
+    const alone = app.hello.standalone, logo = !!app.doc.logo, music = alone ? !!app.track.name || !!app.listening.to : heard > 60, look = !!app.doc.preset || !!app.edited || actions.looks.canSwap();
     const file = h('input', { type: 'file', accept: '.svg,.png,image/svg+xml,image/png', hidden: true, onchange() { if (this.files[0]) actions.loadLogo(this.files[0]); } });
     return [
       [logo, 'Your logo', 'Drop a PNG or SVG anywhere here.', [file, button('Choose a file…', () => file.click())]],
-      alone ? [music, 'Your music', app.hello.computerAudio ? 'A song from a file, or whatever plays on this computer.' : 'Drop a song anywhere here.', [button('Open a song…', () => send('openTrack')), link('Play a test beat', actions.playTestBeat), app.hello.computerAudio && link('Listen to this computer', () => actions.setComputerAudio(true))]]
+      alone ? [music, 'Your music', app.hello.computerAudio ? 'A song from a file, or whatever plays on this computer.' : 'A song from a file, or live from a microphone or mixer.', [button('Open a song…', () => send('openTrack')), link('Play a test beat', actions.playTestBeat), app.hello.computerAudio ? link('Listen to this computer', () => actions.listenTo('computer')) : link('Use a microphone', () => actions.listenTo('input'))]]
         : [music, 'Your music', music ? 'Vizual11 hears your track.' : 'Press play in your DAW. Vizual11 listens to the track it is on.', []],
       [look, 'A look', 'Start from one you like. Everything can be changed.', [button('See the presets…', () => actions.browse('presets')), link('Surprise me', () => actions.looks.shuffle())]],
     ];

@@ -57,6 +57,8 @@ set(engine_sources
 target_sources(Vizual11 PRIVATE
     ${engine_sources}
     plugin/Source/ComputerAudio.cpp
+    plugin/Source/AppWindow.cpp
+    plugin/Source/LiveInput.cpp
     plugin/Source/LocalServer.cpp
     plugin/Source/SpoutOutput.cpp
     plugin/Source/TrackPlayer.cpp
@@ -76,6 +78,9 @@ target_compile_definitions(Vizual11 PUBLIC
 
 if(WIN32)
     target_link_libraries(Vizual11 PRIVATE SpoutDX)
+elseif(APPLE)
+    target_sources(Vizual11 PRIVATE plugin/Source/Microphone.mm)
+    target_link_libraries(Vizual11 PRIVATE "-framework AVFoundation")
 endif()
 
 target_link_libraries(Vizual11
@@ -101,11 +106,11 @@ endif()
 if(VIZUAL11_TESTS)
     enable_testing()
     juce_add_console_app(Vizual11Tests PRODUCT_NAME "Vizual11Tests")
-    target_sources(Vizual11Tests PRIVATE tests/EngineTests.cpp plugin/Source/LocalServer.cpp ${engine_sources})
+    target_sources(Vizual11Tests PRIVATE tests/EngineTests.cpp plugin/Source/LiveInput.cpp plugin/Source/LocalServer.cpp ${engine_sources})
     target_include_directories(Vizual11Tests PRIVATE plugin/Source)
     target_compile_definitions(Vizual11Tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(Vizual11Tests PRIVATE
-        juce::juce_audio_formats juce::juce_dsp juce::juce_events
+        juce::juce_audio_devices juce::juce_audio_formats juce::juce_dsp juce::juce_events
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     add_test(NAME engine COMMAND Vizual11Tests)
     add_test(NAME interface COMMAND "${NPM_EXECUTABLE}" test WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/ui")

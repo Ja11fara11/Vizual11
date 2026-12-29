@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "AppWindow.h"
 #include <juce_cryptography/juce_cryptography.h>
 #include "OutputWindow.h"
 #include "SongMap.h"
@@ -28,8 +29,15 @@ static File dataFolder()
         .getChildFile ("Vizual11");
 }
 
+/** The app has no input of its own. It would open a microphone at every start; LiveInput does that when somebody asks for it. */
+AudioProcessor::BusesProperties VizualProcessor::buses()
+{
+    const auto out = BusesProperties().withOutput ("Output", AudioChannelSet::stereo());
+    return PluginHostType::getPluginLoadedAs() == wrapperType_Standalone ? out : out.withInput ("Input", AudioChannelSet::stereo());
+}
+
 VizualProcessor::VizualProcessor()
-    : AudioProcessor (BusesProperties().withInput ("Input", AudioChannelSet::stereo()).withOutput ("Output", AudioChannelSet::stereo())),
+    : AudioProcessor (buses()),
       apvts (*this, nullptr, "Vizual11", createLayout()),
       parts (dataFolder()),
       preferences (dataFolder().getChildFile ("Vizual11 Preferences.settings"), preferenceOptions()),
@@ -41,6 +49,7 @@ VizualProcessor::VizualProcessor()
 
     analysis.settingsSource = [this] { return analyzerSettings(); };
     track.onChange = [this] { ++trackRevision; };
+    input.onChange = [this] { ++listeningRevision; };
     server.start ([this] (const LocalServer::Request& r) { return handle (r); },
                   [this] (std::vector<char> message)
                   {
@@ -103,7 +112,7 @@ AudioProcessorValueTreeState::ParameterLayout VizualProcessor::createLayout()
 bool VizualProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 {
     const auto in = l.getMainInputChannelSet(), out = l.getMainOutputChannelSet();
-    return in == out && (out == AudioChannelSet::stereo() || out == AudioChannelSet::mono());
+    return (in == out || (isStandalone() && in.isDisabled())) && (out == AudioChannelSet::stereo() || out == AudioChannelSet::mono());
 }
 
 void VizualProcessor::prepareToPlay (double newRate, int newBlockSize)
@@ -115,7 +124,8 @@ void VizualProcessor::prepareToPlay (double newRate, int newBlockSize)
     {
         track.prepare (newBlockSize, newRate);
         heard.setSize (2, newBlockSize);
-        if (computer.isActive()) computer.start (newRate);
+        if (elsewhere != nullptr && ! approximatelyEqual (newRate, listeningRate))
+            MessageManager::callAsync ([weak = WeakReference<VizualProcessor> (this)] { if (weak != nullptr) weak->listenTo (weak->listensTo, weak->input.getName()); });
     }
 }
 
@@ -141,14 +151,14 @@ void VizualProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi
 
     if (n == 0 || buffer.getNumChannels() == 0) return;
 
-    if (isStandalone()) track.addTo (buffer);
+    if (isStandalone()) { buffer.clear(); track.addTo (buffer); }
 
     // Read only: whatever came in goes out bit for bit.
     const auto* l = buffer.getReadPointer (0);
     const auto* r = buffer.getReadPointer (buffer.getNumChannels() > 1 ? 1 : 0);
-    if (computer.isActive() && ! track.isPlaying() && n <= heard.getNumSamples())
+    if (auto* other = elsewhere.load(); other != nullptr && ! track.isPlaying() && n <= heard.getNumSamples())
     {
-        computer.read (heard.getWritePointer (0), heard.getWritePointer (1), n);     // never sent to the output: that would feed back
+        other->read (heard.getWritePointer (0), heard.getWritePointer (1), n);       // never sent to the output: that would feed back
         l = heard.getReadPointer (0);
         r = heard.getReadPointer (1);
     }
@@ -210,11 +220,54 @@ void VizualProcessor::setStateInformation (const void* data, int size)
     apvts.replaceState (state);
 }
 
-void VizualProcessor::setComputerAudio (bool on)
+void VizualProcessor::listenTo (const String& what, const String& name)
 {
-    const ScopedLock l (getCallbackLock());
-    if (on && isStandalone()) computer.start (getSampleRate() > 0 ? getSampleRate() : 48000.0);
-    else computer.stop();
+    if (! isStandalone()) return;
+    const int wish = ++listeningWish;
+    if (what != "input") return switchTo (what, name, true);
+    LiveInput::ask ([weak = WeakReference<VizualProcessor> (this), wish, what, name] (bool allowed)
+    {
+        if (weak != nullptr && weak->listeningWish == wish) weak->switchTo (what, name, allowed);     // unless somebody chose anew meanwhile
+    });
+}
+
+void VizualProcessor::switchTo (const String& what, const String& name, bool allowed)
+{
+    { const ScopedLock l (getCallbackLock()); elsewhere = nullptr; }        // from here on nobody reads
+    computer.stop();
+    input.stop();
+    listeningRate = getSampleRate() > 0 ? getSampleRate() : 48000.0;
+    listensTo.clear();
+    if (what == "computer" && ComputerAudio::isSupported)
+    {
+        computer.start (listeningRate);
+        elsewhere = &computer.sound;
+        listensTo = what;
+    }
+    else if (what == "input")
+    {
+        input.start (name, listeningRate, allowed);
+        if (input.isActive()) { elsewhere = &input.sound; listensTo = what; }
+    }
+    preferences.setValue ("listensTo", listensTo);
+    if (input.isActive()) preferences.setValue ("input", input.getName());
+    ++listeningRevision;
+}
+
+void VizualProcessor::restoreListening()
+{
+    if (! isStandalone() || std::exchange (listeningRestored, true)) return;
+    if (const auto used = appwindow::settle(); used.isNotEmpty()) listenTo ("input", used);
+    else if (const auto last = preferences.getValue ("listensTo"); last.isNotEmpty()) listenTo (last, preferences.getValue ("input"));
+}
+
+var VizualProcessor::getListening()
+{
+    auto* o = new DynamicObject();
+    o->setProperty ("to", listensTo);
+    o->setProperty ("problem", input.getProblem());
+    if (listensTo == "input") { o->setProperty ("name", input.getName()); o->setProperty ("names", input.getNames()); }
+    return o;
 }
 
 /** A file that came in pieces, by the id its sender chose. */
