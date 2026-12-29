@@ -2,6 +2,7 @@
 #include "LocalServer.h"
 #include "Parts.h"
 #include "SongMap.h"
+#include "TrackPlayer.h"
 #include "VideoExporter.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_events/juce_events.h>
@@ -637,6 +638,61 @@ static AnalyzerTests analyzerTests;
 static PartsTests partsTests;
 static LiveInputTests liveInputTests;
 static ServerTests serverTests;
+struct TrackPlayerTests : UnitTest
+{
+    TrackPlayerTests() : UnitTest ("Song player") {}
+
+    void runTest() override
+    {
+        const ScopedJuceInitialiser_GUI messages;
+        const TemporaryFile file (".wav");
+        {
+            AudioBuffer<float> tone (2, 48000 * 3);         // at its loudest wherever a block of 480 ends
+            for (int i = 0; i < tone.getNumSamples(); ++i)
+                for (int c = 0; c < 2; ++c) tone.setSample (c, i, 0.5f * std::cos (MathConstants<float>::twoPi * 200.0f * (float) (i % 480) / 48000.0f));
+            std::unique_ptr<OutputStream> stream (file.getFile().createOutputStream());
+            const auto writer = WavAudioFormat().createWriterFor (stream, AudioFormatWriterOptions().withSampleRate (48000).withNumChannels (2).withBitsPerSample (16));
+            writer->writeFromAudioSampleBuffer (tone, 0, tone.getNumSamples());
+        }
+        TrackPlayer player;
+        player.prepare (480, 48000);
+        player.load (file.getFile(), {});
+        for (int i = 0; i < 500 && ! player.isLoaded(); ++i) MessageManager::getInstance()->runDispatchLoopUntil (10);
+
+        beginTest ("pauses at once, and fades out instead of breaking off");
+        std::atomic<bool> on { true };
+        std::vector<float> heard;
+        std::thread card ([&]
+        {
+            for (AudioBuffer<float> block (2, 480); on; Thread::sleep (10))
+            {
+                block.clear();
+                player.addTo (block);
+                heard.insert (heard.end(), block.getReadPointer (0), block.getReadPointer (0) + 480);
+            }
+        });
+        player.togglePlay();
+        Thread::sleep (400);
+        expect (player.isPlaying());
+        const auto from = Time::getMillisecondCounterHiRes();
+        player.togglePlay();
+        const auto took = Time::getMillisecondCounterHiRes() - from;
+        expect (! player.isPlaying());
+        expectLessThan (took, 300.0);
+        Thread::sleep (60);
+        on = false;
+        card.join();
+
+        auto end = heard.size();
+        while (end > 0 && std::abs (heard[end - 1]) < 0.0005f) --end;
+        float step = 0;
+        for (size_t i = jmax ((size_t) 1, end - jmin (end, (size_t) 1000)); i < jmin (end + 1, heard.size()); ++i) step = jmax (step, std::abs (heard[i] - heard[i - 1]));
+        expect (end > 2000, "the song was heard");
+        expectLessThan (step, 0.03f);
+    }
+};
+
+static TrackPlayerTests trackPlayerTests;
 static SongMapTests songMapTests;
 static FifoTests fifoTests;
 static ExportTests exportTests;

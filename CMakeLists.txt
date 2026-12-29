@@ -107,9 +107,9 @@ endif()
 if(VIZUAL11_TESTS)
     enable_testing()
     juce_add_console_app(Vizual11Tests PRODUCT_NAME "Vizual11Tests")
-    target_sources(Vizual11Tests PRIVATE tests/EngineTests.cpp plugin/Source/LiveInput.cpp plugin/Source/LocalServer.cpp ${engine_sources})
+    target_sources(Vizual11Tests PRIVATE tests/EngineTests.cpp plugin/Source/LiveInput.cpp plugin/Source/LocalServer.cpp plugin/Source/TrackPlayer.cpp ${engine_sources})
     target_include_directories(Vizual11Tests PRIVATE plugin/Source)
-    target_compile_definitions(Vizual11Tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_compile_definitions(Vizual11Tests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(Vizual11Tests PRIVATE
         juce::juce_audio_devices juce::juce_audio_formats juce::juce_dsp juce::juce_events
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)

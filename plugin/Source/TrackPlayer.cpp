@@ -25,8 +25,8 @@ void TrackPlayer::prepare (int blockSize, double sampleRate)
 
 void TrackPlayer::addTo (AudioBuffer<float>& buffer)
 {
-    if (! transport.isPlaying() || buffer.getNumSamples() > scratch.getNumSamples()) return;
-    transport.getNextAudioBlock ({ &scratch, 0, buffer.getNumSamples() });
+    if (buffer.getNumSamples() > scratch.getNumSamples()) return;
+    transport.getNextAudioBlock ({ &scratch, 0, buffer.getNumSamples() });      // after a pause as well: this fades out, and stop() waits for it
     for (int ch = 0; ch < jmin (2, buffer.getNumChannels()); ++ch)
         buffer.addFrom (ch, 0, scratch, ch, 0, buffer.getNumSamples());
 }

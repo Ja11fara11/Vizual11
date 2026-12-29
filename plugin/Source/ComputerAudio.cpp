@@ -29,7 +29,7 @@ void ComputerAudio::run()
     {
         const auto error = capture();
         { const ScopedLock l (lock); problem = error; }
-        wait (500);         // the output device changed or went away: open the current one
+        if (! threadShouldExit()) wait (500);   // the output device changed or went away: open the current one
     }
 }
 
