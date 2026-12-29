@@ -50,13 +50,19 @@ const COMMON = /* glsl */`
   const float ROOM = ${ROOM};
   vec4 src(vec2 p) { return texture2D(tSrc, p / uIn * 0.5 + 0.5) * step(max(abs(p.x), abs(p.y)), uIn); }
   vec4 fine(vec2 p) { return textureLod(tSrc, p / uIn * 0.5 + 0.5, 0.0) * step(max(abs(p.x), abs(p.y)), uIn); }     // inside loops, where slopes mean nothing
+  /** The mean of a square this wide: its alpha is how much of the square the logo covers. */
+  vec4 mean(vec2 p, float wide) { return textureLod(tSrc, p / uIn * 0.5 + 0.5, log2(0.5 * wide / uIn * float(textureSize(tSrc, 0).x))) * step(max(abs(p.x), abs(p.y)), uIn); }
   float sd(vec2 p) { return texture2D(tDist, p / ROOM * 0.5 + 0.5).r; }
   vec2 slope(vec2 p, float r) { vec2 e = vec2(r, 0.0); vec2 g = vec2(sd(p + e.xy) - sd(p - e.xy), sd(p + e.yx) - sd(p - e.yx)); return g / max(length(g), 1e-4); }
   vec2 grad(vec2 p) { return slope(p, 0.012); }
   float cover(float d) { return smoothstep(0.006, -0.006, d); }
   vec3 bright(vec3 c) { return c / max(0.25, max(c.r, max(c.g, c.b))); }
-  /** The colour of the logo at its nearest edge, for things that grow out of it. */
-  vec3 rootColour(vec2 p, float d) { vec4 c = fine(p - grad(p) * (max(d, 0.0) + 0.03)); return c.a > 0.05 ? c.rgb / c.a : uPal[0]; }
+  /** The colour of the logo where it is nearest, for things that grow out of it. The further away, the wider it looks: so it finds the thinnest line, and two colours blend. */
+  vec3 rootColour(vec2 p, float d) {
+    float wide = 0.5 * (max(d, 0.0) + 0.01) / uIn, l = log2(wide * float(textureSize(tSrc, 0).x)); vec2 q = p / uIn * 0.5 + 0.5, e = vec2(0.5, -0.5) * wide;
+    vec4 c = textureLod(tSrc, q + e.xx, l) + textureLod(tSrc, q + e.xy, l) + textureLod(tSrc, q + e.yx, l) + textureLod(tSrc, q + e.yy, l) + 0.1 * textureLod(tSrc, q, l + 2.0) + 0.002 * textureLod(tSrc, q, 99.0);
+    return c.a > 0.0 ? c.rgb / c.a : uPal[0];
+  }
 `;
 
 const material = /* glsl */`
@@ -73,7 +79,7 @@ const material = /* glsl */`
       return vec4(mix(s.rgb, metal * s.a, A), s.a);
     }
     if (m == 2) {                                             // glass tubes along the outline
-      vec3 tone = bright(rootColour(p, abs(d))); float w = mix(0.007, 0.022, uGrain), a = atan(p.y, p.x) / 6.283, run = 0.55 + 0.45 * sin(a * 25.13 - uT * 3.0), buzz = 0.90 + 0.10 * step(0.12, hash(vec2(floor(uT * 14.0), 3.0)));
+      vec3 tone = bright(rootColour(p, d)); float w = mix(0.007, 0.022, uGrain), a = atan(p.y, p.x) / 6.283, run = 0.55 + 0.45 * sin(a * 25.13 - uT * 3.0), buzz = 0.90 + 0.10 * step(0.12, hash(vec2(floor(uT * 14.0), 3.0)));
       float core = smoothstep(w, w * 0.35, abs(d + 0.012)), halo = exp(-abs(d + 0.012) * mix(26.0, 9.0, 0.35 * k + 0.4 * uBands.x));
       vec3 c = mix(tone, vec3(1.0), 0.55) * core * (0.9 + 0.9 * run * uBands.y + 0.9 * k) + tone * halo * (0.35 + 0.75 * k) * buzz;
       vec4 n = vec4(c + s.rgb * 0.05, clamp(core + halo * 0.35 + s.a * 0.35, 0.0, 1.0)); return mix(s, n, A);
@@ -131,7 +137,7 @@ const material = /* glsl */`
     if (m == 12) {                                            // strands stand up from the edge
       vec2 g = grad(p); float lng = A * mix(0.10, 0.42, uGrain) * (0.45 + 0.35 * uBands.x + 0.55 * k); vec2 lean = vec2(sin(uT * 0.9 + p.y * 3.0), cos(uT * 0.7 + p.x * 3.0)) * 0.05;
       float best = 0.0; vec3 col = vec3(0.0);
-      for (int i = 0; i < 12; i++) { float o = float(i) / 11.0; vec2 q = p - (g * lng + lean * o) * o; float a = cover(sd(q) + 0.004); if (a > 0.3) { float strand = noise(q * vec2(85.0, 85.0)) * 0.75 + 0.25 * noise(q * 30.0); if (strand > o * 0.92 && 1.0 - o > best) { best = 1.0 - o; vec4 t = fine(q - g * 0.02); col = (t.a > 0.05 ? t.rgb / t.a : uPal[0]) * (0.45 + 1.1 * strand) * (0.75 + 0.6 * o + 0.5 * k * o); } } }
+      for (int i = 0; i < 12; i++) { float o = float(i) / 11.0; vec2 q = p - (g * lng + lean * o) * o; float e = sd(q); if (cover(e + 0.004) > 0.3) { float strand = noise(q * vec2(85.0, 85.0)) * 0.75 + 0.25 * noise(q * 30.0); if (strand > o * 0.92 && 1.0 - o > best) { best = 1.0 - o; col = rootColour(q, e) * (0.45 + 1.1 * strand) * (0.75 + 0.6 * o + 0.5 * k * o); } } }
       float a = smoothstep(0.0, 0.12, best); return mix(s, vec4(col * a, a), min(1.0, A * 3.0));
     }
     return s;
@@ -170,9 +176,9 @@ const motion = /* glsl */`
     if (m == 7) {
       float n = mix(26.0, 6.0, uGrain), row = floor(p.y * n), h = hash(vec2(row, floor(uStep + 0.5))); float o = (h - 0.5) * A * (0.05 + 1.1 * k) + 0.09 * A * sin(row * 0.7 + uT * 2.0) * (0.3 + uBands.y); return src(p + vec2(o, 0.0)) * mix(1.0, smoothstep(0.0, 0.12, 0.5 - abs(fract(p.y * n) - 0.5)), 0.85 * min(1.0, A * 2.0));
     }
-    if (m == 8) {
-      float big = mix(0.02, 0.11, uGrain) * mix(0.35, 1.0, A) * (1.0 + step(0.45, k)); vec2 c = floor(p / big); float h = hash(c + floor(uStep + 0.5) * 3.0), l = step(1.0 - 0.45 * A * (0.3 + k), h); vec2 q = (c + 0.5) * big + (vec2(hash(c + 1.0), hash(c + 2.0)) - 0.5) * l * 0.35 * A; vec4 s = textureLod(tSrc, q / uIn * 0.5 + 0.5, 3.0) * step(max(abs(q.x), abs(q.y)), uIn);
-      vec2 f = abs(fract(p / big) - 0.5); s = s.a > 0.35 ? s / s.a : vec4(0.0); s.rgb = mix(s.rgb, bright(uPal[int(h * 4.99)]) * s.a, l * 0.6); return s * step(max(f.x, f.y), 0.46);
+    if (m == 8) {                                             // a square lights up if the logo fills half of it, or as much of it as thin lines ever do
+      float big = mix(0.02, 0.11, uGrain) * mix(0.35, 1.0, A) * (1.0 + step(0.45, k)); vec2 c = floor(p / big); float h = hash(c + floor(uStep + 0.5) * 3.0), l = step(1.0 - 0.45 * A * (0.3 + k), h); vec2 q = (c + 0.5) * big + (vec2(hash(c + 1.0), hash(c + 2.0)) - 0.5) * l * 0.35 * A; vec4 s = mean(q, big);
+      vec2 f = abs(fract(p / big) - 0.5), e = vec2(big, 0.0); float beside = max(max(mean(q + e, big).a, mean(q - e, big).a), max(mean(q + e.yx, big).a, mean(q - e.yx, big).a)); s = s.a > min(0.5, max(0.03, 0.5 * beside)) ? s / s.a : vec4(0.0); s.rgb = mix(s.rgb, bright(uPal[int(h * 4.99)]) * s.a, l * 0.6); return s * step(max(f.x, f.y), 0.46);
     }
     if (m == 9) {                                             // grains leave, blown to one side
       float cell = mix(0.009, 0.026, uGrain), blow = A * (0.22 + 0.45 * uBands.x + 0.75 * uPunch); vec4 best = vec4(0.0); vec2 wind = rot(0.35 * sin(uT * 0.3)) * vec2(1.0, 0.28);
