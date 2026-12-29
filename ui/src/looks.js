@@ -62,12 +62,12 @@ export function relative(look, far = 0.4, turn = Math.floor(Math.random() * 99))
 
 export function createLooks(app, { change, document, dissolve, logo, prepare }) {
   const past = [], future = [], ears = new Listener();
-  let previous = null, glide = null, bag = [], cycle = { every: 'off', what: 'presets' }, since = 0, kicks = 0, lastKick = 0, lastBar = null;
+  let previous = null, glide = null, bag = [], cycle = { every: 'off', what: 'presets' }, since = 0, kicks = 0, lastKick = 0, lastBar = null, byItself = false;
 
   // ------------------------------------------------------------ one step back
   /** What can be put back, by part. Large things are kept by reference, because they are replaced and never changed. */
   const parts = {
-    look: { get: () => ({ name: app.doc.preset, edited: !!app.edited, params: { ...values }, mods: structuredClone(app.doc.mods), palette: app.doc.palette }) },
+    look: { get: () => ({ name: app.doc.preset, edited: !!app.edited, params: { ...values }, lent: { ...app.doc.lent }, mods: structuredClone(app.doc.mods), palette: app.doc.palette }) },
     extras: { get: () => ({ text: structuredClone(app.doc.text), media: structuredClone(app.doc.media), model: app.doc.model, shader: structuredClone(app.doc.shader), logoClean: app.doc.logoClean, marks: structuredClone(app.doc.marks ?? []), instruments: { ...app.doc.instruments } }), put: (x) => Object.assign(app.doc, structuredClone(x)) },
     knobs: { get: () => structuredClone(app.doc.knobs), put: (x) => { app.doc.knobs = structuredClone(x); } },
     logo: { get: () => ({ logo: app.doc.logo, ink: app.doc.ink }), put: (x) => { Object.assign(app.doc, x); return logo(); } },
@@ -77,12 +77,12 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
   async function put(state, own) {
     for (const n in state) if (n !== 'look') await parts[n].put(state[n]);
     if (state.look) apply(state.look, { exact: true, own }); else document();
-    if (state.song) app.song?.enter();
+    if (state.song || Object.keys(app.doc.lent ?? {}).length) app.song?.enter();       // the curves lead on from here
   }
   /** Call before something changes. `id` joins small steps of one control into a single one. */
   function remember(name, { id, with: names = ['look'], big = false } = {}) {
     const now = performance.now(), last = past.at(-1);
-    if (app.song?.hasParts && names.includes('look') && !names.includes('song')) names = [...names, 'song'];       // a look belongs to the part of the song it was changed in
+    if (app.song?.leads && names.includes('look') && !names.includes('song')) names = [...names, 'song'];       // a look belongs to the part of the song it was changed in
     if (id && last?.id === id && now - last.at < 900) { last.at = now; return; }
     const state = grab(names);
     if (big) previous = state;
@@ -99,6 +99,8 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
   }
 
   // ------------------------------------------------------------ changing the look
+  /** A new look also says where a control goes back to that a curve moves now. */
+  const settle = (next, before) => { for (const id in app.doc.lent) if (id in next) app.doc.lent[id] = before?.[id] ?? next[id]; };
   /** `base` is the palette for looks without one of their own; without it, the colours stay. `always` fades even between two looks of the same scene. */
   function apply(look, { exact = false, own, fade = 0, quiet = false, glides = true, always = false, base } = {}) {
     const next = {};
@@ -106,6 +108,7 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
       if ((KEEP.has(d.id) && d.id !== own) || (!exact && PLACES.has(d.id) && look.params?.[d.id] === undefined)) continue;
       next[d.id] = Number(look.params?.[d.id] ?? d.default);
     }
+    if (!quiet) settle(next, look.lent);
     app.doc.mods = structuredClone(look.mods ?? {});
     app.doc.preset = look.name ?? '';
     if (exact) app.doc.palette = look.palette; else if (Array.isArray(look.palette) && look.palette.length === 5) app.doc.palette = look.palette.map(String); else if (base !== undefined) app.doc.palette = base;
@@ -138,6 +141,8 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
     /** Has a look's shaders built before anyone asks for it. */
     prepare: (look) => prepare(complete(look), look.mods ?? {}),
     get cycle() { return cycle; },
+    /** Is it auto-change that changes the look, and not a hand? */
+    get byItself() { return byItself; },
     get undoName() { return past.at(-1)?.name; },
     get redoName() { return future.at(-1)?.name; },
     undo: () => step(past, future),
@@ -159,6 +164,7 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
       if (!keep.colours) app.doc.palette = anyColours();
       dissolve(fade);
       app.doc.preset = '';
+      settle(next);
       change(next);
       document();
     },
@@ -167,13 +173,13 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
       const next = anyMode(values.scene), info = SCENE_INFO[values.scene];
       if (values.scene === 4) next.picture2 = Math.random() < 0.3 ? 2 + Math.floor(Math.random() * (info.modes.length - 1)) : 0;
       for (const id of info.uses) next[id] = id === 'symmetry' ? Math.round(between(2, 16)) : id === 'speed' ? between(0.4, 1.5) : id === 'camera' ? between(0.1, 1.5) : between(0.1, 1);
-      change(next); app.edited = true; document();
+      settle(next); change(next); app.edited = true; document();
     },
     diceLook() {
       remember('Vary effects', { big: true });
       app.doc.palette = anyColours();
-      change({ ...anyEffects(), ...anyLogo() });
-      app.edited = true; document();
+      const next = { ...anyEffects(), ...anyLogo() };
+      settle(next); change(next); app.edited = true; document();
     },
     /** Relatives of the look as it is now. */
     relatives: (count, far) => { const from = { ...looks.compact(), params: { ...values }, palette: app.doc.palette ?? app.autoPalette }; const start = Math.floor(Math.random() * 8); return Array.from({ length: count }, (_, i) => relative(from, far, start + i)); },
@@ -218,7 +224,7 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
           lastBar = group;
         } else { lastBar = null; due = kicks >= 4 * amount || since >= 2 * amount + 4; }        // four kicks to the bar; two seconds without any
       }
-      if (due) { since = kicks = 0; looks.next(); }
+      if (due) { since = kicks = 0; byItself = true; try { looks.next(); } finally { byItself = false; } }
     },
     stopGlide(id) { if (glide) delete glide.to[id]; },
   };

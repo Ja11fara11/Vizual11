@@ -250,6 +250,7 @@ export function createPanel(root, app, actions, audio) {
     if (!app.hello.standalone || !app.track.name) return null;
     const { timeline } = actions, i = timeline.parts.indexOf(timeline.part);
     if (!app.song.hasParts) return button('Cut the video to the song', () => timeline.cutToSong(), { className: 'wide', title: 'Finds the parts of the song and gives each one a look (W)' });
+    if (timeline.rests) return h('p.note.part', {}, 'Your song rests while live music plays, and keeps its looks. To work on it, play it or click a part.');
     return i >= 0 && h('p.note.part', {}, h('b', {}, `${timeline.part.label}, part ${i + 1} of ${timeline.parts.length}`), ' keeps what you change here.');
   }
 

@@ -48,10 +48,12 @@ const isOutput = role === 'output';
 /** What is saved with the project, besides host parameters. */
 const emptyDoc = () => ({
   version: 1, logo: null, ink: 'auto', palette: null, mods: {}, preset: '', panel: true, tab: 'Look',
-  text: emptyText(), media: null, model: null, shader: null, logoClean: true, songs: {}, cues: {}, grids: {}, stems: {}, instruments: { on: true, turn: 0 }, knobs: [], marks: [], morph: 0, side: 'right',
+  text: emptyText(), media: null, model: null, shader: null, logoClean: true, songs: {}, cues: {}, grids: {}, stems: {}, instruments: { on: true, turn: 0 }, knobs: [], marks: [], lent: {}, morph: 0, side: 'right',
   export: { size: 1080, ratio: '16:9', fps: 60, encoder: 'auto', framing: true, type: 'mp4', silent: false, bare: false, also: [], cut: 'whole' },
 });
-const app = { doc: emptyDoc(), hello: {}, track: {}, listening: { to: '' }, exporting: { state: 'idle' }, autoPalette: [], outputOpen: false, position: 0, map: null };
+const app = { doc: emptyDoc(), hello: {}, track: {}, listening: { to: '' }, exporting: { state: 'idle' }, autoPalette: [], outputOpen: false, position: 0, map: null,
+  /** Live music plays, and no song. */
+  get live() { return !!this.listening.to && !this.track.playing; } };
 
 function startEngine() {
   try { return new Engine(canvas); } catch (e) {
@@ -62,7 +64,7 @@ function startEngine() {
 const engine = startEngine(), capture = new Capture(engine.renderer);
 let panel = null;
 const stems = createStems(app, { toast, remember: (name) => looks.remember(name, { with: ['song'] }), changed() { save(); panel?.refresh(); } });
-const video = createVideo(app, { engine, capture, canvas, follow, layout, toast, stems, output: isOutput, now: () => ({ panel, timeline }), restored() { lastSlot = values.presetSlot; applyPalette(); } }), { busy } = video;
+const video = createVideo(app, { engine, capture, canvas, follow, keepUp, layout, toast, stems, output: isOutput, now: () => ({ panel, timeline }), restored() { lastSlot = values.presetSlot; applyPalette(); } }), { busy } = video;
 
 // ---------------------------------------------------------------- document
 let savedText = 'null', saveTimer = 0, savedAt = -1e9;
@@ -108,7 +110,9 @@ async function loadDocument() {
   applyPalette();
   applyExtras();
   layout();
-  timeline?.restart();
+  // Before 2.4.1, a project closed at the end of a song stayed faded out.
+  if (!stored.lent && Object.values(app.doc.songs).some((lanes) => lanes.some(({ id }) => id === 'fade'))) app.doc.lent = { fade: byId.fade.default, energy: byId.energy.default };
+  timeline?.opened();
   remap();
   panel?.refresh();
 }
@@ -170,7 +174,7 @@ function setParam(id, value) {
 const looks = createLooks(app, {
   change, dissolve: (s) => engine.dissolve(s), prepare: (p, mods) => engine.prepare(p, mods),
   async logo() { await applyLogo(); applyPalette(); },
-  document(quiet) { applyPalette(); applyExtras(); if (quiet) return; save(); timeline?.touched(); panel?.refresh(true); browser?.draw(); },
+  document(quiet) { applyPalette(); applyExtras(); if (quiet) return; save(); if (!looks.byItself) timeline?.touched(); panel?.refresh(true); browser?.draw(); },
 });
 let timeline = null, browser = null, find = null, tapper = null, pictures = null, stageBox = null, welcome = null, lastSlot = 0;
 const taps = [], controlsOf = () => panel.controls;
@@ -191,7 +195,7 @@ const actions = {
   get video() { return video; }, stems,
   get timeline() { return timeline; },
   get find() { return find; },
-  refresh: () => panel?.refresh(),
+  refresh: (gently) => panel?.refresh(gently),
   goPage: (page) => panel.goPage(page),
   menu: (e, target) => panel.controls.targetMenu(e, target),
   reveal: (id) => panel.reveal(id),
@@ -250,7 +254,7 @@ const actions = {
     toast(`${bpm.toFixed(1)} BPM`, 1500);
   },
   setTempo(bpm, quiet) {
-    if (app.map) { actions.setGrid(bpm && regrid(Math.min(300, Math.max(30, bpm)), app.map.timeAt(app.map.downbeat))); return toast(`${app.map.bpm.toFixed(1)} BPM`, 1500); }
+    if (app.map && !app.live) { actions.setGrid(bpm && regrid(Math.min(300, Math.max(30, bpm)), app.map.timeAt(app.map.downbeat))); return toast(`${app.map.bpm.toFixed(1)} BPM`, 1500); }
     if (clock.host) return toast('The tempo comes from your DAW.', 2500);
     app.tempo = bpm ? Math.min(300, Math.max(30, bpm)) : 0;
     if (app.tempo) clock.bpm = app.tempo;
@@ -382,6 +386,7 @@ const actions = {
 
   stepLine(by) {
     if (actions.hasSong() && isTimed(app.doc.text.lines) && !values.textLine) {       // the words follow the song, so the song goes to the words
+      if (timeline.rests) return toast('These lines belong to your song and come when it plays.', 3000);
       const timed = parseLines(app.doc.text.lines).filter((l) => l.t !== undefined && l.text).sort((a, b) => a.t - b.t), to = by > 0 ? timed.find((l) => l.t > app.position + 0.05) : timed.filter((l) => l.t < app.position - 1).at(-1);
       if (to && app.track.name) send('seek', { to: to.t + 0.01 });
       return;
@@ -446,11 +451,13 @@ function remap() { if (app.raw) app.map = mapSong(app.raw, app.doc.grids?.[app.t
 
 /** Everything that depends on where the song is: its beat, its words, its parts and its curves. */
 function follow(t, quiet = false) {
-  const { lines } = app.doc.text;
-  engine.line = actions.hasSong() && isTimed(lines) ? lineAt(lines, t) : undefined;
-  if (app.map && !clock.host) Object.assign(clock, { bpm: app.map.bpm, beat: app.map.beatAt(t) - app.map.downbeat, playing: quiet || !!app.track.playing });
   timeline?.apply(t, quiet);
+  const { lines } = app.doc.text;
+  engine.line = !actions.hasSong() || !isTimed(lines) ? undefined : !quiet && songRests() ? 0 : lineAt(lines, t);
+  if (app.map && !clock.host) Object.assign(clock, app.live && !quiet ? { bpm: app.tempo || clock.bpm, playing: false } : { bpm: app.map.bpm, beat: app.map.beatAt(t) - app.map.downbeat, playing: quiet || !!app.track.playing });
 }
+/** For every picture that is drawn live: the words and curves of this moment, if the song runs or was moved. */
+function keepUp() { if (app.track.playing || app.moved || (clock.host && clock.playing)) follow(app.position); app.moved = false; }
 
 const commands = createCommands(app, actions, { browser: () => browser, find: () => find, toggleDebug() { app.debug = !app.debug; $('debug').hidden = !app.debug; } });
 /** Everything Find knows. */
@@ -537,6 +544,8 @@ async function tellGuard(at) {
 
 const plainName = (s) => s.replace(/[^\p{L}\p{N}]/gu, '');       // the app may have changed characters that file names cannot have
 const songIsClip = () => plainName(app.track.name ?? '') === plainName(app.doc.media.name);
+/** The output window has no timeline to ask. */
+const songRests = () => (timeline ? timeline.rests : app.live);
 let last = 0, fps = 60;
 const kickTimes = [];
 let seenKicks = 0;
@@ -551,12 +560,12 @@ function tick(now) {
     seenKicks = audio.kickCount;
     kickTimes.push(now / 1000);
     if (kickTimes.length > 24) kickTimes.shift();
-    if (!clock.host && !app.tempo && !app.map) clock.bpm = tempoOf(kickTimes) || clock.bpm;
+    if (!clock.host && !app.tempo && (!app.map || app.live)) clock.bpm = tempoOf(kickTimes) || clock.bpm;
   }
-  if (!busy()) { if (app.track.playing || app.moved || (clock.host && clock.playing)) follow(app.position); app.moved = false; }
+  if (!busy()) keepUp();
   if (!isOutput) { midi.poll(); if (app.exporting.state !== 'rendering') looks.tick(dt); }
-  if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip()) engine.photo.follow(app.position, app.track.playing, app.doc.media, engine.hits);
-  else if (app.doc.media?.kind === 'video' && app.exporting.state !== 'rendering' && !(isOutput && app.doc.media.song)) engine.photo.wander(app.doc.media, engine.hits);
+  if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip() && !songRests()) engine.photo.follow(app.position, app.track.playing, app.doc.media, engine.hits);
+  else if (app.doc.media?.kind === 'video' && app.exporting.state !== 'rendering' && !(isOutput && app.doc.media.song && !songRests())) engine.photo.wander(app.doc.media, engine.hits);
   engine.poster = !isOutput && !busy() && !app.track.playing && !(clock.host && clock.playing) && !!timeline?.waits();
   if (!busy() && !app.paused) {
     const draw = () => { engine.render(dt, stems.mods()); engine.present(canvas.width, canvas.height); };
@@ -581,7 +590,7 @@ on('frame', (m) => {
     if (!isOutput && m.p.presetSlot !== undefined) loadSlot(m.p.presetSlot);
   }
   if (m.c) Object.assign(clock, { bpm: m.c[0], beat: m.c[1], playing: m.c[2], seconds: m.c[3], host: true });
-  if (isOutput && m.t !== undefined && app.doc.media?.song) { engine.photo.follow(m.t, m.t !== app.lastT, app.doc.media, engine.hits); app.lastT = m.t; }
+  if (isOutput && m.t !== undefined && app.doc.media?.song && !songRests()) { engine.photo.follow(m.t, m.t !== app.lastT, app.doc.media, engine.hits); app.lastT = m.t; }
   const where = m.t ?? m.c?.[3];
   if (where !== undefined) { if (!app.track.playing && !(clock.host && clock.playing) ? where !== app.position : Math.abs(where - app.position) > 0.2) app.moved = true; app.position = where; }
   if (m.m && !isOutput) m.m.forEach(midi.receive);
@@ -595,8 +604,8 @@ on('frame', (m) => {
 on('recovered', (m) => toast(`The last recording was cut off. It was saved as ${m.file}`, 20000));
 on('spout', (m) => { app.spout = m.on; layout(); });
 on('hello', (m) => { app.hello = m; app.listening = m.listening; panel?.refresh(); });
-on('listening', (m) => { app.listening = m.listening; if (m.listening.problem && !isOutput) toast(m.listening.problem, 9000); panel?.refresh(true); });
-on('track', (m) => { app.track = m.track; stemsFor(m.track); listen(); timeline?.refresh(); if (isOutput) return; if (m.track.error) toast(app.playSoon === 'clip' ? 'This clip has no sound that can be read. Drop a song to go with it.' : m.track.error, 9000);
+on('listening', (m) => { app.listening = m.listening; app.moved = true; if (m.listening.problem && !isOutput) toast(m.listening.problem, 9000); panel?.refresh(true); });
+on('track', (m) => { const { name } = app.track; app.track = m.track; app.moved ||= app.live || m.track.name !== name; stemsFor(m.track); listen(); timeline?.refresh(); if (isOutput) return; if (m.track.error) toast(app.playSoon === 'clip' ? 'This clip has no sound that can be read. Drop a song to go with it.' : m.track.error, 9000);
   if (app.playSoon && !m.track.loading) { const why = app.playSoon; app.playSoon = false; if (!m.track.error && m.track.name) { if (why === 'clip') toast(`${m.track.name} moves to its own sound. Pick an effect, or drop another song.`, 7000); if (!m.track.playing) send('play'); } }
   panel?.refreshExport(); });
 on('output', (m) => { app.outputOpen = m.open; layout(); panel?.refreshExport(); });

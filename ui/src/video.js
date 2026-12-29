@@ -10,7 +10,7 @@ const KINDS = { mp4: 'MP4', gif: 'GIF', overlay: 'see-through MOV' };
 
 /** Makes the videos: live, one picture for each frame of the sound, or from the song, where every picture gets the time it needs.
     `now()` gives the parts of the app that are made later: { timeline, panel }. The output window only watches. */
-export function createVideo(app, { engine, capture, canvas, follow, layout, toast, restored, now, output, stems }) {
+export function createVideo(app, { engine, capture, canvas, follow, keepUp, layout, toast, restored, now, output, stems }) {
   let channel = null, last = -1, waiting = 0, queue = null, check = null;
   /** Busy is whoever draws for the video. The output window goes on through a live take, and rests while a song is rendered. */
   const settings = () => app.doc.export, state = () => app.exporting.state, busy = () => state() === 'rendering' || (state() === 'recording' && !output);
@@ -76,7 +76,7 @@ export function createVideo(app, { engine, capture, canvas, follow, layout, toas
     const { session, fps } = app.exporting, dt = last < 0 ? 1 / fps : (index - last) / fps;
     if (last < 0) { app.started = true; now().panel?.refreshExport(); }
     last = index;
-    if (app.track.playing || (clock.host && clock.playing)) follow(app.position);
+    keepUp();
     engine.render(Math.min(0.25, dt), stems.mods());
     engine.present(canvas.width, canvas.height);
     waiting++;

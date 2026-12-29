@@ -50,7 +50,7 @@ Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY) and fonts can be dropped too.
 
 **Instruments.** In the app, add the stems of your song under Sound; they are only listened to, never played. In a DAW, put Vizual11 on single tracks and choose what each one is. Kick, snare, hats, percussion, bass, vocals, lead and pads then each move something of their own.
 
-**Live music** (app). Under Sound, switch on *Listen to a microphone or mixer* and choose the input. It is only listened to: nothing from it reaches the speakers. On Windows, *Listen to this computer* follows whatever is playing instead. Press O for a window with nothing but the picture, for a projector or a second screen.
+**Live music** (app). Under Sound, switch on *Listen to a microphone or mixer* and choose the input. It is only listened to: nothing from it reaches the speakers. On Windows, *Listen to this computer* follows whatever is playing instead. A song you have open rests meanwhile and keeps its looks. Press O for a window with nothing but the picture, for a projector or a second screen.
 
 **Sliders.** `∿` next to a slider makes it move with the kick, the volume, one instrument, one part of the sound, or a wave in time with the beat. Hold Shift for fine steps, click the number to type, double-click to reset. Right-click for MIDI, a game controller, a curve over the song, or a knob that turns several sliders at once.
 

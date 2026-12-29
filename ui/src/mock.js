@@ -30,9 +30,9 @@ export function partOf(part) {
 
 export function createMock(dispatch) {
   const asked = new URLSearchParams(typeof location === 'undefined' ? '' : location.search), saved = {}, song = asked.has('song'), daw = asked.has('daw');
-  let told = null, doc = 'null', count = 0, lastBeat = -1, playing = true, from = 0, since = performance.now();
+  let told = null, doc = 'null', count = 0, lastBeat = -1, playing = true, from = 0, since = performance.now(), turn = 0;
   const at = () => (from + (playing ? (performance.now() - since) / 1000 : 0)) % LENGTH;
-  const tellTrack = () => dispatch('track', { track: { name: song ? 'Demo song.wav' : '', length: LENGTH, playing, peaks: Array.from({ length: 1200 }, (_, i) => partAt((i / 1200) * LENGTH)[1] * (70 + 30 * (((i * 7919) % 13) / 13))) } });
+  const tellTrack = () => dispatch('track', { track: { name: song ? ['Demo song.wav', 'Other song.wav'][turn % 2] : '', length: LENGTH, playing, peaks: Array.from({ length: 1200 }, (_, i) => partAt((i / 1200) * LENGTH)[1] * (70 + 30 * (((i * 7919) % 13) / 13))) } });
   setInterval(() => {
     const t = at(), beat = (t * BPM) / 60, phase = beat % 1, on = playing ? 1 : 0;
     if (Math.floor(beat) !== lastBeat) { lastBeat = Math.floor(beat); count += on; }
@@ -53,6 +53,7 @@ export function createMock(dispatch) {
         tellTrack();
         if (daw) { const curves = [0, 1, 4].map((p) => [p, new Uint8Array(partOf(p), 8)]), steps = curves[0][1].length / 2; told = (t) => { const q = [0, ...new Array(16).fill(0)], i = Math.min(steps - 1, Math.floor(t * 44100 / 512)); for (const [p, c] of curves) { q[0] |= 1 << p; q[1 + p] = c[i] / 255; let n = 0; for (let k = 0; k <= i; k++) n += c[steps + k]; q[9 + p] = n; } return q; }; }
       } else if (type === 'listenTo') dispatch('listening', { listening: { to: data.to, problem: '', ...(data.to === 'input' && { name: data.name || 'USB Audio CODEC', names: ['USB Audio CODEC', 'Microphone Array'] }) } });
+      else if (type === 'openTrack' && song) { turn++; from = 0; playing = false; tellTrack(); }
       else if (type === 'seek') { from = Math.max(0, Math.min(LENGTH - 0.1, data.to)); since = performance.now(); } else if (type === 'play') { from = at(); since = performance.now(); playing = !playing; tellTrack(); }
     },
     async api(path, body) {

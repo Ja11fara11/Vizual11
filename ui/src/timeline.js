@@ -17,8 +17,11 @@ const FADES = [[0, 'Cut'], [0.4, 'Short fade'], [1, '1 second'], [2, '2 seconds'
 /** The song along the bottom of the app: its bars, its parts with a look for each, timed words, and a curve for every automated control. */
 export function createTimeline(root, app, actions, { change, slot }) {
   const { looks, save, toast } = actions;
-  let view = [0, 1], held = null, drag = null, recording = false, wrote = new Set(), current = -1, chosen = -1, picked = new Set(), hover = null, seen = '', revision = 0, box = null, copied = null, ready = -1, built = '', whole = null;
+  let view = [0, 1], drag = null, recording = false, wrote = new Set(), current = -1, chosen = -1, picked = new Set(), hover = null, seen = '', revision = 0, box = null, copied = null, ready = -1, built = '', whole = null;
   let entry = null, entering = false, keeping = 0;                         // the part that shows: its cue, and what its look was when it came
+  let known = '', live = false, apart = null;                             // `apart`: where the song stood when live music took over, until somebody goes back to it
+  const held = new Map();                                                 // the controls under the hand, and where each was when it was taken
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => held.clear(), true);       // even if the slider is gone by then
   const canvas = h('canvas', { tabIndex: 0, 'aria-label': 'Timeline. Arrow keys move what is selected, Delete removes it.' }), names = h('div.names'), bar = h('div.tools'), over = h('div.overview', { 'aria-hidden': true }, h('i')), time = h('output'), tip = h('p.tip', { hidden: true });
   root.append(bar, over, h('div.body', {}, names, h('div.lanesview', {}, canvas, tip)));
 
@@ -38,8 +41,10 @@ export function createTimeline(root, app, actions, { change, slot }) {
       timeline.refresh();
     },
     get hasParts() { return list().length > 0; },
+    /** Is the look on the screen the one of a part? */
+    get leads() { return list().length > 0 && apart === null; },
     /** The part at the playhead, once more. */
-    enter() { forget(); timeline.apply(app.position); },
+    enter() { apart = null; forget(); timeline.apply(app.position); },
   };
 
   // ------------------------------------------------------------ parts
@@ -76,6 +81,28 @@ export function createTimeline(root, app, actions, { change, slot }) {
   }
   /** The next look at the song sets its part from the start. */
   function forget() { clearTimeout(keeping); keeping = 0; entry = null; current = ready = -1; revision++; }
+  /** A curve borrows a control and gives it back when it goes: after another song, live music, undo, or a new start of the app. A fade above all, or the picture would stay black.
+      Where each control was before is kept with the project, because the app may be closed at the end of a song. */
+  const lent = () => (app.doc.lent ??= {});
+  function lend(id) { if (id in lent() || id === 'presetSlot') return; lent()[id] = held.get(id) ?? values[id]; save(); }
+  function letGo(stays = () => false) {
+    const back = {};
+    for (const [id, value] of Object.entries(lent())) if (!stays(id)) { delete lent()[id]; if (byId[id]) back[id] = Number(value); }
+    if (Object.keys(back).length) { change(back); save(); }
+  }
+  /** While live music plays, the song rests: it moves nothing and nothing changes it, until it is played, moved or worked on. */
+  function rests(t) {
+    const was = live;
+    live = app.live;
+    if (live && !was) {
+      keepNow();
+      letGo();
+      forget();
+      apart = t;
+      actions.refresh(true);
+    } else if (!live || Math.abs(t - apart) > 0.25) apart = null;
+    return apart !== null;
+  }
   /** What was changed by hand belongs to the part it was changed in. Back as it came, it counts as unchanged. */
   function keepNow() {
     if (!keeping) return;
@@ -118,7 +145,8 @@ export function createTimeline(root, app, actions, { change, slot }) {
     remember('Remove all parts');
     delete app.doc.cues[song()];
     const all = lanes();
-    for (let i = all.length - 1; i >= 0; i--) if (all[i].by === 'song') { const { id } = all[i]; all.splice(i, 1); change({ [id]: byId[id].default }); }
+    for (let i = all.length - 1; i >= 0; i--) if (all[i].by === 'song') all.splice(i, 1);
+    letGo(timeline.has);
     chosen = -1;
     forget();
     changed(true);
@@ -126,7 +154,7 @@ export function createTimeline(root, app, actions, { change, slot }) {
   /** A new part begins at `t`, with the look that is there now. */
   function splitAt(t) {
     const at = nearest(t);
-    if (list().some((c) => Math.abs(c.t - at) < 0.2)) return;
+    if (at > length() - 0.2 || list().some((c) => Math.abs(c.t - at) < 0.2)) return;
     remember('New part');
     const set = ((app.doc.cues ??= {})[song()] ??= { pace: 'balanced', from: 'presets', colours: 'looks', seed: 0, base: app.doc.palette ?? null, list: [] });
     if (!set.list.length) set.list.push({ t: 0, label: 'Part', fade: 0, look: looks.compact(), own: true });
@@ -152,7 +180,7 @@ export function createTimeline(root, app, actions, { change, slot }) {
       ['Split at the playhead', () => splitAt(app.position)], i > 0 && ['Join with the part before', () => removePart(i), { hint: 'Delete' }]], cue.label);
   }
   const removePart = (i) => { if (i < 1) return; remember('Join parts'); list().splice(i, 1); chosen = -1; changed(true); app.song.enter(); };
-  function goTo(i) { chosen = i; const cue = list()[i]; if (indexAt(app.position) !== i) send('seek', { to: cue.t + 0.01 }); canvas.focus({ preventScroll: true }); revision++; }
+  function goTo(i) { chosen = i; const cue = list()[i]; if (indexAt(app.position) !== i) send('seek', { to: cue.t + 0.01 }); else if (apart !== null) app.song.enter(); canvas.focus({ preventScroll: true }); revision++; }
 
   function options(e) {
     const set = parts(), again = (next) => { cutToSong(next); };
@@ -240,7 +268,7 @@ export function createTimeline(root, app, actions, { change, slot }) {
   }
   function removePicked() { remember('Delete points'); for (const l of lanes()) { const rest = l.points.filter((p) => !picked.has(p)); if (rest.length !== l.points.length) { mine(l); l.points = rest.length ? rest : [l.points[0]]; } } picked.clear(); changed(); }
   const laneMenu = (e, l) => { if (l) openMenu(e, [['Copy curve', () => { copied = JSON.stringify(l.points); }], copied && ['Paste curve', () => { remember('Paste curve'); mine(l); l.points = JSON.parse(copied); changed(); }], l.points.length > 1 && ['Select all points', () => { picked = new Set(l.points); revision++; }], l.points.length > 1 && ['Clear curve', () => { remember('Clear curve'); mine(l); l.points = [l.points[0]]; changed(); }], ['Remove lane', () => removeLane(l)]], byId[l.id]?.name); else e.preventDefault(); };
-  function removeLane(l) { remember(`Lane ${byId[l.id]?.name}`); lanes().splice(lanes().indexOf(l), 1); changed(true); }
+  function removeLane(l) { remember(`Lane ${byId[l.id]?.name}`); lanes().splice(lanes().indexOf(l), 1); letGo(timeline.has); changed(true); }
 
   // ------------------------------------------------------------ pointer and keys
   const place = (e) => inside(canvas, e);
@@ -314,23 +342,23 @@ export function createTimeline(root, app, actions, { change, slot }) {
   // ------------------------------------------------------------ what the app uses
   const timeline = {
     get writing() { return recording && app.track.playing; },
-    get parts() { return list(); }, get part() { return list()[current]; },
+    get parts() { return list(); }, get part() { return list()[current < 0 ? indexAt(app.position) : current]; }, get rests() { return apart !== null; },
     cutToSong, splitAt, options,
     has: (id) => !!song() && lanes().some((l) => l.id === id),
-    /** A video that fades in is black at its very beginning. While it waits there, the picture shows what comes instead. */
-    waits: () => app.position < 0.05 && held !== 'fade' && timeline.has('fade'),
+    /** A video that fades in and out is black at both ends. While the song rests there, the picture shows the look instead. */
+    waits: () => !live && (app.position < 0.05 || app.position > length() - 0.2) && !held.has('fade') && timeline.has('fade'),
     addLane(id) {
       if (!byId[id] || !song()) return;
-      if (!timeline.has(id)) { remember(`Lane ${byId[id].name}`); lanes().push({ id, points: [[0, toUnit(byId[id], values[id])]] }); changed(); }
+      if (!timeline.has(id)) { remember(`Lane ${byId[id].name}`); lanes().push({ id, points: [[0, toUnit(byId[id], values[id])]] }); if (apart === null) lend(id); changed(); }
       app.doc.timeline = true;
       timeline.refresh();
     },
     /** A slider was moved by hand: write it down, or keep the lane quiet while the hand is on it. */
     touch(id) {
-      if (!song()) return;
+      if (!song() || apart !== null || (live && id === 'fade')) return;
       const u = toUnit(byId[id], values[id]);
       if (timeline.writing) {
-        if (!timeline.has(id)) { lanes().push({ id, points: [[0, u]] }); timeline.refresh(); }
+        if (!timeline.has(id)) { lend(id); lanes().push({ id, points: [[0, u]] }); timeline.refresh(); }
         const lane = lanes().find((l) => l.id === id), last = wrote.has(id) ? lane.lastWrite ?? app.position : app.position;
         mine(lane);
         lane.points = lane.points.filter((p) => p[0] <= last || p[0] > app.position);
@@ -349,20 +377,26 @@ export function createTimeline(root, app, actions, { change, slot }) {
       clearTimeout(keeping);
       keeping = setTimeout(keepNow, 400);
     },
-    hold(id, down) { held = down ? id : null; if (!down) wrote.delete(id); },
+    hold(id, down) { if (down) held.set(id, values[id]); else { held.delete(id); wrote.delete(id); } },
     /** The next apply() starts from nothing, as at the beginning of a video. */
-    restart() { keepNow(); forget(); },
+    restart() { keepNow(); forget(); live = false; },
+    /** A project was opened. No curve leads yet, whatever one was doing when it was closed. */
+    opened() { timeline.restart(); letGo(); },
     /** Sets the part and every automated control for this moment. */
     apply(t, quiet = false) {
       if (!song()) return;
+      if (song() !== known) { known = song(); forget(); live = false; }
+      if (!quiet) { if (rests(t)) return; letGo(timeline.has); }
       const i = indexAt(t);
       if (i !== current && i >= 0) enter(i, t, quiet);
       const soon = list()[i + 1];
       if (!quiet && soon && soon.t - t < 4 && ready !== i + 1) { ready = i + 1; const look = lookOf(soon); if (look) looks.prepare(look); }
       const next = {};
       for (const lane of lanes()) {
-        if (lane.id === held || !byId[lane.id]) continue;
-        const v = fromUnit(byId[lane.id], at(lane, t));
+        if (!byId[lane.id]) continue;
+        if (!quiet) lend(lane.id);
+        if (held.has(lane.id)) continue;
+        const v = live && !quiet && lane.id === 'fade' ? 1 : fromUnit(byId[lane.id], at(lane, t));
         if (Math.abs(v - values[lane.id]) > 1e-4) next[lane.id] = v;
       }
       if ('presetSlot' in next) { change({ presetSlot: next.presetSlot }, quiet); slot(next.presetSlot, quiet); delete next.presetSlot; return timeline.apply(t, quiet); }
