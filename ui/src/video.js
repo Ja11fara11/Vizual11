@@ -55,7 +55,7 @@ export function createVideo(app, { engine, capture, canvas, follow, keepUp, layo
     if (!hasSong() || state() !== 'idle' || queue || app.track.loading) return;
     const { span, shapes, cut, target, part } = plan(), { fps, encoder, type, silent } = settings(), { start, length, loop, lead } = span;
     const what = target?.id === 'canvas' ? ' Canvas' : loop ? ' loop' : cut === 'part' ? ` ${part.label}` : cut === 'whole' ? '' : ` ${cut.slice(1)}s`;
-    queue = { at: 0, made: [], checks: [], began: performance.now(), jobs: shapes.map((ratio) => ({ ...size(ratio), fps, encoder, kind: type, silent: !!silent, start, length, lead, loop, suffix: what + (shapes.length > 1 ? ` ${ratio.replace(':', 'x')}` : '') })) };
+    queue = { at: 0, made: [], checks: [], began: 0, jobs: shapes.map((ratio) => ({ ...size(ratio), fps, encoder, kind: type, silent: !!silent, start, length, lead, loop, suffix: what + (shapes.length > 1 ? ` ${ratio.replace(':', 'x')}` : '') })) };
     next();
     now().panel?.refreshExport();
   }
@@ -115,6 +115,7 @@ export function createVideo(app, { engine, capture, canvas, follow, keepUp, layo
       // A few frames are in flight at once, which hides the latency of reading back and sending.
       const flight = [], kind = { gif: 'rgba', overlay: 'overlay' }[job.kind] ?? 'nv12';
       let grabbed = Promise.resolve();
+      mine.began ||= performance.now();                 // the first seconds say little about how long the rest takes
       for (let i = -lead; i < total && active(); i++) {
         const at = turn(i), t = job.start + at / fps;
         follow(t, true);
@@ -125,7 +126,8 @@ export function createVideo(app, { engine, capture, canvas, follow, keepUp, layo
         engine.render(1 / fps, stems.mods());
         if (seam && i < 0 && i >= -seam.size) seam.keep(i + seam.size);
         if (seam && i >= total - seam.size) seam.mix(i - total + seam.size);
-        if (i % 30 === 29) { const done = mine.at * total + i + 1, left = ((performance.now() - mine.began) / done) * (mine.jobs.length * total - done) / 1000; app.timeLeft = `, ${left > 90 ? `${Math.round(left / 60)} min` : `${Math.ceil(left)} s`} left`; }
+        const took = performance.now() - mine.began;
+        if (i % 30 === 29 && took > 5000) { const done = mine.at * total + i + 1, left = (took / done) * (mine.jobs.length * total - done) / 1000; app.timeLeft = `, ${left > 90 ? `${Math.round(left / 60)} min` : `${Math.ceil(left)} s`} left`; }
         if (i % 6 === 0) engine.present(canvas.width, canvas.height);
         const picture = capture.grab(engine.picture, kind), before = grabbed;
         grabbed = before.then(() => picture);             // keeps sending order equal to frame order

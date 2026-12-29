@@ -24,6 +24,13 @@ struct KeepAwake
    #endif
 };
 
+/** What went wrong, and FFmpeg's own words where there are no plainer ones. */
+static String failed (const String& what, const String& said)
+{
+    if (said.containsIgnoreCase ("No space left")) return "The disk is full. Make room, or choose another folder under Export.";
+    return said.isEmpty() ? what + "." : what + ": " + said;
+}
+
 VideoExporter::VideoExporter() : Thread ("Vizual11 export") { fifo.resize (48000 * 4); }
 
 VideoExporter::~VideoExporter()
@@ -372,11 +379,11 @@ String VideoExporter::runLive (const File& exe, const File& work, const File& ta
 
     writeUntil (audioFrames(), current);
     if (encoder.wait (30 * 60 * 1000, [this] { return threadShouldExit(); }) != 0 || ! ok)
-        return threadShouldExit() ? String ("Cancelled") : "Video encoding failed: " + ffmpeg::logTail (log);
+        return threadShouldExit() ? String ("Cancelled") : failed ("The video could not be encoded", ffmpeg::logTail (log));
 
     String error;
     if (! mux (exe, video, wav, sampleRate, {}, target, error, [this] { return threadShouldExit(); }))
-        return threadShouldExit() ? String ("Cancelled") : "Muxing failed: " + error;
+        return threadShouldExit() ? String ("Cancelled") : failed ("The sound could not be added to the video", error);
     return {};
 }
 
@@ -455,14 +462,14 @@ String VideoExporter::runOffline (const File& exe, const File& work, const File&
     {
         if (! popFrame (f, 200)) continue;
         if (f.index != next) return "Frames arrived out of order";
-        if (! encoder.write (f.data.data(), f.data.size())) { encoder.wait (3000); return "Video encoding failed: " + ffmpeg::logTail (log); }
+        if (! encoder.write (f.data.data(), f.data.size())) { encoder.wait (3000); return failed ("The video could not be encoded", ffmpeg::logTail (log)); }
         if (++next % 15 == 0) updateStatus ([&] (Status& s) { s.progress = (double) next / total; });
     }
     if (threadShouldExit()) return "Cancelled";
 
     updateStatus ([] (Status& s) { s.state = State::finalising; });
     if (encoder.wait (30 * 60 * 1000, [this] { return threadShouldExit(); }) != 0)
-        return threadShouldExit() ? String ("Cancelled") : "Video encoding failed: " + ffmpeg::logTail (log);
+        return threadShouldExit() ? String ("Cancelled") : failed ("The video could not be encoded", ffmpeg::logTail (log));
     return settings.kind == Kind::gif ? makeGif (exe, work, frames, target) : String();
 }
 
@@ -474,5 +481,5 @@ String VideoExporter::makeGif (const File& exe, const File& work, const File& fr
     String error;
     const bool ok = ffmpeg::run (exe, { "-i", frames.getFullPathName(), "-vf", "palettegen=reserve_transparent=0:stats_mode=full", palette.getFullPathName() }, error, cancelled)
         && ffmpeg::run (exe, { "-i", frames.getFullPathName(), "-i", palette.getFullPathName(), "-lavfi", "paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle", "-loop", "0", target.getFullPathName() }, error, cancelled);
-    return ok ? String() : cancelled() ? String ("Cancelled") : "The GIF could not be made: " + error;
+    return ok ? String() : cancelled() ? String ("Cancelled") : failed ("The GIF could not be made", error);
 }
