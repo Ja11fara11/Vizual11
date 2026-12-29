@@ -67,7 +67,7 @@ const stems = createStems(app, { toast, remember: (name) => looks.remember(name,
 const video = createVideo(app, { engine, capture, canvas, follow, keepUp, layout, toast, stems, output: isOutput, now: () => ({ panel, timeline }), restored() { lastSlot = values.presetSlot; applyPalette(); } }), { busy } = video;
 
 // ---------------------------------------------------------------- document
-let savedText = 'null', saveTimer = 0, savedAt = -1e9;
+let savedText = 'null', saveTimer = 0, savedAt = -1e9, saves = 0, sending = 0, missed = false;
 
 /** Saves at once, so closing right after a click loses nothing. Only drags are batched. */
 function save() {
@@ -76,7 +76,8 @@ function save() {
     saveTimer = 0;
     savedAt = performance.now();
     savedText = JSON.stringify(app.doc);
-    api('document', savedText).catch(() => toast('The project could not store these changes.'));
+    saves++; sending++;
+    api('document', savedText).catch(() => toast('The project could not store these changes.')).finally(() => { if (!--sending && missed) { missed = false; loadDocument().catch(() => {}); } });
   }, Math.max(0, savedAt + 60 - performance.now()));
 }
 
@@ -98,9 +99,12 @@ function applyExtras() {
 engine.onProblem = (m) => toast(m, 9000);
 engine.onShader = (error) => { app.shaderError = error; const out = $('shadererror'); if (out) out.textContent = error; };
 
+/** Somebody has changed the project, which may have been this window. While its own changes are on their way, an older copy could come back: then this is done after them. */
 async function loadDocument() {
-  const text = await (await api('document')).text();
-  if (text === savedText || saveTimer) return;        // our own edit coming back, or about to be replaced
+  if (saveTimer || sending) { missed = true; return; }
+  const before = saves, text = await (await api('document')).text();
+  if (saveTimer || saves !== before) { missed = true; return; }
+  if (text === savedText) return;
   savedText = text;
   const stored = JSON.parse(text) ?? {}, base = emptyDoc();
   const old = JSON.stringify([app.doc.logo, app.doc.ink]);
