@@ -48,7 +48,9 @@ jobs:
           name: Vizual11-${{ matrix.preset }}
           path: installer/output/*
   # Nobody on the project has a Mac, so clean ones install the package, open it, record and render. Look at the pictures it uploads.
+  # Before a release, on a mac-* branch. Not on main: GitHub gives up when no Mac is free for 15 minutes, and main would look broken.
   try-on-mac:
+    if: github.ref != 'refs/heads/main'
     needs: build
     strategy:
       fail-fast: false
