@@ -787,7 +787,7 @@ const usesArrows = (e) => e.target.matches?.('[role=slider]') && /^(Arrow|Page|H
 let byKeys = true;
 const presses = (e) => byKeys && e.code === 'Space' && e.target.matches?.('button:focus-visible, input:focus-visible');
 addEventListener('pointerdown', () => { byKeys = false; }, true);
-addEventListener('keydown', (e) => { if (e.key === 'Tab' || (/^(Enter|Arrow)/.test(e.key) && !typing(e))) byKeys = true; }, true);       // in a field the others belong to the text
+addEventListener('keydown', (e) => { if (e.key === 'Tab' || (/^(Enter|Arrow)/.test(e.key) && (!typing(e) || e.target.closest('#find')))) byKeys = true; }, true);       // in a field the others belong to the text, but Enter in Find goes to a control
 
 function key(e, down) {
   if (e.key === 'Escape' && e.target.matches?.('textarea, input')) e.target.blur();
