@@ -1,4 +1,4 @@
-import { byId, fromUnit } from './params.js';
+import { byId, fromUnit, reach } from './params.js';
 import { changeLibrary, library } from './library.js';
 
 /** Knobs, pads and game controllers. Assignments are kept in the library, one control per target. */
@@ -18,7 +18,7 @@ export function createMidi({ setParam, run, slot, toast, learned }) {
     const target = library.midi[key];
     if (!target) { if (key.startsWith('pc:') && press) slot(Number(key.split(':')[2]) + 1); return; }
     const [kind, id] = [target.slice(0, target.indexOf(':')), target.slice(target.indexOf(':') + 1)];
-    if (kind === 'param') { if (unit !== undefined && byId[id]) setParam(id, fromUnit(byId[id], unit)); } else if (press) run(kind, id);
+    if (kind === 'param') { if (unit !== undefined && byId[id]) setParam(id, fromUnit(byId[id], unit * reach(byId[id]))); } else if (press) run(kind, id);
   }
 
   return {

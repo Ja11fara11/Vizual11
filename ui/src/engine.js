@@ -13,6 +13,8 @@ import { Marks } from './marks.js';
 import { TextLayer, emptyText } from './text.js';
 import { FlashGuard, luma, measure } from './flash.js';
 import { cover } from './capture.js';
+import { FILTERS, GRADE, GRAIN } from './finish.js';
+import { WRAPS } from './wording.js';
 
 const vertexShader = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const pass = (uniforms, fragmentShader) => new FullScreenQuad(new THREE.ShaderMaterial({
@@ -20,9 +22,10 @@ const pass = (uniforms, fragmentShader) => new FullScreenQuad(new THREE.ShaderMa
 }));
 const half = { type: THREE.HalfFloatType, depthBuffer: false };
 /** Which programs a look runs on: these as they are, and the rest by whether they are used at all. */
-const PICKS = ['scene', 'mode', 'layer', 'layerMode', 'picture', 'picture2', 'logoMaterial', 'logoMotion', 'logoBlend', 'time', 'symmetry'];
+const PICKS = ['scene', 'mode', 'layer', 'layerMode', 'picture', 'picture2', 'logoMaterial', 'logoMotion', 'logoBlend', 'time', 'symmetry', 'whole', 'transition', 'textStyle', 'textWrap'];
+const DUOTONE = FILTERS.indexOf('Duotone');
 const WARPS = ['mirror', 'twist', 'slice', 'chaos', 'lens', 'spin'];
-const AMOUNTS = [...MOVES, ...WARPS, 'layerOpacity', 'picture2Amount', 'logoMaterialAmount', 'logoMotionAmount', 'timeAmount', 'trails'];
+const AMOUNTS = [...MOVES, ...WARPS, 'layerOpacity', 'picture2Amount', 'logoMaterialAmount', 'logoMotionAmount', 'timeAmount', 'trails', 'wholeAmount'];
 
 /** three's bloom without its last step: the final pass adds the light itself, which saves a draw over the whole picture. */
 class Glow extends UnrealBloomPass {
@@ -82,17 +85,21 @@ export class Engine {
 
     this.dark = new THREE.DataTexture(new Uint8Array(4), 1, 1);
     this.dark.needsUpdate = true;
-    const finish = { tHdr: { value: null }, tGlow: { value: this.dark }, uHue: { value: 0 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGain: { value: 1 }, uEdges: { value: 0.5 }, uFade: { value: 1 }, uStyle: { value: 0 }, uGrain: { value: 1 } }, grade = /* glsl */`
-      varying vec2 vUv; uniform sampler2D tHdr, tGlow; uniform float uHue, uSeed, uAspect, uGain, uEdges, uFade, uGrain; uniform int uStyle;
+    const finish = { tHdr: { value: null }, tGlow: { value: this.dark }, uHue: { value: 0 }, uSeed: { value: 0 }, uAspect: { value: 1 }, uGain: { value: 1 }, uEdges: { value: 0.5 }, uFade: { value: 1 }, uStyle: { value: 0 }, uGrain: { value: 1 },
+      uGraded: { value: false }, uFilter: { value: 0 }, uMix: { value: 1 }, uSat: { value: 1 }, uContrast: { value: 1 }, uWarm: { value: 0 }, uInks: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uClear: { value: false }, uFilm: { value: 0 }, uReel: { value: 0 }, uCoarse: { value: 1 } }, grade = /* glsl */`
+      varying vec2 vUv; uniform sampler2D tHdr, tGlow; uniform float uHue, uSeed, uAspect, uGain, uEdges, uFade, uGrain; uniform int uStyle; uniform bool uGraded;
       float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
       // A strong glow is held back, so a bright logo keeps its colour and its gaps on the beat.
       vec3 pic(vec2 uv) { vec3 g = texture2D(tGlow, uv).rgb; return texture2D(tHdr, uv).rgb + g / (1.0 + 1.6 * max(g.r, max(g.g, g.b))); }
-      // How much of the picture shows while it fades in. Every style ends at exactly 0 and 1.
+      ${GRADE}
+      // How much of the picture shows while it fades in. Every style ends at exactly 0 and 1. With a filter that waits until the filter is done, because black has to stay black.
+      float seen = 1.0;
+      vec3 shown(vec3 c, float k) { if (uGraded) { seen = k; return c; } return c * k; }
       vec3 faded(vec2 uv) {
         vec2 p = (uv - 0.5) * vec2(max(uAspect, 1.0), max(1.0 / uAspect, 1.0)); float f = uFade, far = 0.5 * length(vec2(max(uAspect, 1.0), max(1.0 / uAspect, 1.0))), show = f;
-        if (uStyle == 6) { vec3 s = vec3(0.0); for (int i = 0; i < 40; i++) { float a = float(i) * 2.4, r = (1.0 - f) * 0.09 * sqrt(float(i) / 40.0); s += pic(uv + r * vec2(cos(a) / uAspect, sin(a))); } return s / 40.0 * smoothstep(0.0, 0.6, f); }
-        if (uStyle == 7) { float n = mix(6.0, 180.0, f * f); vec2 g = vec2(n * uAspect, n); return pic((floor(uv * g) + 0.5) / g) * smoothstep(0.0, 0.4, f); }
+        if (uStyle == 6) { vec3 s = vec3(0.0); for (int i = 0; i < 40; i++) { float a = float(i) * 2.4, r = (1.0 - f) * 0.09 * sqrt(float(i) / 40.0); s += pic(uv + r * vec2(cos(a) / uAspect, sin(a))); } return shown(s / 40.0, smoothstep(0.0, 0.6, f)); }
+        if (uStyle == 7) { float n = mix(6.0, 180.0, f * f); vec2 g = vec2(n * uAspect, n); return shown(pic((floor(uv * g) + 0.5) / g), smoothstep(0.0, 0.4, f)); }
         if (uStyle == 1) show = smoothstep(0.0, 0.12, f * (far + 0.12) - length(p));
         else if (uStyle == 2) { vec2 g = p * 7.0, i = floor(g); show = 0.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 k = i + vec2(x, y); show = max(show, smoothstep(0.0, 0.25, max(0.0, f * 1.6 - 0.6 * hash(k)) * 1.6 - length(k + 0.5 - g))); } }
         else if (uStyle == 3) show = smoothstep(0.0, 0.05, f * (far + 0.30) - length(p) - 0.25 * noise(p * 6.0 + 3.0) + 0.0);
@@ -102,7 +109,7 @@ export class Engine {
         #else
         else if (uStyle == 5) show = step(hash(floor(gl_FragCoord.xy / 2.0)) * 0.999, f - 0.0005);
         #endif
-        return pic(uv) * show;
+        return shown(pic(uv), show);
       }
       vec3 finished(vec2 uv) {
         vec3 c = max(uFade >= 1.0 ? pic(uv) : uFade <= 0.0 ? vec3(0.0) : faded(uv), 0.0) * uGain;
@@ -113,6 +120,7 @@ export class Engine {
         // Leaves logo colours alone and rolls off only the highlights, desaturating towards white.
         float m = max(c.r, max(c.g, c.b));
         if (m > 0.8) { float t = 0.8 + 0.2 * (1.0 - exp(-(m - 0.8) / 0.8)); c = mix(c * t / m, vec3(t), 0.35 * (1.0 - exp(-(m - 0.8) * 0.4))); }
+        if (uGraded) c = uFade <= 0.0 ? vec3(0.0) : graded(c) * seen;
         vec2 v = (uv - 0.5) * vec2(min(uAspect, 1.0), min(1.0 / uAspect, 1.0));
         return c * (1.0 - 1.1 * uEdges * smoothstep(0.35, 0.85, length(v) * 1.2));
       }
@@ -120,12 +128,14 @@ export class Engine {
       ${measure('vec3 c = min(finished(uv), 1.0);')}
       #else
       ${luma}
+      ${GRAIN}
       uniform sampler2D tGuard, tLast;
       void main() {
         vec3 c = finished(vUv); vec2 kept = texture2D(tGuard, vUv).rg;          // by the flash guard: of the last picture, and of too much red
         c = mix(c, vec3(luma(c)), 0.5 * kept.y);
         if (kept.x > 0.0) { vec3 o = texture2D(tLast, vUv).rgb; c = mix(c, mix(o / 12.92, pow((o + 0.055) / 1.055, vec3(2.4)), step(0.04045, o)), kept.x); }
         c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+        if (uFilm > 0.0) c = grained(c, gl_FragCoord.xy, 1.0 - kept.x);          // what was held back has its grain already
         // One least-significant bit of noise stops dark gradients from banding in H.264.
         c += (fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 160.0 * uGrain;
         gl_FragColor = vec4(c, 1.0);
@@ -265,6 +275,9 @@ export class Engine {
     if (WARPS.some(on) || p.tiles > 1 || isMoving(mods.tiles)) passes.push(fx.warp);
     if (p.time && on('timeAmount')) passes.push(fx.keep, fx.past);
     if (on('trails')) passes.push(fx.smear);
+    if (p.whole && on('wholeAmount')) passes.push(...fx.needsOver(p.whole));
+    if (p.transition) passes.push(fx.cross);
+    if ((p.textStyle || p.textWrap) && this.extras.text?.lines) passes.push(fx.styled);
     passes.push(fx.blend, p.logoBlend ? fx.logoMix : fx.logo);
     for (const { material } of passes) if (material && !built.has(material)) { built.add(material); jobs.push(this.build(material)); }
     return jobs.length ? Promise.all(jobs) : null;
@@ -282,7 +295,13 @@ export class Engine {
     }
     if (this.waiting && !this.exact) return this.before;
     if (this.colours) this.paint();
-    if (this.wish) { if (this.out) this.effects.startDissolve(this.wish, this.out.texture, this.glow); this.wish = 0; }
+    if (this.wish < 0) this.effects.dissolve = this.wish = 0;
+    if (this.wish) {
+      const { dry } = this.effects;
+      if (this.out && values.transition && dry && this.glow !== this.dark) this.glow = this.bloom.render(this.renderer, dry);          // the glow of words that stand still must not travel along
+      if (this.out) this.effects.startDissolve(this.wish, this.out.texture, this.glow, values.transition, this.led);
+      this.wish = 0;
+    }
     this.before ??= { values: {} };
     Object.assign(this.before.values, values);
     this.before.mods = mods;
@@ -306,7 +325,8 @@ export class Engine {
 
   /** Back to time zero, so that an offline render always starts the same way. */
   reset() {
-    this.time = this.spin = this.frame = this.punch = this.hueTurn = this.hits = this.step = this.wish = 0;
+    this.time = this.spin = this.frame = this.punch = this.hueTurn = this.hits = this.step = this.wish = this.reel = 0;
+    this.along = undefined;
     this.motion.reset();
     this.ages.value.set(9, 9, 9, 9);
     this.text.reset();
@@ -386,27 +406,29 @@ export class Engine {
       out = fx.mix(out, over, live.layerBlend, live.layerOpacity);
     }
 
-    const { text } = this.extras, words = this.text.update(dt, hit, text, live.textLine, this.palette) && live.textOpacity > 0;
+    const { text } = this.extras, words = this.text.update(dt, hit, text, live.textLine, this.palette, { style: live.textStyle, most: Math.min(live.textWrap, WRAPS.length - 1) + 1, size: live.textSize }) && live.textOpacity > 0;
     const drawLogo = () => { if (!logoShown && live.logoOpacity > 0) { if (live.logoBlend) out = fx.draw(fx.logoMix, fx.other(out), { tIn: out.texture, uKind: live.logoBlend }); else fx.draw(fx.logo, out = fx.flat(out), { uShadow: live.logoShadow }); } logoShown = true; };
-    const drawText = () => fx.draw(fx.words, out = fx.flat(out), { tText: this.text.texture, uAlpha: live.textOpacity, uSize: live.textSize * (1 + 0.04 * u.uKick.value), uTurn: THREE.MathUtils.degToRad(live.textRotation), uAt: fx.words.material.uniforms.uAt.value.set(live.textX, live.textY) });
+    const drawText = () => fx.draw(this.text.plain ? fx.words : fx.styled, out = fx.flat(out), { tText: this.text.texture, uAlpha: live.textOpacity, uSize: live.textSize * (1 + 0.04 * u.uKick.value), uTurn: THREE.MathUtils.degToRad(live.textRotation), uAt: fx.words.material.uniforms.uAt.value.set(live.textX, live.textY), ...this.text.look });
     if (this.extras.logoClean === false) drawLogo();         // through the effects, or on top of them
     out = this.marks.draw(out, false);
     if (words && !text.clean) drawText();
     out = fx.run(out, dt, live, hit);
     drawLogo();
+    if (live.whole && live.wholeAmount > 0) out = fx.runOver(out, live.whole, live.wholeAmount, dt);          // what has to be read stays above it
+    // A transition moves the pictures, and what lies above them stands still. So it has to know the last picture without that.
+    const moves = live.transition > 0, above = moves && (words || this.extras.marks?.length);
+    if (moves) out = fx.pass(out, dt, this.along);
+    if (above) fx.keepDry(out); else fx.dry = null;                            // one from earlier would bring back a look that is long gone
     out = this.marks.draw(out, true);
-
-    if (fx.dissolve > 0) {
-      fx.dissolve = Math.max(0, fx.dissolve - dt);
-      const k = 1 - fx.dissolve / fx.dissolveLength;
-      out = fx.mix(out, fx.frozen, 4, 1 - k * k * (3 - 2 * k));
-    }
+    if (!moves) out = fx.pass(out, dt, this.along);
+    // White gives bloom far more light than any colour does, so white logos get less of it.
+    const shine = () => { this.bloom.strength = live.bloom * (1 - 0.6 * this.logo.lightness ** 2) * (0.55 + 0.5 * u.uKick.value); this.glow = live.bloom > 0.001 ? this.bloom.render(this.renderer, out) : this.dark; };
+    // Words that were given a shadow, an outline or a box have to be read above all, and their own glow would lie over just that.
+    const crisp = words && text.clean && this.text.sharp;
+    if (crisp) shine();
     if (words && text.clean) drawText();
     this.out = out;
-
-    // White gives bloom far more light than any colour does, so white logos get less of it.
-    this.bloom.strength = live.bloom * (1 - 0.6 * this.logo.lightness ** 2) * (0.55 + 0.5 * u.uKick.value);
-    this.glow = live.bloom > 0.001 ? this.bloom.render(this.renderer, out) : this.dark;
+    if (!crisp) shine();
     this.hueTurn += dt * live.hueDrift * 0.6;
     if (!live.hueDrift) this.hueTurn = 0;
     const g = this.gradePass.material.uniforms;
@@ -420,6 +442,14 @@ export class Engine {
     g.uEdges.value = live.vignette;
     g.uFade.value = this.poster ? 1 : live.fade;
     g.uStyle.value = live.fadeStyle;
+    const filter = live.filter < FILTERS.length && live.filterAmount > 0 ? live.filter : 0;          // a later version may have more of them
+    g.uGraded.value = filter > 0 || live.saturation !== 1 || live.contrast !== 1 || live.warmth !== 0;
+    g.uFilter.value = filter; g.uMix.value = live.filterAmount; g.uSat.value = live.saturation; g.uContrast.value = live.contrast; g.uWarm.value = live.warmth; g.uClear.value = this.overlay;
+    if (filter === DUOTONE) this.inks(g.uInks.value);
+    // Film has 24 pictures a second, whatever the video has, and its grain belongs to the frame: a second render repeats it.
+    const size = short / 1080;
+    this.reel += dt;
+    g.uReel.value = Math.floor(this.reel * 24 + 1e-3) % 1024; g.uCoarse.value = Math.max(1, size); g.uFilm.value = live.filmGrain * Math.min(1, 0.35 + 0.65 * size);
     const { guard } = this, watched = guard && (base.flashGuard > 0 || this.exact || this.watching);       // a video is always looked at, even if nothing is held back
     if (watched) guard.before(dt, base.flashGuard > 0, hit, (target) => { this.renderer.setRenderTarget(target); this.measurePass.render(this.renderer); });
     g.tGuard.value = watched ? guard.texture : this.free;
@@ -429,10 +459,30 @@ export class Engine {
     if (watched) guard.after(dt);
   }
 
+  /** Three inks for Duotone: the darkest, the middle and the lightest colour of the palette, far enough apart to tell things from each other. */
+  inks(out) {
+    const light = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2], all = this.palette.map((c) => c.clone().convertLinearToSRGB().toArray()).sort((a, b) => light(a) - light(b));
+    const dark = all[0].map((v) => v * Math.min(1, 0.11 / Math.max(0.001, light(all[0])))), k = Math.max(0, (0.86 - light(all[4])) / Math.max(0.001, 1 - light(all[4]))), bright = all[4].map((v) => v + (1 - v) * k);
+    const vivid = all.slice(1, 4).sort((a, b) => Math.max(...b) - Math.min(...b) - Math.max(...a) + Math.min(...a))[0], lift = Math.min(1.6, Math.max(0.5, 0.42 / Math.max(0.05, light(vivid)))), middle = vivid.map((v) => Math.min(1, v * lift));
+    [dark, middle, bright].forEach((c, i) => out[i].set(...c));
+  }
+
+  /** Draws one picture as things are set now, without time passing and without showing it: what a transition comes from, when somebody jumps into the middle of it. */
+  glimpse(mods) {
+    if (!this.exact && this.prepare(this.values, mods)) return;              // not ready yet, and the picture must not stop for it
+    const { guard, exact, last } = this;
+    this.guard = null; this.exact = true;
+    this.wish = this.effects.dissolve = 0;
+    this.effects.fresh = true;
+    this.render(0, mods);
+    Object.assign(this, { guard, exact, last });
+  }
+
   empty(target) { const r = this.renderer; r.setRenderTarget(target); r.setClearColor(0x000000, 1); r.clear(); return target; }
 
-  /** The next change of scene glides instead of cutting. */
-  dissolve(seconds) { this.wish = seconds; }
+  /** The next change of scene glides instead of cutting. Where a song leads, `along` says how far it is into the part, so that every moment of the song always looks the same.
+      Without any seconds it cuts, and ends what is still running. */
+  dissolve(seconds, bySong = false) { this.wish = seconds || -1; this.led = bySong; }
 
   /** Shows the last picture, letterboxed if the shapes differ. */
   present(width, height) {

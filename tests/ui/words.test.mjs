@@ -5,6 +5,7 @@ import { clearBefore, fromFile, isTimed, lineAt, parseLines, setTime, stamp, unt
 import { rank, score } from '../../ui/src/find.js';
 import { PLACES, SIZE_WORDS, TARGET_WORDS, WORDS } from '../../ui/src/synonyms.js';
 import { PALETTES } from '../../ui/src/palettes.js';
+import { FILTERS, TRANSITIONS } from '../../ui/src/finish.js';
 import { SIZES, TARGETS } from '../../ui/src/ratio.js';
 import { meant } from '../../ui/src/dom.js';
 import { Listener } from '../../ui/src/listener.js';
@@ -57,7 +58,7 @@ test('every word for Find belongs to something that is there', async () => {
   const list = async (path, name) => [...(await source(`ui/src/${path}`)).match(new RegExp(`const ${name} = \\[([^\\]]*)`))[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
   const there = {
     control: Object.keys(byId), scene: byId.scene.options, palette: PALETTES.map((p) => p.name), do: [...(await source('ui/src/commands.js')).matchAll(/\{ id: '(\w+)'/g)].map((m) => m[1]),
-    picture: [...await list('scenes/photo.js', 'PHOTO_MODES'), ...await list('scenes/photofx.js', 'MORE_MODES')], made: await list('logofx.js', 'MATERIALS'), moves: await list('logofx.js', 'MOTIONS'),
+    picture: [...await list('scenes/photo.js', 'PHOTO_MODES'), ...await list('scenes/photofx.js', 'MORE_MODES')], made: await list('logofx.js', 'MATERIALS'), moves: await list('logofx.js', 'MOTIONS'), filter: FILTERS, transition: TRANSITIONS,
   };
   for (const [kind, words] of Object.entries(WORDS)) for (const [name, said] of Object.entries(words)) { assert.ok(there[kind].includes(name), `${kind}: ${name}`); assert.ok(said.split(', ').every((p) => p && p === p.trim() && p === p.toLowerCase()), `${kind}: ${name}: ${said}`); }
   assert.deepEqual([Object.keys(TARGET_WORDS), Object.keys(SIZE_WORDS)], [TARGETS.map((t) => t.id), SIZES.map(([v]) => String(v))]);

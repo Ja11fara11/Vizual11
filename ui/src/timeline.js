@@ -1,11 +1,11 @@
-import { byId, defs, format, fromUnit, parse, toUnit, values } from './params.js';
+import { byId, choicesOf, defs, format, fromUnit, parse, reach, toUnit, values } from './params.js';
 import { send } from './bridge.js';
 import { h } from './dom.js';
 import { button, choice, field, iconButton, inside, link, openMenu, openPanel, segmented } from './controls.js';
 import { direct, energyCurve } from './director.js';
 import { partsOf, regrid } from './songmap.js';
 import { isTimed, parseLines, setTime } from './lyrics.js';
-import { findPreset } from './library.js';
+import { lookNamed } from './library.js';
 import { relative } from './looks.js';
 
 const RULER = 20, PARTS = 58, WAVE = 40, WORDS = 26, LANE = 54, GAP = 7;
@@ -14,10 +14,14 @@ const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStar
 const steps = (d) => d.type !== 'float';
 const FADES = [[0, 'Cut'], [0.4, 'Short fade'], [1, '1 second'], [2, '2 seconds'], [4, '4 seconds']];
 
+/** What may be the same in every part, as one value over the whole song: the first of each group always, the others once they were changed. */
+export const HOLDS = { colour: ['filter', 'filterAmount', 'saturation', 'contrast', 'warmth'], grain: ['filmGrain'], whole: ['whole', 'wholeAmount'] };
+const GOES_WITH = { filterAmount: 'filter', wholeAmount: 'whole' };
+
 /** The song along the bottom of the app: its bars, its parts with a look for each, timed words, and a curve for every automated control. */
 export function createTimeline(root, app, actions, { change, slot }) {
   const { looks, save, toast } = actions;
-  let view = [0, 1], drag = null, recording = false, wrote = new Set(), current = -1, chosen = -1, picked = new Set(), hover = null, seen = '', revision = 0, box = null, copied = null, ready = -1, built = '', whole = null;
+  let view = [0, 1], drag = null, recording = false, wrote = new Map(), current = -1, chosen = -1, picked = new Set(), hover = null, seen = '', revision = 0, box = null, copied = null, ready = -1, built = '', whole = null;
   let entry = null, entering = false, keeping = 0;                         // the part that shows: its cue, and what its look was when it came
   let known = '', live = false, apart = null;                             // `apart`: where the song stood when live music took over, until somebody goes back to it
   const held = new Map();                                                 // the controls under the hand, and where each was when it was taken
@@ -50,30 +54,39 @@ export function createTimeline(root, app, actions, { change, slot }) {
   // ------------------------------------------------------------ parts
   /** The look of a part as the engine needs it. Your colours stay unless the looks were asked for theirs. */
   function lookOf(cue) {
-    const set = parts(), look = cue.look.params ? cue.look : findPreset(cue.look.name);
+    const set = parts(), look = cue.look.params ? cue.look : lookNamed(cue.look.name);
     if (!look) return null;
     const palette = cue.own ? cue.look.palette : set.colours === 'looks' ? look.palette ?? set.base : set.base;
     return { ...look, palette: palette ?? undefined, extras: undefined };
   }
+  const told = new WeakSet();                                             // parts whose missing look was mentioned
+  /** Every part of every song that goes by this name. */
+  const called = (name) => Object.values(app.doc.cues ?? {}).flatMap((set) => set?.list ?? []).filter((c) => c.look?.name === name && !c.look.params);
   /** Its picture, once there is one. */
   const shots = new WeakMap();
   function shotOf(cue) {
-    const set = parts(), from = [actions.sourceKey('picture'), set.colours, set.base, actions.logoPalette()].join(), known = shots.get(cue.look);
+    const set = parts(), stays = heldNow(), from = [actions.sourceKey('picture'), set.colours, set.base, actions.logoPalette(), JSON.stringify(stays)].join(), known = shots.get(cue.look);
     if (known?.from === from) return known.canvas;
     const look = lookOf(cue), shot = { from, canvas: known?.canvas };
     if (!look) return null;
     shots.set(cue.look, shot);
-    actions.pictureOf({ ...look, palette: look.palette ?? set.base ?? actions.logoPalette() }).then((canvas) => { if (canvas) shot.canvas = canvas; else shots.delete(cue.look); revision++; });
+    actions.pictureOf({ ...look, params: { ...look.params, ...stays }, palette: look.palette ?? set.base ?? actions.logoPalette() }).then((canvas) => { if (canvas) shot.canvas = canvas; else shots.delete(cue.look); revision++; });
     return shot.canvas;
   }
   const indexAt = (t) => { const l = list(); let i = l.length ? 0 : -1; while (i + 1 < l.length && l[i + 1].t <= t + 0.004) i++; return i; };
   function enter(i, t, quiet) {
     keepNow();
+    const was = current;
     current = i;
-    const cue = list()[i], look = cue && lookOf(cue);
+    const cue = list()[i], look = cue && lookOf(cue), turns = values.transition > 0, late = cue ? t - cue.t : 0, base = (c) => (c.own ? null : parts().base ?? null);
+    if (cue && !look && !quiet && !told.has(cue)) { told.add(cue); toast(`${cue.label}: its look “${cue.look.name}” is no longer here. Right-click the part to choose another.`, 9000); }
     if (!look) return;
     entering = true;
-    looks.apply(look, { quiet, fade: t - cue.t > 0.4 ? 0 : cue.fade, always: true, glides: false, base: cue.own ? null : parts().base ?? null });
+    // A dissolve that somebody jumps into is left out. Other transitions show where things come from and go to, so the look before is drawn once more, as if it had been there.
+    const before = turns && i > 0 && late > 0.1 && late < cue.fade && was !== i - 1 && lookOf(list()[i - 1]);
+    if (before) { looks.apply(before, { quiet: true, glides: false, base: base(list()[i - 1]) }); const then = curves(cue.t - 0.01); delete then.presetSlot; change(then, true); actions.glimpse?.(); }
+    const alone = quiet && was < 0 && !before;                            // a video that begins here has nothing to come from
+    looks.apply(look, { quiet, fade: alone ? 0 : turns ? (late < cue.fade ? cue.fade : 0) : late > 0.4 ? 0 : cue.fade, always: true, glides: false, base: base(cue) });
     entering = false;
     const now = looks.compact();
     entry = quiet ? null : { cue, text: JSON.stringify(now.params) + JSON.stringify([now.mods, now.palette]), look: cue.look, own: cue.own };
@@ -90,6 +103,25 @@ export function createTimeline(root, app, actions, { change, slot }) {
     for (const [id, value] of Object.entries(lent())) if (!stays(id)) { delete lent()[id]; if (byId[id]) back[id] = Number(value); }
     if (Object.keys(back).length) { change(back); save(); }
   }
+  /** Where the curves stand at a moment, if that is not where the controls are. */
+  function curves(t) {
+    const next = {};
+    for (const lane of lanes()) {
+      if (!byId[lane.id] || held.has(lane.id)) continue;
+      const v = fromUnit(byId[lane.id], at(lane, t));
+      if (Math.abs(v - values[lane.id]) > 1e-4) next[lane.id] = v;
+    }
+    return next;
+  }
+  // One point holds a value over the whole song. No part changes it, and every part keeps its own for when it is taken off.
+  const holdOf = (id) => lanes().find((l) => l.id === id && l.points.length === 1);
+  const heldNow = () => Object.fromEntries(Object.values(HOLDS).flat().filter(holdOf).map((id) => [id, fromUnit(byId[id], holdOf(id).points[0][1])]));
+  function hold(ids, wanted) {
+    const now = ids.filter((id) => (GOES_WITH[id] ? values[GOES_WITH[id]] > 0 && wanted(GOES_WITH[id]) : wanted(id))).filter((id) => holdOf(id) || !timeline.has(id));
+    for (const id of now) { const u = toUnit(byId[id], values[id]), lane = holdOf(id); if (lane) lane.points[0][1] = u; else lanes().push({ id, points: [[0, u]] }); }
+    return now.filter((id) => !GOES_WITH[id]).map((id) => byId[id].name);
+  }
+  const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
   /** While live music plays, the song rests: it moves nothing and nothing changes it, until it is played, moved or worked on. */
   function rests(t) {
     const was = live;
@@ -123,13 +155,15 @@ export function createTimeline(root, app, actions, { change, slot }) {
     let pool = looks.pool(set.from);
     if (pool.length < 2) { set.from = 'presets'; pool = looks.pool('presets'); }
     remember('Cut to the song');
-    const mine = (old?.list ?? []).filter((c) => c.own), vary = (look) => { const full = look.params ? look : findPreset(look.name), next = relative({ ...full, palette: full.palette ?? actions.palette() }, 0.4); return { ...next, name: full.name, palette: set.colours === 'looks' && full.palette ? next.palette : undefined }; };
+    const mine = (old?.list ?? []).filter((c) => c.own), vary = (look) => { const full = look.params ? look : lookNamed(look.name) ?? { name: look.name, params: {} }, next = relative({ ...full, palette: full.palette ?? actions.palette() }, 0.4); return { ...next, name: full.name, palette: set.colours === 'looks' && full.palette ? next.palette : undefined }; };
     const cues = direct(partsOf(app.map, set.pace), pool, { seed: set.seed * 7919 + Math.round(length() * 10), relative: vary });
     set.list = cues.map((c) => {
       const own = mine.find((m) => Math.abs(m.t - c.t) < 2.2 * (240 / app.map.bpm) && !m.used);
       if (own) { own.used = true; return { t: c.t, label: c.label, fade: own.fade, look: own.look, own: true }; }
       return { t: c.t, label: c.label, fade: c.fade, look: c.varied ? { name: c.look.name, params: c.look.params, mods: c.look.mods, palette: c.look.palette } : { name: c.look.name } };
     });
+    // The looks of the parts would take away what somebody chose for the whole picture. What only came with a preset goes with it.
+    const stays = old ? [] : Object.values(HOLDS).flatMap((ids) => hold(ids, looks.byHand));
     (app.doc.cues ??= {})[song()] = set;
     const write = (id, points) => { const all = lanes(), at = all.findIndex((l) => l.id === id); if (at >= 0 && all[at].by !== 'song') return; const lane = { id, by: 'song', points }; if (at >= 0) all[at] = lane; else all.push(lane); };
     write('energy', energyCurve(cues));
@@ -139,14 +173,17 @@ export function createTimeline(root, app, actions, { change, slot }) {
     app.doc.timeline = true;
     changed(true);
     app.song.enter();
-    toast(old ? `Cut again: ${set.list.length} parts.` : `${set.list.length} parts. Go to one and change anything: the part remembers it.`, 6000, { text: 'Undo', run: actions.undo });
+    toast(old ? `Cut again: ${set.list.length} parts.` : stays.length ? `${set.list.length} parts. Your ${listed(stays)} ${stays.length > 1 ? 'stay' : 'stays'} in all of them.` : `${set.list.length} parts. Go to one and change anything: the part remembers it.`, 6000, { text: 'Undo', run: actions.undo });
   }
   function clearParts() {
     remember('Remove all parts');
     delete app.doc.cues[song()];
     const all = lanes();
-    for (let i = all.length - 1; i >= 0; i--) if (all[i].by === 'song') all.splice(i, 1);
+    // Without parts, what was held for all of them is simply how the control stands.
+    const stay = heldNow();
+    for (let i = all.length - 1; i >= 0; i--) if (all[i].by === 'song' || all[i].id in stay) all.splice(i, 1);
     letGo(timeline.has);
+    change(stay);
     chosen = -1;
     forget();
     changed(true);
@@ -176,6 +213,7 @@ export function createTimeline(root, app, actions, { change, slot }) {
     if (!cue) return;
     openMenu(e, [
       ['Choose a look…', () => { goTo(i); actions.browse('presets'); }], ['Another look', () => anotherLook(i)], i > 0 && ['Same look as the part before', () => { remember('Same look'); cue.look = structuredClone(list()[i - 1].look); cue.own = list()[i - 1].own; changed(); if (current === i) app.song.enter(); }],
+      i > 0 && ['Transition…', () => openMenu(e, choicesOf(byId.transition).map(([n, name]) => [name, () => { looks.remember('Transition', { with: ['look', 'song'] }); if (!(cue.fade > 0)) cue.fade = 1; actions.setParam('transition', n); changed(); actions.refresh(); }, { on: Math.round(values.transition) === n }]), 'How looks go over, in every part')],
       ['Begins with…', () => openMenu(e, FADES.map(([s, name]) => [name, () => { remember('Fade'); cue.fade = s; changed(); }, { on: Math.abs(cue.fade - s) < 0.01 }]), 'How this part begins')],
       ['Split at the playhead', () => splitAt(app.position)], i > 0 && ['Join with the part before', () => removePart(i), { hint: 'Delete' }]], cue.label);
   }
@@ -187,9 +225,11 @@ export function createTimeline(root, app, actions, { change, slot }) {
     openPanel(e, [
       field('Pace', segmented('Pace', [['calm', 'Calm'], ['balanced', 'Balanced'], ['fast', 'Fast']], () => parts()?.pace, (v) => again({ pace: v }))),
       field('Looks from', choice('Looks from', [['presets', 'All presets'], app.doc.media && ['picture', 'Looks for my picture'], ['favourites', 'Favourites'], ...actions.folders().map((f) => [`folder:${f}`, f])].filter(Boolean), set.from, (v) => again({ from: v }))),
+      field('Transition', choice('Transition', choicesOf(byId.transition), Math.round(values.transition), (v) => { looks.remember('Transition', { id: 'transition' }); actions.setParam('transition', Number(v)); })),
+      h('div.links', {}, link('Show it once', actions.showTransition, { title: 'Plays it in the picture above' })),
       field('Colours', segmented('Colours', [['mine', 'Mine'], ['looks', 'From the looks']], () => parts()?.colours, (v) => { remember('Colours of the parts'); parts().colours = v; changed(); app.song.enter(); })),
       h('div.links', {}, link('Cut again', () => again()), link('Remove all parts', () => { clearParts(); })),
-      h('p.note', {}, 'Parts you changed yourself keep their look.')], 'Cut to the song');
+      h('p.note', {}, 'Parts you changed yourself keep their look. Right-click a part to choose how long its transition takes.')], 'Cut to the song');
   }
 
   // ------------------------------------------------------------ the beat
@@ -243,7 +283,8 @@ export function createTimeline(root, app, actions, { change, slot }) {
   const tOf = (x) => clamp((view[0] + (x / canvas.clientWidth) * (view[1] - view[0])) * length(), 0, length());
   const words = () => (isTimed(app.doc.text.lines) ? parseLines(app.doc.text.lines).map((l, i) => ({ ...l, i })).filter((l) => l.t !== undefined).sort((a, b) => a.t - b.t) : []);
   function rows() { let y = RULER; const r = {}; r.parts = y; if (list().length) y += PARTS; r.wave = y; y += WAVE; r.words = y; if (words().length) y += WORDS; r.lanes = y; r.end = y + lanes().length * LANE; return r; }
-  const uOf = (y, i) => clamp(1 - (y - rows().lanes - i * LANE - 6) / (LANE - 12)), yOf = (u, i, r = rows()) => r.lanes + i * LANE + 6 + (1 - u) * (LANE - 12);
+  /** A lane shows the numbers that mean something, from its floor to its ceiling. */
+  const full = (i) => reach(byId[lanes()[i]?.id] ?? {}), uOf = (y, i) => clamp(1 - (y - rows().lanes - i * LANE - 6) / (LANE - 12)) * full(i), yOf = (u, i, r = rows()) => r.lanes + i * LANE + 6 + (1 - Math.min(1, u / full(i))) * (LANE - 12);
   /** What is under the pointer. */
   function hit(x, y) {
     const r = rows();
@@ -344,6 +385,8 @@ export function createTimeline(root, app, actions, { change, slot }) {
     get writing() { return recording && app.track.playing; },
     get parts() { return list(); }, get part() { return list()[current < 0 ? indexAt(app.position) : current]; }, get rests() { return apart !== null; },
     cutToSong, splitAt, options,
+    /** Is it a part of the song that brings a look now, and not a hand? */
+    get leading() { return entering; },
     has: (id) => !!song() && lanes().some((l) => l.id === id),
     /** A video that fades in and out is black at both ends. While the song rests there, the picture shows the look instead. */
     waits: () => !live && (app.position < 0.05 || app.position > length() - 0.2) && !held.has('fade') && timeline.has('fade'),
@@ -359,17 +402,40 @@ export function createTimeline(root, app, actions, { change, slot }) {
       const u = toUnit(byId[id], values[id]);
       if (timeline.writing) {
         if (!timeline.has(id)) { lend(id); lanes().push({ id, points: [[0, u]] }); timeline.refresh(); }
-        const lane = lanes().find((l) => l.id === id), last = wrote.has(id) ? lane.lastWrite ?? app.position : app.position;
+        // One pass of the hand ends when it lets go, or after half a second without a move: a MIDI knob never says that it was let go. What was there before the next move then stays.
+        const lane = lanes().find((l) => l.id === id), now = performance.now(), last = held.has(id) || now - (wrote.get(id) ?? -1e9) < 500 ? lane.lastWrite ?? app.position : app.position;
         mine(lane);
         lane.points = lane.points.filter((p) => p[0] <= last || p[0] > app.position);
         put(lane, app.position, u);
         Object.defineProperty(lane, 'lastWrite', { value: app.position, writable: true, configurable: true, enumerable: false });
-        wrote.add(id);
+        wrote.set(id, now);
         changed();
-      } else if (!app.track.playing) {
-        const lane = lanes().find((l) => l.id === id);
-        if (lane) { mine(lane); if (lane.points.length === 1) lane.points[0][1] = u; else put(lane, app.position, u); changed(); }
+      } else {
+        const lane = lanes().find((l) => l.id === id), one = lane?.points.length === 1;          // a value that holds over the whole song can be changed at any time
+        if (lane && (one || !app.track.playing)) { mine(lane); if (one) lane.points[0][1] = u; else put(lane, app.position, u); changed(); }
       }
+    },
+    /** Does one value of this group hold over the whole song? */
+    holds: (ids) => !!song() && ids.some(holdOf),
+    /** Uses these values, as they are now, in every part, or gives every part its own back. */
+    spread(ids) {
+      remember('The same in the whole song');
+      const names = hold(ids, (id) => id === ids[0] || Math.abs(values[id] - byId[id].default) > 1e-4);
+      changed(true); actions.refresh();
+      toast(names.length ? `${listed(names)} now ${names.length > 1 ? 'hold' : 'holds'} in the whole song.` : 'A curve already leads this over the song.', 5000, names.length ? { text: 'Undo', run: actions.undo } : undefined);
+    },
+    gather(ids) {
+      remember('Every part its own');
+      const all = lanes();
+      for (const lane of ids.map(holdOf).filter(Boolean)) all.splice(all.indexOf(lane), 1);
+      letGo(timeline.has);
+      app.song.enter();
+      changed(true); actions.refresh();
+    },
+    /** The look beside the one that shows, as it is in the song. */
+    beside() {
+      const l = list(), i = l.length ? indexAt(app.position) : -1, cue = l[i - 1] ?? l[i + 1], look = cue && lookOf(cue);
+      return look && { ...look, params: { ...look.params, ...Object.fromEntries(lanes().filter((x) => byId[x.id]).map((x) => [x.id, values[x.id]])) } };
     },
     /** Something about the look was changed by hand. */
     touched() {
@@ -378,6 +444,10 @@ export function createTimeline(root, app, actions, { change, slot }) {
       keeping = setTimeout(keepNow, 400);
     },
     hold(id, down) { if (down) held.set(id, values[id]); else { held.delete(id); wrote.delete(id); } },
+    /** A preset got another name: its parts go along. */
+    renamed(from, to) { const mine = called(from); for (const c of mine) c.look = { ...c.look, name: to }; if (mine.length) changed(); },
+    /** A preset goes away: the parts that use it keep its look as their own. */
+    kept(p) { const mine = called(p.name), { name, params, mods, palette } = structuredClone({ ...p, thumb: undefined }); for (const c of mine) c.look = { name, params: { ...params }, mods: { ...mods }, palette }; if (mine.length) changed(); return mine.length; },
     /** The next apply() starts from nothing, as at the beginning of a video. */
     restart() { keepNow(); forget(); live = false; },
     /** A project was opened. No curve leads yet, whatever one was doing when it was closed. */
@@ -389,16 +459,12 @@ export function createTimeline(root, app, actions, { change, slot }) {
       if (!quiet) { if (rests(t)) return; letGo(timeline.has); }
       const i = indexAt(t);
       if (i !== current && i >= 0) enter(i, t, quiet);
+      actions.along?.(i > 0 && list()[i].fade > 0 ? t - list()[i].t : list().length ? Infinity : undefined);          // how far a transition is, by the song
       const soon = list()[i + 1];
       if (!quiet && soon && soon.t - t < 4 && ready !== i + 1) { ready = i + 1; const look = lookOf(soon); if (look) looks.prepare(look); }
-      const next = {};
-      for (const lane of lanes()) {
-        if (!byId[lane.id]) continue;
-        if (!quiet) lend(lane.id);
-        if (held.has(lane.id)) continue;
-        const v = live && !quiet && lane.id === 'fade' ? 1 : fromUnit(byId[lane.id], at(lane, t));
-        if (Math.abs(v - values[lane.id]) > 1e-4) next[lane.id] = v;
-      }
+      if (!quiet) for (const { id } of lanes()) if (byId[id]) lend(id);
+      const next = curves(t);
+      if (live && !quiet && timeline.has('fade') && !held.has('fade')) { if (values.fade < 1) next.fade = 1; else delete next.fade; }
       if ('presetSlot' in next) { change({ presetSlot: next.presetSlot }, quiet); slot(next.presetSlot, quiet); delete next.presetSlot; return timeline.apply(t, quiet); }
       if (Object.keys(next).length) change(next, quiet);
     },
@@ -452,7 +518,7 @@ export function createTimeline(root, app, actions, { change, slot }) {
         const shot = shotOf(c);
         if (shot) for (let x = x0; x < x1; x += high * 16 / 9) g.drawImage(shot, x, y, high * 16 / 9, high);
         const shade = g.createLinearGradient(0, y, 0, y + high); shade.addColorStop(0, '#0000'); shade.addColorStop(1, '#000c'); g.fillStyle = shade; g.fillRect(x0, y, wide, high);
-        if (wide > 34) { g.fillStyle = '#fff'; g.font = `600 ${font}`; g.fillText(c.label, x0 + 7, y + high - 10, wide - 12); g.font = font; if (c.own && wide > 60) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x1 - 8, y + high - 10, 2.5, 0, 7); g.fill(); } }
+        if (wide > 34) { g.fillStyle = '#fff'; g.font = `600 ${font}`; g.fillText(c.look.params || lookNamed(c.look.name) ? c.label : `${c.label}: look is missing`, x0 + 7, y + high - 10, wide - 12); g.font = font; if (c.own && wide > 60) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x1 - 8, y + high - 10, 2.5, 0, 7); g.fill(); } }
         g.restore();
         if (i === chosen || i === current) { g.strokeStyle = i === chosen ? '#f2f2ee' : accent; g.lineWidth = 2; g.beginPath(); g.roundRect(x0 + 1, y + 1, wide - 2, high - 2, 4); g.stroke(); }
       });

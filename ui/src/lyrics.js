@@ -1,5 +1,5 @@
 /** Words with times. A line may begin with its moment in the song, like [01:23.45], as in every .lrc file; the text itself is the only place where times are kept. */
-const STAMP = /^\s*\[(\d+):(\d{1,2}(?:[.:]\d{1,3})?)\]\s?/, MOST = 512, LONGEST = 64;
+const STAMP = /^\s*\[(\d+):(\d{1,2}(?:[.:]\d{1,3})?)\]\s?/, MOST = 512;
 const seconds = (m, s) => Number(m) * 60 + Number(s.replace(':', '.'));
 export const stamp = (t) => { const c = Math.max(0, Math.round(t * 100)); return `[${String(Math.floor(c / 6000)).padStart(2, '0')}:${String(Math.floor(c / 100) % 60).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}]`; };
 
@@ -10,7 +10,7 @@ export function parseLines(source) {
   if (!out) {
     out = [];
     source.split('\n').forEach((raw, row) => {
-      const m = raw.match(STAMP), text = (m ? raw.slice(m[0].length) : raw).trim().slice(0, LONGEST);
+      const m = raw.match(STAMP), text = (m ? raw.slice(m[0].length) : raw).trim();
       if ((text || m) && out.length < MOST) out.push({ text, row, ...(m && { t: seconds(m[1], m[2]) }) });
     });
     if (known.size > 20) known.clear();

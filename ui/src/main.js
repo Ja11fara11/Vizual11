@@ -3,7 +3,7 @@ import { Engine } from './engine.js';
 import { Capture } from './capture.js';
 import { buildLogo, fromFile } from './logo.js';
 import { audio, clock, fromMessage, tempoOf } from './audio.js';
-import { KNOBS, SCENES, byId, defs, format, parse, values } from './params.js';
+import { KNOBS, SCENES, byId, choicesOf, defs, format, parse, values } from './params.js';
 import { api, connect, frameChannel, native, on, role, send, uploadSong } from './bridge.js';
 import { RATIOS, SIZES, TARGETS, nearestRatio, parseRatio } from './ratio.js';
 import { createVideo } from './video.js';
@@ -26,7 +26,7 @@ import { PHOTO_MODES } from './scenes/photo.js';
 import { MATERIALS, MOTIONS } from './logofx.js';
 import { SCENE_INFO, logoIn } from './scenes/index.js';
 import { PALETTES } from './palettes.js';
-import { emptyText, linesOf } from './text.js';
+import { emptyText, lineOn, linesOf } from './text.js';
 import { EXAMPLES } from './scenes/custom.js';
 import { PRESETS } from './presets.js';
 import { allPresets, changeLibrary, findPreset, folders, isFactory, keepPreset, library, ownPreset, presetInSlot, readLibrary } from './library.js';
@@ -109,6 +109,7 @@ async function loadDocument() {
   savedText = text;
   const stored = JSON.parse(text) ?? {}, base = emptyDoc();
   const old = JSON.stringify([app.doc.logo, app.doc.ink]);
+  app.dealt = undefined;
   app.doc = { ...base, ...stored, text: { ...base.text, ...stored.text }, export: { ...base.export, ...stored.export }, instruments: { ...base.instruments, ...stored.instruments } };
   if (stored.export?.vertical) { app.doc.export.ratio = '9:16'; delete app.doc.export.vertical; }     // saved by 0.1
   if (JSON.stringify([app.doc.logo, app.doc.ink]) !== old) await applyLogo();
@@ -183,7 +184,7 @@ function setParam(id, value) {
 }
 
 const looks = createLooks(app, {
-  change, dissolve: (s) => engine.dissolve(s), prepare: (p, mods) => engine.prepare(p, mods),
+  change, dissolve: (s) => engine.dissolve(s, !!timeline?.leading), prepare: (p, mods) => engine.prepare(p, mods),
   async logo() { await applyLogo(); applyPalette(); },
   document(quiet) { applyPalette(); applyExtras(); if (quiet) return; save(); if (!looks.byItself) timeline?.touched(); panel?.refresh(true); browser?.draw(); },
 });
@@ -201,12 +202,24 @@ const midi = createMidi({
   run(kind, id) { if (kind === 'preset') { const p = findPreset(id); if (p) looks.load(p); } else if (kind === 'scene') actions.goScene(Number(id)); else commands.run(id); },
 });
 
+/** Effects by number for the whole picture, and how much of each there is. */
+const NUMBERED = { filter: 'filterAmount', whole: 'wholeAmount' };
 const showsPicture = () => values.scene === 4 || values.layer === 5;
 const actions = {
   save, setParam, applyPalette, loadLogo, layout, toast, touched, looks, midi, folders, engine, factory: PRESETS,
   get video() { return video; }, stems,
   get timeline() { return timeline; },
   get find() { return find; },
+  /** For transitions: how far the song is into the part, and a look at the part before. */
+  along(t) { engine.along = t; },
+  glimpse() { engine.glimpse(stems.mods()); },
+  /** Plays the transition once in the preview: from the part beside this one, or from any other look. */
+  async showTransition() {
+    const stop = () => app.exporting.state !== 'idle' || video.going;
+    if (stop()) return toast('Not while a video is being made.', 2500);
+    const other = timeline?.beside() ?? PRESETS.find((p) => p.name === (values.scene === 1 ? 'Stained Glass' : 'Slow Orbit'));
+    await looks.rehearse(other, () => actions.glimpse(), stop);
+  },
   refresh: (gently) => panel?.refresh(gently),
   goPage: (page) => panel.goPage(page),
   menu: (e, target) => panel.controls.targetMenu(e, target),
@@ -336,9 +349,13 @@ const actions = {
   /** From the gallery. A new effect starts from its own best amounts, but keeps what is around it. */
   /** For scenes without a logo in them: a second scene brings it. */
   logoOnTop() { looks.remember('Logo on top', { big: true }); change({ layer: SCENES.indexOf('Minimal Emblem') + 1, layerMode: 1, layerOpacity: 1, layerBlend: 1 }); app.edited = true; panel.refresh(); },
+  /** The next or the previous one of a list with names. */
+  stepNamed(id, by) { const all = choicesOf(byId[id]).map(([n]) => n), at = Math.max(0, all.indexOf(Math.round(values[id]))); actions.useEffect(id, all[(at + by + all.length) % all.length]); browser?.draw(); toast(format(byId[id], values[id]), 1200); },
+  showsPicture,
   useEffect(kind, index) {
-    looks.remember('Effect', { big: true });
+    looks.remember(NUMBERED[kind] ? byId[kind].name : 'Effect', { big: true, with: timeline?.has(kind) || timeline?.writing ? ['look', 'song'] : ['look'] });
     if (kind === 'picture2') change({ picture2: index + 1 });
+    else if (NUMBERED[kind]) { const next = { [kind]: index }, much = NUMBERED[kind]; if (index && values[much] < 0.1) next[much] = byId[much].default; change(next); for (const id in next) timeline?.touch(id); }
     else if (kind === 'picture') { const next = { picture: index + 1 }; if (!showsPicture()) Object.assign(next, { scene: 4, logoOpacity: 0 }); if (index && values.intensity < 0.3) next.intensity = 0.7; change(next); }
     else { const next = { [kind]: index }; if (index && values.logoOpacity < 0.3) next.logoOpacity = 1; if (index && values[`${kind}Amount`] < 0.1) next[`${kind}Amount`] = byId[`${kind}Amount`].default; change(next); }
     touched(); panel.refresh(); save();
@@ -412,7 +429,7 @@ const actions = {
       if (to && app.track.name) send('seek', { to: to.t + 0.01 });
       return;
     }
-    const t = app.doc.text, n = linesOf(t).length, from = values.textLine || t.on, next = Math.max(0, Math.min(n, from + by));
+    const t = app.doc.text, n = linesOf(t).length, from = values.textLine || lineOn(t), next = Math.max(0, Math.min(n, from + by));
     if (timeline.writing || values.textLine) setParam('textLine', next);          // timing lyrics to the song
     else { t.on = next; actions.extrasChanged(); }
   },
@@ -501,6 +518,9 @@ function findable() {
     ...allPresets().map((p) => ({ key: `preset:${p.name}`, name: p.name, words: SCENES[p.params.scene ?? 0], kind: 'Preset', target: `preset:${p.name}`, run: () => looks.load(p) })),
     ...SCENES.flatMap((name, i) => [{ key: `scene:${i}`, name, also: WORDS.scene[name], kind: 'Scene', target: `scene:${i}`, lift: 2, run: () => actions.goScene(i) }, ...(i === 4 ? [] : at(i).map((mode, m) => ({ key: `mode:${i}:${m}`, name: `${name}: ${mode}`, kind: 'Scene', run: () => { looks.remember(`${name}: ${mode}`, { big: true }); change({ scene: i, mode: m + 1 }); touched(); panel.refresh(); save(); } })))]),
     ...PHOTO_MODES.map((name, i) => ({ key: `picture:${i}`, name, also: WORDS.picture[name], kind: 'Picture effect', run: () => actions.useEffect('picture', i) })),
+    ...choicesOf(byId.whole).slice(1).map(([n, name]) => ({ key: `whole:${n}`, name: `${name} over everything`, also: `${WORDS.picture[name]}, over the whole picture, over the logo`, kind: 'Whole picture', run: () => actions.useEffect('whole', n) })),
+    ...choicesOf(byId.filter).slice(1).map(([n, name]) => ({ key: `filter:${n}`, name: `${name} filter`, lift: 1, also: `${name}, ${WORDS.filter[name]}`, kind: 'Filter', run: () => actions.useEffect('filter', n) })),
+    ...choicesOf(byId.transition).slice(1).map(([n, name]) => ({ key: `transition:${n}`, name: `${name} transition`, also: WORDS.transition[name], kind: 'Transition', run: () => { looks.remember('Transition'); setParam('transition', n); panel.refresh(); toast(`Looks go over with: ${name}.`, 4000); } })),
     ...MATERIALS.map((name, i) => i && { key: `made:${i}`, name: `Logo made of ${name.toLowerCase()}`, also: `${name}, ${WORDS.made[name]}`, kind: 'Logo effect', run: () => actions.useEffect('logoMaterial', i) }), ...MOTIONS.map((name, i) => i && { key: `moves:${i}`, name: `Logo: ${name}`, also: `${name}, ${WORDS.moves[name]}`, kind: 'Logo effect', run: () => actions.useEffect('logoMotion', i) }),
     ...PALETTES.map((p) => ({ key: `palette:${p.name}`, name: p.name, also: WORDS.palette[p.name], kind: 'Palette', words: 'colours palette', run: () => actions.setPalette(p.colours) })),
     ...defs.filter((d) => !['scene', 'picture', 'presetSlot'].includes(d.id)).map((d) => ({ key: `control:${d.id}`, name: d.name, also: WORDS.control[d.id], kind: `Control, ${tabOf(d)}`, target: `param:${d.id}`, lift: 1, run: () => panel.reveal(d.id) })),
@@ -515,7 +535,7 @@ function setBySaying(text) {
     for (const d of defs) {
       const own = plain(d.name).split(' '), called = name.every((w) => own.some((x) => x.startsWith(w))) || WORDS.control[d.id]?.split(', ').includes(name.join(' '));
       if (['scene', 'picture', 'presetSlot'].includes(d.id) || !called) continue;
-      if (d.type !== 'choice' && !/^[-−]?[\d.,]+ ?(%|°|k|khz|hz|ms|db)?$|^off$/.test(rest)) continue;
+      if (d.type !== 'choice' && !(d.names && /^[a-z]/.test(rest)) && !/^[-−]?[\d.,]+ ?(%|°|k|khz|hz|ms|db)?$|^off$/.test(rest)) continue;
       const v = parse(d, rest);
       if (v !== null && !out.some((x) => x.key === `control:${d.id}`)) out.push({ key: `control:${d.id}`, name: `${d.name} → ${format(d, v)}`, kind: 'Set', run: () => { looks.remember(d.name, { id: d.id }); setParam(d.id, v); panel.refresh(); toast(`${d.name} is ${format(d, v)}.`, 1800); } });
     }
@@ -593,10 +613,11 @@ function tick(now) {
   if (!isOutput && !video.going) { midi.poll(); looks.tick(dt, browser?.asking); }
   if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip() && !songRests()) engine.photo.follow(app.position, app.track.playing, app.doc.media, engine.hits);
   else if (app.doc.media?.kind === 'video' && app.exporting.state !== 'rendering' && !(isOutput && app.doc.media.song && !songRests())) engine.photo.wander(app.doc.media, engine.hits);
+  engine.rests = !app.track.playing || songRests();
   engine.poster = !isOutput && !busy() && !app.track.playing && !(clock.host && clock.playing) && !!timeline?.waits();
   if (!busy() && !app.paused) {
     const draw = () => { engine.render(dt, stems.mods()); engine.present(canvas.width, canvas.height); };
-    if (app.doc.light || sendsSpout() || engine.waiting) draw(); else quality.frame([values.scene, values.mode, values.layer, values.time, values.logoMaterial, values.logoMotion].join(), passed * 1000, draw);
+    if (app.doc.light || sendsSpout() || engine.waiting) draw(); else quality.frame([values.scene, values.mode, values.layer, values.time, values.logoMaterial, values.logoMotion, values.whole].join(), passed * 1000, draw);
     if (sendsSpout() && native) sendSpout();
   }
   panel?.meters();

@@ -37,16 +37,16 @@ Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY), lyrics (LRC, SRT, VTT, TXT) 
 
 | Tab | |
 |---|---|
-| Look | 69 presets, 15 scenes and their modes, 46 effects for photos and clips (two at a time), 24 palettes |
-| Effects | Shake, zoom, sway and colour split on the kick; echo, stutter, rewind and freeze; trails, mirror, tiles, twist, lens, a second scene on top, fade from black |
+| Look | 77 presets, 15 scenes and their modes, 46 effects for photos and clips (two at a time), 24 palettes, 16 filters for the whole picture, saturation, contrast and warmth |
+| Effects | Shake, zoom, sway and colour split on the kick; echo, stutter, rewind and freeze; trails, mirror, tiles, twist, lens, a second scene on top, film grain, fade from black; 41 of the picture effects over any scene; seven transitions between looks |
 | Logo | The file, its colours and its place; 12 materials such as chrome, neon and fire; 16 motions such as melt, shatter and 3D turn; up to four more pictures beside it |
-| Text | Titles and lyrics, in any font on your computer |
+| Text | Titles and lyrics, in any font on your computer; with a shadow, an outline or a box, and long lines in up to four rows |
 | Sound | A microphone, a mixer or, on Windows, anything playing on the computer; separate instruments; what the visuals react to |
 | Export | Where the video goes, its shape and quality, stills, Flash Guard, and Spout for OBS or Resolume (Windows) |
 
 ## Everything else
 
-**Cut the video to the song** (app). One click finds the beat and the parts of the song, such as intro, build and drop, and gives each part a look of fitting strength. Change anything while a part plays, and that part keeps it. The timeline shows the parts, the lyrics, and a curve for every control that moves over the song. Drag the border between two parts, right-click a part for another look, or press *Write moves* and use the sliders while the song plays. Right-click a point to ease or hold, or a lane's name to copy its curve.
+**Cut the video to the song** (app). One click finds the beat and the parts of the song, such as intro, build and drop, and gives each part a look of fitting strength. Change anything while a part plays, and that part keeps it. The timeline shows the parts, the lyrics, and a curve for every control that moves over the song. Drag the border between two parts, right-click a part for another look, choose under *Options* how one look goes over into the next (dissolve, zoom, slide, wipe, iris, blur or glitch), or press *Write moves* and use the sliders while the song plays. Right-click a point to ease or hold, or a lane's name to copy its curve.
 
 **Instruments.** In the app, add the stems of your song under Sound; they are only listened to, never played. In a DAW, put Vizual11 on single tracks and choose what each one is. Kick, snare, hats, percussion, bass, vocals, lead and pads then each move something of their own.
 
@@ -56,6 +56,8 @@ Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY), lyrics (LRC, SRT, VTT, TXT) 
 
 **On the picture.** Drag the logo, the words and the extra pictures where you want them. The corners change the size, the handle above turns, and guides show the middle and what phone apps leave free.
 
+**Filters and effects over everything.** The gallery *Filters* shows what you see now through each of them, from Noir and Teal & Orange to Duotone, which takes its inks from your colours. Under *Effects*, *Over everything* puts a picture effect such as tape, halftone or rain over any scene, logo included. Words and extra pictures stay clear. In a see-through video, effects that would cover your footage stay off. In a song with parts, a filter belongs to the part you chose it in; *Use in the whole song* gives it to all of them, and *Each part its own* takes it back. What you set before cutting the song stays in every part.
+
 **Lyrics in time.** Type one line per row, choose *Tap along*, and press Space when a line begins. Or open an LRC, SRT, VTT or plain text file. The finished video shows every line at its moment, and in a DAW the words follow the transport.
 
 **Where the video goes.** YouTube, TikTok and Reels, an Instagram post, Spotify Canvas (a silent loop of 3 to 8 seconds), a GIF loop, or see-through (ProRes 4444, for a track above your own footage). *Also make* renders several shapes in one go. Or set it yourself: 16:9, 9:16, 1:1, 4:5, 21:9, 2:1, 4:3, 3:4 or any ratio up to 4:1, at 720p to 4K and 24, 30 or 60 fps. The long side ends at 4096 pixels, the limit of most H.264 hardware.
@@ -64,13 +66,13 @@ Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY), lyrics (LRC, SRT, VTT, TXT) 
 
 **Flash Guard** softens large flashes that come faster than three a second, which can trigger seizures in some people. The app also checks every finished video for them. Both follow the measure of [WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html). They are an aid, not a guarantee.
 
-**Your own looks.** In the preset browser you can save looks into folders, mark favourites and number them for MIDI program changes. Under *More* they change by themselves every few bars, glide into each other, or go to and from a file. *Copy a link* makes a link that shows the look, moving, in any browser; paste it in the app to use it. Presets, favourites and MIDI assignments are shared by the app and every plugin on the computer; under Settings you can back them up to one file and restore them.
+**Your own looks.** The preset browser can show only calm or lively looks, those for a logo or for a photo, and the ones you used lately. There you can also save looks into folders, mark favourites and number them for MIDI program changes. Under *More* they change by themselves every few bars, glide into each other, or go to and from a file. *Copy a link* makes a link that shows the look, moving, in any browser; paste it in the app to use it. Presets, favourites and MIDI assignments are shared by the app and every plugin on the computer; under Settings you can back them up to one file and restore them.
 
 **Good to know.** Auto-change, preset numbers, the timeline and MIDI work while the plugin or app window is open; in a DAW you can also automate the parameters directly. The app's speakers and MIDI controllers are chosen under Settings. A clip can bring its own song: add it under Photo & Video, then choose *Play its sound*.
 
 ## Shortcuts
 
-Press `/` or Ctrl+K and type to find any preset, slider, effect or action. Your own words do as well: `bigger logo`, `projector`, `where are my videos`. `bloom 80` sets Bloom to 80%. In a DAW the letters need Shift, because bare letters play notes there. On a Mac, use ⌘ instead of Ctrl. What is printed on the keys counts, so the shortcuts also fit German, French and other keyboards.
+Press `/` or Ctrl+K and type to find any preset, slider, effect or action. Your own words do as well: `bigger logo`, `projector`, `where are my videos`. `bloom 80` sets Bloom to 80%, `warmer` or `black and white` finds the right control or filter. In a DAW the letters need Shift, because bare letters play notes there. On a Mac, use ⌘ instead of Ctrl. What is printed on the keys counts, so the shortcuts also fit German, French and other keyboards.
 
 | Key | | Key | |
 |---|---|---|---|
@@ -79,7 +81,7 @@ Press `/` or Ctrl+K and type to find any preset, slider, effect or action. Your 
 | X | Shuffle | Z | Timeline |
 | U or Ctrl+Z | Undo | R | Record |
 | B | Compare with the look before | S | Save a still |
-| V, M, P | Picture effects, logo effects, palettes | O, F | Output window, fill the screen |
+| V, M, P | Effects, logo effects, palettes | O, F | Output window, fill the screen |
 | ← → | Scenes | G | Show or hide the panel |
 | [ ] | Text lines | H | All shortcuts |
 
@@ -130,7 +132,8 @@ plugin/Source/
 ui/src/
   main.js, bridge.js       The interface and its line to C++; mock.js stands in for C++
   engine.js, scenes/       Three.js renderer and the 15 scenes
-  effects.js, text.js      Moves, time effects, lens, mirror and trails; words
+  effects.js, text.js      Moves, time effects, lens, mirror and trails, effects over everything; words
+  finish.js, wording.js    Filters, colour, film grain and transitions; text styles, rows, and what counts as one letter
   logofx.js, marks.js      Changes the logo itself before any scene draws it; pictures beside it
   flash.js, quality.js     Flash Guard and the flash check; the size of the preview
   media.js, clip.js        Photos, clips and models; exact frames of a clip
@@ -156,6 +159,7 @@ tests/                     Engine and export tests; interface tests in ui/; a ho
 
 - **Logo effects** redraw the logo's texture on every frame, and all scenes sample that texture, so each effect works everywhere without the scenes knowing. In the tunnel, whose logo is solid geometry, the changed flat logo takes its place.
 - **Picture Effect** is a parameter of its own because raising the maximum of *Mode* would have shifted automation in existing projects.
+- **Filter, Transition, Text Style** and other lists that may grow are whole numbers from 0 to 100, for the same reason. A number this version does not know does nothing.
 - **Speed:** each look runs on shaders built for exactly what it uses, prepared in the background before they are needed. Weak graphics get a smaller preview; videos always get every pixel.
 - **Flash Guard** follows the brightness of 1296 cells of the picture on the graphics card. Where a flash would be one too many, that place keeps some of the picture before, like a long exposure, so what stands still looks the same as ever. The *Flash* move itself never fires more than three times a second.
 - **Instruments** travel from plugin to plugin, and from a DAW to the app, through a small file in shared memory. No routing, and nothing waits.

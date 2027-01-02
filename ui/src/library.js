@@ -37,6 +37,20 @@ export async function keepPreset(look) {
 
 const factory = PRESETS.map((p, i) => ({ ...p, factory: i, folder: 'Vizual11' }));
 export const allPresets = () => [...library.presets, ...factory.filter((p) => !library.hidden.includes(p.name))];
+let noting = 0;
+/** What was used last, newest first. Written down a moment later, because people leaf through presets quickly. */
+export function noteUsed(name) {
+  if (!name) return;
+  const list = (library.ui.used = [name, ...(library.ui.used ?? []).filter((n) => n !== name)].slice(0, 30));
+  clearTimeout(noting);
+  noting = setTimeout(() => { changeLibrary((l) => { l.ui.used = [...new Set([...list, ...(l.ui.used ?? [])])].slice(0, 30); }).catch(() => {}); }, 1500);
+  noting?.unref?.();
+}
+/** Names that looks had since the app was started, so that undo still finds them. */
+const formerly = new Map();
+export const wasCalled = (name, look) => { formerly.set(name, look); };
+/** The look a part of a song goes by, also if it is hidden, or had this name before. */
+export function lookNamed(name) { const old = formerly.get(name); return ownPreset(name) ?? factory.find((p) => p.name === name) ?? (typeof old === 'string' ? ownPreset(old) : old); }
 export const findPreset = (name) => allPresets().find((p) => p.name === name);
 export const folders = () => [...new Set(library.presets.map((p) => p.folder || 'My presets'))].sort();
 export const presetInSlot = (n) => findPreset(library.slots[n]);

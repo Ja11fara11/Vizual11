@@ -2,13 +2,15 @@ import { audio, clock } from './audio.js';
 import { byId, defaults, defs, fromUnit, toUnit, values } from './params.js';
 import { PALETTES } from './palettes.js';
 import { SCENE_INFO } from './scenes/index.js';
-import { allPresets, library } from './library.js';
+import { allPresets, library, lookNamed, noteUsed } from './library.js';
 import { Listener } from './listener.js';
 
 /** These describe the source or the show, not the look, so presets and shuffle leave them alone. */
-const KEEP = new Set([...defs.filter((d) => ['Listens to', 'Knobs', 'Safety', 'Energy'].includes(d.group)).map((d) => d.id), 'inputGain', 'kickSens', 'fade', 'fadeStyle', 'textLine', 'presetSlot']);
+const KEEP = new Set([...defs.filter((d) => ['Listens to', 'Knobs', 'Safety', 'Energy', 'Transition'].includes(d.group)).map((d) => d.id), 'inputGain', 'kickSens', 'fade', 'fadeStyle', 'textLine', 'presetSlot']);
 /** Where you put things stays, unless a look has a place of its own for them. */
-const PLACES = new Set(['logoX', 'logoY', 'textX', 'textY', 'textSize', 'textRotation', 'textOpacity']);
+const PLACES = new Set(['logoX', 'logoY', 'textX', 'textY', 'textSize', 'textRotation', 'textOpacity', 'textStyle', 'textWrap']);
+/** How the words are written belongs to the words: only a look that brings some of its own has a say in it. */
+const WORDING = new Set(['textStyle', 'textWrap']);
 const STEPS = 100;
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const between = (a, b) => a + Math.random() * (b - a);
@@ -17,7 +19,14 @@ const maybe = (chance, value, rest) => (Math.random() < chance ? value : rest);
 /** The picture scene has a parameter of its own, because its list outgrew Mode. */
 const anyMode = (scene) => { const n = SCENE_INFO[scene].modes?.length ?? 1; return scene === 4 ? { picture: 2 + Math.floor(Math.random() * (n - 1)) } : { mode: 1 + Math.floor(Math.random() * n) }; };
 const anyColours = () => pick(PALETTES).colours;
+/** Filters and effects over everything that suit almost any look. Shuffle takes one now and then, so that it stays something special. */
+const GOOD_FILTERS = ['Noir', 'Silver', 'Faded', 'Teal & Orange', 'Sepia', 'Cyanotype', 'Bleach', 'Golden', 'Moonlight', 'Duotone', 'Candy'], GOOD_OVERALL = ['Prism', 'Halftone', 'Tape', 'LED Wall', 'Old Film'];
+const named = (id, names) => Math.max(0, byId[id].names.indexOf(pick(names)));
+const anyFilter = () => ({ filter: named('filter', GOOD_FILTERS), filterAmount: between(0.6, 1) });
+/** What goes with new colours: under a filter of one colour they would hardly show. */
+const anyTint = () => ({ ...maybe(0.18, anyFilter(), { filter: 0, filterAmount: 1 }), saturation: 1, contrast: 1, warmth: 0 });
 const anyEffects = () => ({
+  whole: maybe(0.08, named('whole', GOOD_OVERALL), 0), wholeAmount: between(0.5, 0.8), filmGrain: maybe(0.15, between(0.15, 0.4), 0),
   bloom: between(0.25, 1.2), hue: 0, trails: maybe(0.45, between(0.1, 0.8), 0), chaos: maybe(0.3, between(0.1, 0.6), 0), brightness: between(0.9, 1.25), vignette: between(0.2, 0.8),
   mirror: maybe(0.33, pick([1, 2, 4, 6, 8]), 0), tiles: maybe(0.12, pick([2, 3]), 1), twist: maybe(0.2, between(-0.6, 0.6), 0), slice: maybe(0.12, between(0.2, 0.7), 0),
   lens: maybe(0.3, between(0.2, 0.8), 0), lensStyle: pick([...byId.lensStyle.options.keys()]),
@@ -40,7 +49,7 @@ export function relative(look, far = 0.4, turn = Math.floor(Math.random() * 99))
   let { palette } = look;
   // The first eight are seen at once. The others are better in company.
   const strong = [
-    () => { palette = anyColours(); },
+    () => { palette = anyColours(); p.filter = 0; },
     () => { p.mirror = p.mirror ? maybe(0.4, 0, pick([1, 2, 4, 6, 8])) : pick([1, 2, 3, 4, 6]); },
     () => { if (info.modes) Object.assign(p, anyMode(p.scene)); else palette = palette ? [...palette.slice(1, 4), palette[0], palette[4]] : anyColours(); },
     () => { p.lens = p.lens ? 0 : between(0.35, 0.8); p.lensStyle = pick([...byId.lensStyle.options.keys()]); },
@@ -53,10 +62,13 @@ export function relative(look, far = 0.4, turn = Math.floor(Math.random() * 99))
     () => { p.punch = between(0.2, 0.5); p.sway = maybe(0.4, between(0.2, 0.6), 0); p.split = maybe(0.5, between(0.3, 0.6), 0); },
     () => { p.time = p.time ? 0 : 1 + Math.floor(Math.random() * 6); },
     () => { p.vignette = between(0, 0.9); p.bloom = between(0.2, 1.4); },
+    () => { if (p.filter) p.filter = 0; else Object.assign(p, anyFilter()); },
+    () => { if (p.whole) p.whole = 0; else { p.whole = named('whole', GOOD_OVERALL); p.wholeAmount = between(0.4, 0.7); } },
   ];
   if (far >= 0.25) strong[turn % strong.length]();
   if (far >= 0.25 && Math.random() < far) pick(weak)();
   if (far >= 0.6) { strong[(turn + 3) % strong.length](); if (Math.random() < 0.5) strong[(turn + 5) % strong.length](); }
+  for (const id of PLACES) if (look.params?.[id] === undefined) delete p[id];          // it says nothing about places that the look leaves open
   return { name: '', params: p, mods: structuredClone(look.mods ?? {}), palette };
 }
 
@@ -67,7 +79,7 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
   // ------------------------------------------------------------ one step back
   /** What can be put back, by part. Large things are kept by reference, because they are replaced and never changed. */
   const parts = {
-    look: { get: () => ({ name: app.doc.preset, edited: !!app.edited, params: { ...values }, lent: { ...app.doc.lent }, mods: structuredClone(app.doc.mods), palette: app.doc.palette }) },
+    look: { get: () => ({ name: app.doc.preset, edited: !!app.edited, params: { ...values }, lent: { ...app.doc.lent }, dealt: app.dealt, mods: structuredClone(app.doc.mods), palette: app.doc.palette }) },
     extras: { get: () => ({ text: structuredClone(app.doc.text), media: structuredClone(app.doc.media), model: app.doc.model, shader: structuredClone(app.doc.shader), logoClean: app.doc.logoClean, marks: structuredClone(app.doc.marks ?? []), instruments: { ...app.doc.instruments } }), put: (x) => Object.assign(app.doc, structuredClone(x)) },
     knobs: { get: () => structuredClone(app.doc.knobs), put: (x) => { app.doc.knobs = structuredClone(x); } },
     logo: { get: () => ({ logo: app.doc.logo, ink: app.doc.ink }), put: (x) => { Object.assign(app.doc, x); return logo(); } },
@@ -105,18 +117,18 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
   function apply(look, { exact = false, own, fade = 0, quiet = false, glides = true, always = false, base } = {}) {
     const next = {};
     for (const d of defs) {
-      if ((KEEP.has(d.id) && d.id !== own) || (!exact && PLACES.has(d.id) && look.params?.[d.id] === undefined)) continue;
+      if ((KEEP.has(d.id) && d.id !== own) || (!exact && PLACES.has(d.id) && (look.params?.[d.id] === undefined || (WORDING.has(d.id) && !look.extras?.text?.lines)))) continue;
       next[d.id] = Number(look.params?.[d.id] ?? d.default);
     }
-    if (!quiet) settle(next, look.lent);
+    if (!quiet) { settle(next, look.lent); app.dealt = exact ? look.dealt : { ...next }; }
     app.doc.mods = structuredClone(look.mods ?? {});
     app.doc.preset = look.name ?? '';
     if (exact) app.doc.palette = look.palette; else if (Array.isArray(look.palette) && look.palette.length === 5) app.doc.palette = look.palette.map(String); else if (base !== undefined) app.doc.palette = base;
     const extras = structuredClone(look.extras ?? {});
     if (!extras.text?.lines) delete extras.text;                    // a look without words leaves yours alone
-    for (const k in extras) if (extras[k]) app.doc[k] = extras[k];
+    for (const k in extras) if ((extras[k] || extras[k] === false) && !(Array.isArray(extras[k]) && !extras[k].length)) app.doc[k] = extras[k];          // what a look does not have, it leaves as it is
     const ms = app.doc.morph ?? 0;
-    if (fade && (always || (next.scene !== undefined && next.scene !== values.scene))) dissolve(fade);
+    if (fade && (always || (next.scene !== undefined && next.scene !== values.scene))) dissolve(fade); else dissolve(0);          // a look that comes at once also ends a transition that still runs
     if (ms > 0 && !quiet && glides && !exact) {
       const steps = Object.fromEntries(Object.entries(next).filter(([id]) => byId[id].type !== 'float'));
       glide = { from: { ...values }, to: next, t: 0, ms };
@@ -130,13 +142,30 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
   const looks = {
     apply, remember,
     /** The whole look, with the words, picture and model that belong to it. */
-    snapshot: () => structuredClone({ name: app.doc.preset, params: { ...values }, mods: app.doc.mods, palette: app.doc.palette, extras: { text: app.doc.text, media: app.doc.media, model: app.doc.model, shader: app.doc.shader, logoClean: app.doc.logoClean, marks: app.doc.marks } }),
+    snapshot() {
+      const params = { ...values };
+      if (!app.doc.text.lines?.trim()) for (const id of WORDING) delete params[id];
+      return structuredClone({ name: app.doc.preset, params, mods: app.doc.mods, palette: app.doc.palette, extras: { text: app.doc.text, media: app.doc.media, model: app.doc.model, shader: app.doc.shader, logoClean: app.doc.logoClean, marks: app.doc.marks } });
+    },
     /** Only what makes this look differ from the plainest one. */
     compact(all = false) {
       const params = {};
       for (const d of defs) if (!KEEP.has(d.id) && (all || !PLACES.has(d.id)) && Math.abs(values[d.id] - d.default) > 1e-6) params[d.id] = Math.round(values[d.id] * 1e4) / 1e4;
       const mods = Object.fromEntries(Object.entries(app.doc.mods).filter(([, m]) => m.source !== 'off'));
       return structuredClone({ name: app.doc.preset, params, mods, palette: app.doc.palette });
+    },
+    /** Did somebody choose this value, or did it come with the look? What a look brought is known since the app was started, and before that from the preset. */
+    byHand(id) { const { preset } = app.doc, from = app.dealt ?? (preset && lookNamed(preset)?.params) ?? {}, v = values[id]; return Math.abs(v - (from[id] ?? byId[id].default)) > 1e-4 && Math.abs(v - byId[id].default) > 1e-4; },
+    /** Goes over once from another look to this one, as things are set, and leaves everything as it is. */
+    async rehearse(other, glimpse, stop) {
+      await prepare(complete(other), other.mods ?? {});
+      if (stop()) return;
+      const now = parts.look.get(), gliding = glide, { dealt } = app;
+      apply({ ...other, extras: undefined }, { quiet: true, glides: false });
+      glimpse();
+      apply(now, { exact: true, quiet: true });
+      glide = gliding; app.dealt = dealt;
+      dissolve(1.2);
     },
     /** Has a look's shaders built before anyone asks for it. */
     prepare: (look) => prepare(complete(look), look.mods ?? {}),
@@ -149,7 +178,7 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
     redo: () => step(future, past),
     swap() { if (!previous) return; const now = grab(Object.keys(previous)); put(previous); previous = now; },
     canSwap: () => !!previous,
-    load(preset, options) { remember(preset.name || 'Look', { with: preset.extras ? ['look', 'extras'] : ['look'], big: true }); apply(preset, options); },
+    load(preset, options) { noteUsed(preset.name); remember(preset.name || 'Look', { with: preset.extras ? ['look', 'extras'] : ['look'], big: true }); apply(preset, options); },
 
     /** A new look. What the person keeps stays: scene, colours, logo or effects. */
     shuffle(fade = 0.6, scene) {
@@ -161,9 +190,10 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
       } else Object.assign(next, anyMode(values.scene));
       if (!keep.effects) Object.assign(next, anyEffects());
       if (!keep.logo) Object.assign(next, anyLogo());
-      if (!keep.colours) app.doc.palette = anyColours();
+      if (!keep.colours) { app.doc.palette = anyColours(); Object.assign(next, anyTint()); }
       dissolve(fade);
       app.doc.preset = '';
+      app.dealt = { ...app.dealt, ...next };
       settle(next);
       change(next);
       document();
@@ -178,7 +208,8 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
     diceLook() {
       remember('Vary effects', { big: true });
       app.doc.palette = anyColours();
-      const next = { ...anyEffects(), ...anyLogo() };
+      const next = { ...anyEffects(), ...anyTint(), ...anyLogo() };
+      app.dealt = { ...app.dealt, ...next };
       settle(next); change(next); app.edited = true; document();
     },
     /** Relatives of the look as it is now. */

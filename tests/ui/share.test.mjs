@@ -19,6 +19,11 @@ test('what a link holds is never trusted', async () => {
   assert.deepEqual(got.mods, { bloom: { source: 'kick', low: 5 } });
   assert.equal(got.palette, null);
 });
+test('a hostile movement is held to what there is', async () => {
+  const mods = { bloom: { source: 'range', low: 0, high: 5e5, amount: -900, attack: -1, release: 0, beats: 0, part: 1e9, by: 'evil', shape: 'constructor', extra: 1 } }, { mods: got } = await fromLink(await pack([1, 'x', {}, mods, null]), defs);
+  assert.deepEqual(got, { bloom: { source: 'range', low: 0, high: 63, amount: -1, attack: 0, release: 1, beats: 0.03125, part: 7 } });
+  assert.deepEqual((await fromLink(await pack([1, 'x', {}, { bloom: { source: 'evil', low: '5', high: null } }, null]), defs)).mods, { bloom: {} });
+});
 test('broken, strange and oversized links are no looks', async () => {
   for (const text of ['', null, 'https://example.com', '#look=short', '#look=AAAAAAAAAAAA', await pack([2, 'later']), await pack({ a: 1 }), await pack([1, 'big', { a: 'z'.repeat(5e6) }])]) assert.equal(await fromLink(text, defs), null);
 });

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { shaderPass } from './scenes/common.js';
+import { FILLS, HEAVY, OVERALL, Photo } from './scenes/photo.js';
+import { TRANSITIONS, TURNS } from './finish.js';
 
 const DEPTH = 26;          // pictures kept for the time effects
 
@@ -22,6 +24,11 @@ export class Effects {
         vec3 c = uKind == 0 ? a + b * uAmount : uKind == 1 ? mix(a, b, kb * uAmount) : uKind == 2 ? mix(b * uAmount, a, mix(1.0, ka, uAmount)) : uKind == 3 ? mix(a, b * ka, uAmount) : mix(a, b, uAmount);
         gl_FragColor = vec4(c, 1.0);
       }`);
+
+    this.cross = shaderPass(engine, { tA: v(null), tB: v(null), uAmount: v(1), uKind: v(1) }, /* glsl */`
+      uniform sampler2D tA, tB; uniform float uAmount; uniform int uKind;
+      ${TURNS}
+      void main() { gl_FragColor = vec4(turned(uKind, uAmount), 1.0); }`);
 
     // The camera is hit, shaken and pushed by the sound. Five steps along the way give it a shutter.
     this.moves = shaderPass(engine, { tIn: v(null), uShake: v(0), uZoom: v(0), uSway: v(0), uBuzz: v(0), uSplit: v(0), uFlash: v(0), uOwn: v(new THREE.Vector4()) }, /* glsl */`
@@ -115,12 +122,73 @@ export class Effects {
                : mix(under, under * mix(0.06, 2.4 + 0.8 * uKick, logo.a), uOpacity);                    // the scene only shows inside the logo
         gl_FragColor = vec4(c, 1.0);
       }`);
-    this.words = quad({ tText: v(null), uAlpha: v(1), uSize: v(1), uTurn: v(0), uAt: v(new THREE.Vector2()) }, /* glsl */`
-      uniform sampler2D tText; uniform float uAlpha, uSize, uTurn; uniform vec2 uAt;
+    const words = (more) => quad({ tText: v(null), uAlpha: v(1), uSize: v(1), uTurn: v(0), uAt: v(new THREE.Vector2()), uTall: v(2), uEdge: v(0), uInk: v([1, 1, 1]), uAgainst: v([0, 0, 0]) }, /* glsl */`
+      ${more}
+      uniform sampler2D tText; uniform float uAlpha, uSize, uTurn, uTall; uniform vec2 uAt; uniform int uEdge; uniform vec3 uInk, uAgainst;
+      vec4 words(vec2 q) { return texture2D(tText, q * 0.5 + 0.5) * step(max(abs(q.x), abs(q.y)), 1.0); }
       void main() {
-        vec2 span = uRes / min(uRes.x, uRes.y), l = rot(uTurn) * (screen() - uAt * span) / (0.92 * uSize) * vec2(1.0, 2.0);
-        gl_FragColor = texture2D(tText, l * 0.5 + 0.5) * step(max(abs(l.x), abs(l.y)), 1.0) * uAlpha;
+        vec2 span = uRes / min(uRes.x, uRes.y), l = rot(uTurn) * (screen() - uAt * span) / (0.92 * uSize) * vec2(1.0, TALL);
+        vec4 c = texture2D(tText, l * 0.5 + 0.5) * step(max(abs(l.x), abs(l.y)), 1.0);
+        #ifdef STYLED
+        if (uEdge > 0) {                                       // the letters grown by a little, hard for a line and soft for a shadow
+          float line = 0.0, soft = 0.0; vec2 tall = vec2(1.0, uTall);
+          if (uEdge == 1) { for (int i = 0; i < 40; i++) { float a = float(i) * 2.39996, r = sqrt((float(i) + 0.5) / 40.0); soft += words(l + tall * (0.058 * r * vec2(cos(a), sin(a)) + vec2(-0.005, 0.016))).a; } soft = min(1.0, soft / 40.0 * 3.2) * 0.92; }
+          else for (int i = 0; i < 24; i++) { float a = float(i) * 0.5236, r = (uEdge == 2 ? 0.0175 : 0.0085) * (i < 12 ? 1.0 : 0.55); line = max(line, words(l + tall * r * vec2(cos(a), sin(a))).a); }
+          vec3 ink = pow(uEdge == 3 ? uInk : uAgainst, vec3(2.2)); float under = max(soft, line);
+          c = uEdge == 3 ? vec4(ink, 1.0) * max(0.0, line - c.a) : c + vec4(ink, 1.0) * under * (1.0 - c.a);
+        }
+        #endif
+        gl_FragColor = c * uAlpha;
       }`);
+    this.words = words('#define TALL 2.0'); this.styled = words('#define STYLED\n#define TALL uTall');
+  }
+
+
+  // ------------------------------------------------------------ an effect of the picture scene, over everything
+  /** Made on first use. It has numbers of its own, so that the sliders of a scene do not pull at it. */
+  get over() {
+    if (!this.photo) { this.photo = new Photo(this.engine); this.photo.uniforms.uSwipe = { value: 1 }; }
+    return this.photo;
+  }
+  needsOver(whole) { return OVERALL.has(whole - 1) ? this.over.needs(0, whole - 1) : []; }
+  runOver(input, whole, amount, dt) {
+    const mode = whole - 1, { engine } = this, { shared: u, renderer } = engine, { width, height } = input;
+    if (!OVERALL.has(mode) || (engine.overlay && FILLS.has(mode))) return input;
+    const k = HEAVY.has(mode) && !engine.exact && Math.min(width, height) > 800 ? 0.5 : 1, w = Math.round(width * k), h = Math.round(height * k), { over } = this, { between, uniforms: own } = over;
+    if (between.width !== w || between.height !== h) over.setSize(w, h);
+    const were = [u.uShape.value, u.uDetail.value, u.uCam.value];
+    this.draw(this.blend, between, { tA: input.texture, tB: input.texture, uKind: 4, uAmount: 0 });
+    renderer.setRenderTarget(null);                       // finishes the smaller copies that the effects read
+    u.uShape.value = u.uDetail.value = 0.5; u.uCam.value = 0;
+    own.uHits.value = engine.hits; own.uFrames.value = Math.min(4, dt * 60);
+    const source = { texture: between.texture, has: 1, aspect: w / h, fit: 0 };
+    let out;
+    if (k === 1) { out = input.samples ? this.targets[0] : this.other(input); over.draw(renderer, 0, mode, source, amount, out); } else {
+      this.small ??= new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false });
+      this.small.setSize(w, h);
+      u.uRes.value.set(w, h);
+      over.draw(renderer, 0, mode, source, amount, this.small);
+      u.uRes.value.set(width, height);
+      out = this.draw(this.blend, this.other(input), { tA: this.small.texture, tB: this.small.texture, uKind: 4, uAmount: 0 });
+    }
+    [u.uShape.value, u.uDetail.value, u.uCam.value] = were;
+    return out;
+  }
+
+  // ------------------------------------------------------------ from one look to the next
+  /** Moves a running transition on, by the clock or by the song, and draws it. A song that stands still cannot lead it to its end, so from there on the clock does. */
+  pass(out, dt, along) {
+    if (!(this.dissolve > 0)) return out;
+    this.dissolve = Math.max(0, this.kind && this.bySong && along !== undefined ? this.dissolveLength - Math.max(0, along) : this.dissolve - dt);
+    if (this.engine.rests && !this.engine.exact) this.bySong = false;
+    const k = 1 - this.dissolve / this.dissolveLength, smooth = k * k * (3 - 2 * k);
+    if (!this.kind) return this.mix(out, this.frozen, 4, 1 - smooth);
+    return k < 1 ? this.draw(this.cross, this.other(out), { tA: out.texture, tB: this.frozen.texture, uKind: this.kind, uAmount: smooth }) : out;
+  }
+  keepDry(out) {
+    this.bare ??= new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+    if (this.bare.width !== out.width || this.bare.height !== out.height) this.bare.setSize(out.width, out.height);
+    this.dry = this.draw(this.blend, this.bare, { tA: out.texture, tB: out.texture, uKind: 4, uAmount: 0 });
   }
 
   setSize(w, h) {
@@ -129,7 +197,7 @@ export class Effects {
     this.layer.setSize(Math.round(w * 0.7), Math.round(h * 0.7));
     this.fresh = true;
   }
-  reset() { this.fresh = true; this.angle = 0; this.dissolve = 0; this.have = this.head = this.since = 0; this.hitAge = this.flashAge = this.ownAge = 9; this.lit = this.asked = 0; this.mayRise = true; }
+  reset() { this.fresh = true; this.angle = 0; this.dissolve = 0; this.dry = null; this.photo?.reset(); this.have = this.head = this.since = 0; this.hitAge = this.flashAge = this.ownAge = 9; this.lit = this.asked = 0; this.mayRise = true; }
 
   draw(pass, target, uniforms) {
     for (const k in uniforms) pass.material.uniforms[k].value = uniforms[k];
@@ -201,5 +269,5 @@ export class Effects {
   }
 
   /** Holds the last picture and lets the new scene come through it. */
-  startDissolve(seconds, picture, glow) { this.dissolve = this.dissolveLength = seconds; this.draw(this.blend, this.frozen, { tA: picture, tB: glow, uKind: 0, uAmount: 1 }); }
+  startDissolve(seconds, picture, glow, kind = 0, bySong = false) { this.dissolve = this.dissolveLength = seconds; this.bySong = bySong; this.kind = kind < TRANSITIONS.length ? kind : 0; this.draw(this.blend, this.frozen, { tA: this.kind && this.dry ? this.dry.texture : picture, tB: glow, uKind: 0, uAmount: 1 }); }
 }

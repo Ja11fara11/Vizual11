@@ -14,4 +14,6 @@ export const LIVELY = {
   'Frame in Frame': 36, 'Long Exposure': 58, 'Skipping Tape': 45, 'Liquid Chrome': 38, 'Neon Sign': 82,
   'Set on Fire': 18, 'Glass Break': 57, 'Meltdown': 9, 'Blown Away': 41, 'Ferrofluid': 32,
   'Hologram': 56, 'Rubber Stamp': 70, 'Beat Plates': 44, 'Rewind Swarm': 10,
+  'Silver Screen': 35, 'Night Drive': 68, 'Bootleg Tape': 81, 'Old Newspaper': 38, 'Sun Print': 21,
+  'LED Stage': 24, 'Two Inks': 12, 'Golden Smoke': 53,
 };

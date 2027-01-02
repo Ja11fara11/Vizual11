@@ -100,6 +100,7 @@ kbd { flex: none; font: inherit; color: var(--text); }
 .grip:hover::after { background: var(--dim); }
 #browser header { gap: 10px; padding: 14px 14px 8px 20px; align-items: flex-start; }
 #browser header .search { flex: 0 1000 auto; min-width: 80px; }       /* gives way before the names of the galleries do */
+@media (max-width: 1000px) { #browser header .search { width: 100px; } }
 .kinds { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; }        /* every gallery is there to see, on a second row if it has to be */
 .kinds button { flex: none; padding: 5px 0; background: none; border-radius: 0; color: var(--dim); }
 .kinds button[aria-pressed=true], .kinds button:hover:not(:disabled), .kinds button[aria-pressed=true]:hover:not(:disabled) { background: none; color: var(--text); }

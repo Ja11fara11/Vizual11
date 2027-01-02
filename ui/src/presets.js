@@ -94,5 +94,15 @@ export const PRESETS = [
   { name: 'Rubber Stamp', params: { scene: 0, symmetry: 8, intensity: 0.5, logoMotion: 5, logoMotionAmount: 0.8, logoScale: 1.15, punch: 0.2, bloom: 0.4 }, mods: {} },
   { name: 'Beat Plates', params: { scene: 7, mode: 4, intensity: 0.6, detail: 0.5, logoMotion: 11, logoMotionAmount: 1, logoGrain: 0.7, logoScale: 1.35, bloom: 0.6 }, palette: 'Prism', mods: {} },
   { name: 'Rewind Swarm', params: { scene: 6, mode: 3, intensity: 0.8, shape: 0.25, time: 3, timeAmount: 0.7, trails: 0.3, bloom: 0.9, logoMaterial: 6, logoScale: 0.9 }, palette: 'Lagoon', mods: {} },
+
+  // The whole picture through a filter or an effect
+  { name: 'Silver Screen', params: { scene: 10, shape: 0.6, intensity: 0.6, filter: 1, filmGrain: 0.4, bloom: 0.7, vignette: 0.7 }, mods: {} },
+  { name: 'Night Drive', params: { scene: 7, intensity: 0.7, filter: 4, filmGrain: 0.25, bloom: 0.9 }, palette: 'Ember', mods: {} },
+  { name: 'Bootleg Tape', params: { scene: 1, symmetry: 4, intensity: 0.7, whole: 14, wholeAmount: 0.55, filter: 3, filterAmount: 0.8, bloom: 0.6 }, palette: 'Vapour', mods: {} },
+  { name: 'Old Newspaper', params: { scene: 0, symmetry: 6, intensity: 0.5, whole: 13, wholeAmount: 0.9, filter: 5, bloom: 0.2 }, mods: {} },
+  { name: 'Sun Print', params: { scene: 8, intensity: 0.5, filter: 6, filmGrain: 0.3, bloom: 0.3 }, mods: {} },
+  { name: 'LED Stage', params: { scene: 12, mode: 2, intensity: 0.8, whole: 16, wholeAmount: 1, bloom: 0.9 }, palette: 'Night City', mods: {} },
+  { name: 'Two Inks', params: { scene: 2, intensity: 0.6, filter: 11, filmGrain: 0.3, bloom: 0.4 }, palette: 'Sodium', mods: {} },
+  { name: 'Golden Smoke', params: { scene: 5, intensity: 0.6, shape: 0.7, filter: 9, filmGrain: 0.35, bloom: 0.6, vignette: 0.7 }, mods: {} },
 ];
 for (const p of PRESETS) if (p.palette) p.palette = PALETTES.find((x) => x.name === p.palette).colours;

@@ -1,6 +1,6 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { KNOBS, MOVES, RANGES, WAVES, byId, defaultMod, format, fromUnit, isMoving, parse, toUnit, values } from './params.js';
+import { KNOBS, MOVES, RANGES, WAVES, byId, choicesOf, defaultMod, format, fromUnit, isMoving, parse, toUnit, values } from './params.js';
 import { changeLibrary, library } from './library.js';
 import { send } from './bridge.js';
 
@@ -11,8 +11,9 @@ export const iconButton = (name, label, onclick, props = {}) => h('button.icon-b
 export const link = (text, onclick, props = {}) => h('button.link', { type: 'button', onclick, ...props }, text);
 export const field = (name, control) => h('div.field', {}, h('span', {}, name), control);
 export const check = (name, on, set, props = {}) => h('label.field', props, h('span', {}, name), h('input', { type: 'checkbox', checked: on, onchange() { set(this.checked); } }));
+/** A list to pick from. An entry whose second part is a list is a group with that name. */
 export const choice = (label, options, value, set) => h('select', { 'aria-label': label, onchange() { set(this.value); } },
-  ...options.map(([v, text]) => h('option', { value: v, selected: String(v) === String(value) }, text)));
+  ...options.map(function one([v, text]) { return Array.isArray(text) ? h('optgroup', { label: v }, ...text.map(one)) : h('option', { value: v, selected: String(v) === String(value) }, text); }));
 export const segmented = (label, options, get, set) => {
   const buttons = options.map(([value, text, title]) => button(text, () => { set(value); update(); }, title ? { title } : {}));
   const update = () => buttons.forEach((b, i) => b.setAttribute('aria-pressed', options[i][0] === get()));
@@ -164,7 +165,7 @@ export function createControls(app, actions, audio) {
   function targetMenu(e, target, d) {
     const assigned = midi.label(target), mod = d && app.doc.mods[d.id];
     openMenu(e, [
-      d && d.type !== 'choice' && ['Type a value', () => rows[d.id]?.type?.(), { hint: 'Enter' }],
+      d && d.type !== 'choice' && !d.names && ['Type a value', () => rows[d.id]?.type?.(), { hint: 'Enter' }],
       d && ['Put the default back', () => { keep(d); actions.setParam(d.id, d.default); rows[d.id]?.show(); }, { hint: 'Double-click' }],
       d?.mod && isMoving(mod) && ['Stop its movement', () => { looks.remember(`Movement of ${plain(d)}`); delete app.doc.mods[d.id]; actions.touched(); actions.save(); actions.refresh(); }],
       d && app.track.name && !timeline()?.has(d.id) && ['Automate over the song', () => timeline().addLane(d.id)],
@@ -185,8 +186,8 @@ export function createControls(app, actions, audio) {
       badge();
       return row;
     }
-    if (d.type === 'choice') {
-      const pick = choice(d.name, d.options.map((o, i) => [i, o]), Math.round(values[d.id]), (v) => { keep(d); actions.setParam(d.id, Number(v)); if (['layer', 'time'].includes(d.id)) actions.refresh(); });
+    if (d.type === 'choice' || d.names) {
+      const pick = choice(d.name, d.names ? choicesOf(d) : d.options.map((o, i) => [i, o]), Math.round(values[d.id]), (v) => { keep(d); actions.setParam(d.id, Number(v)); if (['layer', 'time', 'textWrap'].includes(d.id)) actions.refresh(); });
       rows[d.id] = { show() { pick.value = Math.round(values[d.id]); }, badge };
       badge();
       return h('div.field', { oncontextmenu: context, 'data-param': d.id }, h('span', { title: 'Right-click for more' }, name, tag), pick);

@@ -1,28 +1,42 @@
 import { h, keyboard } from './dom.js';
 import { icon } from './icons.js';
 import { button, choice, iconButton, link, openMenu, segmented } from './controls.js';
-import { SCENES, values } from './params.js';
+import { SCENES, byId, choicesOf, values } from './params.js';
 import { PHOTO_MODES } from './scenes/photo.js';
 import { MATERIALS, MOTIONS } from './logofx.js';
 import { PALETTES } from './palettes.js';
-import { allPresets, changeLibrary, library, ownPreset, slotOf } from './library.js';
+import { allPresets, changeLibrary, library, ownPreset, slotOf, wasCalled } from './library.js';
+import { lively as liveliness } from './director.js';
 import { send } from './bridge.js';
 import { H as PREVIEW_H, W as PREVIEW_W } from './preview.js';
 import { H, W } from './miniature.js';
 
-const NAMES = { presets: 'Presets', variations: 'Variations', scenes: 'Scenes', effects: 'Picture effects', logo: 'Logo effects', palettes: 'Palettes' };
+const NAMES = { presets: 'Presets', variations: 'Variations', scenes: 'Scenes', effects: 'Effects', filters: 'Filters', logo: 'Logo effects', palettes: 'Palettes' };
 const EVERY = [['off', 'Off'], ['music', 'When the music changes'], ['5 s', '5 seconds'], ['15 s', '15 seconds'], ['30 s', '30 seconds'], ['60 s', '1 minute'], ['300 s', '5 minutes'], ['4 bars', '4 bars'], ['8 bars', '8 bars'], ['16 bars', '16 bars'], ['32 bars', '32 bars']];
+
+/** How much happens in a look, from 0 to 1: a third of the presets is calm, a third lively. */
+const CALM = 0.29, LIVELY = 0.52;
+const ENERGIES = [['any', 'Any energy'], ['calm', 'Calm'], ['medium', 'Medium'], ['lively', 'Lively'], ['up', 'Calm ones first'], ['down', 'Lively ones first']];
+/** The looks to browse: where they are from, how much happens in them, and in which order. */
+export function choose(presets, { where = 'all', energy = 'any', favourites = [], used = [] } = {}) {
+  const photo = (p) => p.params.scene === 4 || p.params.layer === 5, much = new Map(presets.map((p) => [p, liveliness(p)]));
+  const fits = { all: () => true, used: (p) => used.includes(p.name), favourites: (p) => favourites.includes(p.name), logo: (p) => !photo(p) && p.params.scene !== 14, photo }[where] ?? ((p) => (where.startsWith('folder:') ? p.factory === undefined && (p.folder || 'My presets') === where.slice(7) : where === `scene:${p.params.scene ?? 0}`));
+  const out = presets.filter((p) => fits(p) && (energy === 'calm' ? much.get(p) < CALM : energy === 'medium' ? much.get(p) >= CALM && much.get(p) <= LIVELY : energy !== 'lively' || much.get(p) > LIVELY));
+  if (energy === 'up' || energy === 'down') return out.sort((a, b) => (much.get(a) - much.get(b)) * (energy === 'up' ? 1 : -1));
+  return where === 'used' ? out.sort((a, b) => used.indexOf(a.name) - used.indexOf(b.name)) : out;
+}
 
 /** Presets, variations, scenes, effects and palettes as pictures, under the big one, so that you see at once what a choice does. */
 export function createBrowser(root, app, actions, thumbs) {
   const { looks } = actions;
-  let kind = '', query = '', where = 'all', kids = null, far = 0.4, chosen = -1, rest = false, asking = null, giveBack = null, place = { at: 0, i: 0 };
+  let kind = '', query = '', where = 'all', energy = 'any', kids = null, far = 0.4, chosen = -1, rest = false, late = [], asking = null, giveBack = null, place = { at: 0, i: 0 };
   /** Galleries of single effects: which parameter, its names, and what is chosen now. */
   const galleries = {
-    effects: [['picture', 'First effect', PHOTO_MODES, () => (Math.round(values.picture) || (values.scene === 4 ? Math.round(values.mode) : 0)) - 1], ['picture2', 'On top of it', ['None', ...PHOTO_MODES.slice(1)], () => Math.max(0, Math.round(values.picture2) - 1)]],
+    filters: [['filter', 'Filter']],
+    effects: [['picture', 'First effect', PHOTO_MODES, () => (Math.round(values.picture) || (values.scene === 4 ? Math.round(values.mode) : 0)) - 1], ['picture2', 'On top of it', ['None', ...PHOTO_MODES.slice(1)], () => Math.max(0, Math.round(values.picture2) - 1)], ['whole', 'Over everything']],
     logo: [['logoMaterial', 'Made of', MATERIALS, () => Math.round(values.logoMaterial)], ['logoMotion', 'Moves like', MOTIONS, () => Math.round(values.logoMotion)]],
   };
-  const parts = { effects: 0, logo: 0 }, shots = new Map();
+  const parts = { effects: 0, filters: 0, logo: 0 }, shots = new Map();
   let filling = 0, hovering = 0, watcher = null;
 
   // ------------------------------------------------------------ single effects
@@ -57,8 +71,17 @@ export function createBrowser(root, app, actions, thumbs) {
     };
     if (shots.has(index)) requestAnimationFrame(step);
   }
+  /** Filters and effects for the whole picture are shown on the look as it is now, so that you see what you get. */
+  function overAll(target) {
+    const d = byId[target], now = { ...looks.compact(), params: { ...values }, palette: actions.palette() }, chosen = Math.round(values[target]);
+    return choicesOf(d).filter(([, name]) => name.toLowerCase().includes(query.toLowerCase())).map(([n, name]) => {
+      const look = { ...now, params: { ...now.params, [target]: n, ...(n && { [`${target}Amount`]: d.default === values[target] ? byId[`${target}Amount`].default : values[`${target}Amount`] }) } }, { shot, canvas } = pictureOf(look);
+      return card(name, n === chosen || (!n && !choicesOf(d).some(([m]) => m === chosen)), () => { actions.useEffect(target, n); draw(); }, shot, look, canvas);
+    });
+  }
   function gallery() {
     const [target, , list, now] = galleries[kind][parts[kind]], cards = [];
+    if (!list) return overAll(target);
     const items = list.map((name, index) => {
       if (!name.toLowerCase().includes(query.toLowerCase())) return null;
       const canvas = h('canvas.picture', { width: PREVIEW_W, height: PREVIEW_H });
@@ -110,11 +133,13 @@ export function createBrowser(root, app, actions, thumbs) {
 
   function remove(p) {
     const before = structuredClone({ presets: library.presets, hidden: library.hidden, favourites: library.favourites, slots: library.slots });
+    // The parts of a song that use it keep the look they have, also in the video.
+    if (p.factory === undefined) { actions.timeline?.kept(p); wasCalled(p.name, p); }
     changeLibrary((l) => { if (p.factory === undefined) l.presets = l.presets.filter((x) => x.name !== p.name); else l.hidden = [...new Set([...l.hidden, p.name])]; l.favourites = l.favourites.filter((x) => x !== p.name); for (const k in l.slots) if (l.slots[k] === p.name) delete l.slots[k]; }).then(draw);
     actions.toast(p.factory === undefined ? `Deleted “${p.name}”.` : `“${p.name}” is hidden.`, 8000, { text: 'Bring it back', run: () => changeLibrary((l) => Object.assign(l, before)).then(draw) });
   }
-  const rename = (p) => ask('New name', p.name, (name) => { if (!name || allPresets().some((x) => x.name === name)) { actions.toast('That name is taken.'); return null; } if (app.doc.preset === p.name) app.doc.preset = name; place.name = name;
-    return changeLibrary((l) => { const x = l.presets.find((y) => y.name === p.name); if (x) x.name = name; l.favourites = l.favourites.map((f) => (f === p.name ? name : f)); for (const k in l.slots) if (l.slots[k] === p.name) l.slots[k] = name; for (const k in l.midi) if (l.midi[k] === `preset:${p.name}`) l.midi[k] = `preset:${name}`; }); });
+  const rename = (p) => ask('New name', p.name, (name) => { if (!name || allPresets().some((x) => x.name === name)) { actions.toast('That name is taken.'); return null; } if (app.doc.preset === p.name) app.doc.preset = name; place.name = name; wasCalled(p.name, name); actions.timeline?.renamed(p.name, name);
+    return changeLibrary((l) => { const x = l.presets.find((y) => y.name === p.name); if (x) x.name = name; l.ui.used = l.ui.used?.map((u) => (u === p.name ? name : u)); l.favourites = l.favourites.map((f) => (f === p.name ? name : f)); for (const k in l.slots) if (l.slots[k] === p.name) l.slots[k] = name; for (const k in l.midi) if (l.midi[k] === `preset:${p.name}`) l.midi[k] = `preset:${name}`; }); });
   /** One question, asked where the options are. */
   function ask(label, value, done, number) {
     const input = h('input', { type: number ? 'number' : 'text', value, maxLength: 40, 'aria-label': label }), form = root.querySelector('.bar'), ok = async () => { await done(input.value.trim()); answered(); actions.refresh(); };
@@ -172,17 +197,17 @@ export function createBrowser(root, app, actions, thumbs) {
     watcher?.disconnect();
     watcher = new IntersectionObserver((seen) => { for (const s of seen) if (s.isIntersecting) { watcher.unobserve(s.target); fetchPicture(s.target); } }, { root, rootMargin: '80px' });
     const scroll = top === true ? 0 : root.querySelector('.grid')?.scrollTop ?? 0, match = (s) => s.toLowerCase().includes(query.toLowerCase());
-    const places = [['all', 'All'], ['favourites', 'Favourites'], ...actions.folders().map((f) => [`folder:${f}`, f]), ...SCENES.map((s, i) => [`scene:${i}`, s])];
+    const mine = actions.folders().map((f) => [`folder:${f}`, f]), places = [['all', 'All presets'], ['used', 'Lately used'], ['favourites', 'Favourites'], ['logo', 'For a logo'], ['photo', 'For a photo or video'], ...(mine.length ? [['Your own', mine]] : []), ['Scenes', SCENES.map((s, i) => [`scene:${i}`, s])]];
     let items = [], bar = [], under = [], empty = 'Nothing found.';
     if (kind === 'presets') {
       const { cycle } = looks;
-      items = allPresets().filter((p) => (match(p.name) || match(SCENES[p.params.scene ?? 0])) && (where === 'all' || (where === 'favourites' && library.favourites.includes(p.name)) || (where.startsWith('folder:') && p.factory === undefined && (p.folder || 'My presets') === where.slice(7)) || where === `scene:${p.params.scene ?? 0}`)).map(presetCard);
-      if (where === 'favourites') empty = 'Star a preset to keep it here.';
+      items = choose(allPresets(), { where, energy, favourites: library.favourites, used: late }).filter((p) => match(p.name) || match(SCENES[p.params.scene ?? 0])).map(presetCard);
+      if (where === 'favourites') empty = 'Star a preset to keep it here.'; else if (where === 'used' && !query) empty = 'The presets you use appear here.';
       const every = cycle.every !== 'off' && EVERY.find(([v]) => v === cycle.every)[1];
-      bar = [h('label', {}, 'Show', choice('Show', places, where, (v) => { where = v; draw(true); })), link('Save this look…', save), link('Copy a link', () => actions.share(), { title: 'Shows this look, moving, in any browser' }),
+      bar = [h('label', {}, 'Show', choice('Show', places, where, (v) => { where = v; late = [...(library.ui.used ?? [])]; draw(true); })), choice('How much happens', ENERGIES, energy, (v) => { energy = v; draw(true); }), link('Save this look…', save), link('Copy a link', () => actions.share(), { title: 'Shows this look, moving, in any browser' }),
         link('More', () => { rest = !rest; draw(); }, { className: 'link more', 'aria-expanded': rest, 'aria-controls': 'looksmore' }), !rest && every && h('span', {}, every === EVERY[1][1] ? 'Changes with the music.' : `Changes every ${every}.`)];
       under = rest ? [h('label', {}, 'Change by itself', choice('Change by itself', EVERY, cycle.every, (v) => { looks.setCycle({ every: v }); draw(); })),
-        cycle.every !== 'off' && h('label', {}, 'from', choice('What it plays', [['presets', 'All presets'], ['scenes', 'All scenes'], ...places.filter(([k]) => k === 'favourites' || k.startsWith('folder:'))], cycle.what, (v) => looks.setCycle({ what: v }))),
+        cycle.every !== 'off' && h('label', {}, 'from', choice('What it plays', [['presets', 'All presets'], ['scenes', 'All scenes'], ['favourites', 'Favourites'], ...mine], cycle.what, (v) => looks.setCycle({ what: v }))),
         h('label', {}, 'Glide', choice('Glide between presets', [[0, 'Off'], [250, '¼ s'], [1000, '1 s'], [3000, '3 s'], [8000, '8 s']], app.doc.morph ?? 0, (v) => { app.doc.morph = Number(v); actions.save(); })),
         link('Open file…', () => send('loadPreset')), link('Save to file…', actions.presetFile),
         library.hidden.length > 0 && link('Bring back hidden presets', () => changeLibrary((l) => { l.hidden = []; }).then(draw))] : [];
@@ -191,8 +216,9 @@ export function createBrowser(root, app, actions, thumbs) {
       bar = [h('span', {}, 'Click one to use it.'), h('label', {}, 'Distance', segmented('Distance', [[0.18, 'Close'], [0.4, 'Medium'], [0.85, 'Far']], () => far, (v) => { far = v; more(); draw(true); })), button(chosen > 0 ? 'More like the chosen one' : 'Show others', () => { more(); draw(true); })];
     } else if (galleries[kind]) {
       items = gallery();
-      bar = [h('div.segmented', { role: 'group', 'aria-label': 'Which effect' }, ...galleries[kind].map(([, label], i) => h('button', { type: 'button', 'aria-pressed': i === parts[kind], onclick: () => { parts[kind] = i; draw(true); } }, label))),
-        h('span', {}, kind === 'logo' ? 'Pick one of each. They work in every scene.' : actions.hasPicture() ? 'Pick one, or one of each.' : 'Shown on your logo until you drop a photo or video.')];
+      const over = galleries[kind][parts[kind]][0] === 'whole';
+      bar = kind === 'filters' ? [h('span', {}, 'A filter colours the whole picture, logo and words included.'), values.filter > 0 && link('Set its amount', () => actions.reveal('filterAmount'))] : [h('div.segmented', { role: 'group', 'aria-label': 'Which effect' }, ...galleries[kind].map(([, label], i) => h('button', { type: 'button', 'aria-pressed': i === parts[kind], onclick: () => { parts[kind] = i; draw(true); } }, label))),
+        h('span', {}, kind === 'logo' ? 'Pick one of each. They work in every scene.' : over ? 'Lies over the scene and the logo. Words and extra pictures stay clear.' : !actions.showsPicture() ? 'Brings up your photo or video. To keep this scene, use “Over everything”.' : actions.hasPicture() ? 'Pick one, or one of each.' : 'Shown on your logo until you drop a photo or video.')];
     } else if (kind === 'scenes') {
       const first = SCENES.map((_, i) => actions.factory.findIndex((p) => p.params.scene === i));
       items = SCENES.map((s, i) => { if (!match(s)) return null; const look = { ...actions.factory[first[i]], factory: first[i] }, { shot, canvas } = pictureOf(look, cell(first[i])), el = card(s, i === Math.round(values.scene), () => { actions.goScene(i); draw(); }, shot, look, canvas); el.oncontextmenu = (e) => actions.menu(e, `scene:${i}`); return el; }).filter(Boolean);
@@ -252,11 +278,13 @@ export function createBrowser(root, app, actions, thumbs) {
   }
 
   const open = (next) => {
-    if (next.endsWith('2')) { next = next.slice(0, -1); parts[next] = 1; } else if (next in parts && kind !== next) parts[next] = 0;
+    // A number behind the name says which of its lists. Without a photo on the picture, the effects that go over any scene come first.
+    if (/[23]$/.test(next)) { parts[next.slice(0, -1)] = Number(next.at(-1)) - 1; next = next.slice(0, -1); } else if (next in parts && kind !== next) parts[next] = next === 'effects' && !actions.showsPicture() ? 2 : 0;
     if (kind !== next) { query = ''; if (next === 'variations') kids = null; }
     asking = null;
     const outside = !root.contains(document.activeElement);
     if (outside) giveBack = keyboard();
+    late = [...(library.ui.used ?? [])];
     kind = next; root.hidden = false; size(); draw(true);
     if (!outside) return;
     // The keyboard goes to what is chosen now, or to the first card.
@@ -273,5 +301,5 @@ export function createBrowser(root, app, actions, thumbs) {
   }
   /** Opens the presets with everything that is there, and points at one of the things under More. */
   function unfold(label) { rest = true; asking = null; if (kind !== 'presets') open('presets'); else draw(); [...root.querySelectorAll('.under select, .under button')].find((x) => called(x) === label)?.focus(); }
-  return { open, close, draw, save, unfold, get isOpen() { return !!kind; }, get asking() { return !!asking; }, toggle(next) { if (kind && kind === next.replace(/2$/, '')) close(); else open(next); } };
+  return { open, close, draw, save, unfold, get isOpen() { return !!kind; }, get asking() { return !!asking; }, toggle(next) { if (kind && kind === next.replace(/[23]$/, '')) close(); else open(next); } };
 }

@@ -3,12 +3,14 @@ import { CTRL, h } from './dom.js';
 import { icon } from './icons.js';
 import { activeOf, button, check, chips, choice, createControls, field, iconButton, inside, link, number as ranged, openMenu, section, segmented, slide } from './controls.js';
 import { GIF, RATIOS, SIZES, TARGETS, parseRatio } from './ratio.js';
-import { KNOBS, SCENES, byId, defs, values } from './params.js';
+import { KNOBS, SCENES, byId, choicesOf, defs, nameOf, values } from './params.js';
 import { SCENE_INFO, logoIn, slidersOf } from './scenes/index.js';
-import { PHOTO_MODES } from './scenes/photo.js';
+import { FILLS, PHOTO_MODES } from './scenes/photo.js';
 import { MATERIALS, MOTIONS } from './logofx.js';
 import { EXAMPLES, knobsOf } from './scenes/custom.js';
-import { FONTS, HANDOVERS, LOOKS, linesOf } from './text.js';
+import { FONTS, HANDOVERS, LOOKS, ROUND, linesOf } from './text.js';
+import { tooLong } from './wording.js';
+import { HOLDS } from './timeline.js';
 import { isTimed, parseLines, withoutTimes } from './lyrics.js';
 import { changeLibrary, library } from './library.js';
 import { PARTS, clock } from './audio.js';
@@ -17,8 +19,8 @@ import { MOST } from './marks.js';
 
 export const TABS = ['Look', 'Effects', 'Logo', 'Text', 'Sound', 'Export'];
 /** Where each control is, for Find. */
-const HOME = { Response: 'Sound', 'Listens to': 'Sound', Logo: 'Logo', 'Logo effect': 'Logo', Text: 'Text', Moves: 'Effects', Time: 'Effects', Frame: 'Effects', Lens: 'Effects', Fade: 'Effects', Layer: 'Effects', Safety: 'Export' };
-export const tabOf = (d) => (['trails', 'chaos', 'vignette'].includes(d.id) ? 'Effects' : HOME[d.group] ?? 'Look');
+const HOME = { Response: 'Sound', 'Listens to': 'Sound', Logo: 'Logo', 'Logo effect': 'Logo', Text: 'Text', Moves: 'Effects', Time: 'Effects', Frame: 'Effects', Lens: 'Effects', Fade: 'Effects', Layer: 'Effects', 'Whole picture': 'Effects', Transition: 'Effects', Safety: 'Export' };
+export const tabOf = (d) => (['trails', 'chaos', 'vignette', 'filmGrain'].includes(d.id) ? 'Effects' : HOME[d.group] ?? 'Look');
 const time = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 export function createPanel(root, app, actions, audio) {
@@ -40,6 +42,24 @@ export function createPanel(root, app, actions, audio) {
   function effectPicker(kind, names, index, set, title) {
     const step = (by) => () => set((index + by + names.length) % names.length);
     return stepper({ title, name: names[index], what: 'effect', open: () => actions.browse(kind), previous: { onclick: step(-1) }, next: { onclick: step(1) } });
+  }
+  /** One of a list with names that lies over the whole picture, with its gallery, and how much of it there is. */
+  function wholePicker(d, kind, title) {
+    const all = choicesOf(d).map(([n]) => n), at = Math.max(0, all.indexOf(Math.round(values[d.id]))), step = (by) => () => { actions.useEffect(d.id, all[(at + by + all.length) % all.length]); };
+    const row = stepper({ title, name: nameOf(d, values[d.id]), what: title.toLowerCase(), open: () => actions.browse(kind), previous: { onclick: step(-1) }, next: { onclick: step(1) } }), tag = document.createTextNode(''), target = `param:${d.id}`;
+    row.querySelector('.title small').append(tag);
+    const badge = () => { const said = actions.timeline?.has(d.id) ? 'song' : actions.midi.label(target); tag.textContent = said ? `, ${said}` : ''; };
+    row.dataset.param = d.id;
+    row.oncontextmenu = (e) => controls.targetMenu(e, target, d);
+    rows[d.id] = { show() {}, badge, track: row.querySelector('.title') };
+    badge();
+    return [row, at > 0 && slider(byId[`${d.id}Amount`], `${title} amount`)];
+  }
+  /** With parts, a value belongs to the part it was chosen in. This gives it to all of them, and takes it back. */
+  function wholeSong(ids, what) {
+    const { timeline } = actions;
+    if (!app.song?.hasParts || timeline.rests) return null;
+    return h('div.links', {}, link('Use in the whole song', () => timeline.spread(ids), { title: `${what} of this part, in every part` }), timeline.holds(ids) && link('Each part its own', () => timeline.gather(ids), { title: 'Every part gets its own back' }));
   }
   const pictureIndex = () => Math.min(PHOTO_MODES.length, Math.round(values.picture) || Math.round(values.scene === 4 ? values.mode : values.layerMode)) - 1;
 
@@ -134,7 +154,7 @@ export function createPanel(root, app, actions, audio) {
   const tabs = {
     Look() {
       const scene = Math.round(values.scene), sceneSliders = slidersOf(values), keep = library.ui.keep ?? { logo: true, effects: true };
-      const colour = ['bloom', 'brightness', 'hue', 'hueDrift'].map((id) => byId[id]);
+      const colour = ['brightness', 'saturation', 'contrast', 'warmth', 'bloom', 'hue', 'hueDrift'].map((id) => byId[id]), said = activeOf(controls, colour);
       sceneList = listOf(sceneSliders);
       return [
         stepper({ name: app.doc.preset || 'Choose a preset', what: 'preset', open: () => actions.browse('presets'), previous: { onclick: () => actions.stepPreset(-1) }, next: { onclick: () => actions.stepPreset(1) } }),
@@ -146,16 +166,18 @@ export function createPanel(root, app, actions, audio) {
         fold('scene', 'Scene', [
           stepper({ name: SCENES[scene], what: 'scene', open: () => actions.browse('scenes'), previous: { onclick: () => actions.goScene(scene - 1), oncontextmenu: (e) => controls.targetMenu(e, 'action:previousScene') }, next: { onclick: () => actions.goScene(scene + 1), oncontextmenu: (e) => controls.targetMenu(e, 'action:nextScene') } }),
           modePicker('mode', scene), ...sceneExtras(), ...[...sceneSliders].map(([id, name]) => slider(byId[id], name))], { summary: () => SCENES[scene] }),
-        fold('colour', 'Colour', [h('button.palette', { type: 'button', 'aria-label': 'All palettes', title: 'All palettes', onclick: () => actions.browse('palettes') }, ...actions.palette().map((c) => h('i', { style: `background:${c}` }))), ...sliders(colour)], { summary: activeOf(controls, colour) }),
+        fold('colour', 'Colour', [h('button.palette', { type: 'button', 'aria-label': 'All palettes', title: 'All palettes', onclick: () => actions.browse('palettes') }, ...actions.palette().map((c) => h('i', { style: `background:${c}` }))), ...wholePicker(byId.filter, 'filters', 'Filter'), wholeSong(HOLDS.colour, 'The filter, saturation, contrast and warmth'), ...sliders(colour)], { summary: () => [choicesOf(byId.filter).some(([n]) => n && n === Math.round(values.filter)) && nameOf(byId.filter, values.filter), said()].filter(Boolean).join(', ') }),
         fold('knobs', 'Knobs', [h('p.note', {}, 'One knob can turn many controls. Right-click any slider and put it on a knob. Your DAW can automate them, and right-click a knob for MIDI.'), ...KNOBS.map((id, i) => knobRow(id, i))], { folded: true, summary: () => (app.doc.knobs ?? []).map((k, i) => Object.keys(k?.links ?? {}).length && controls.knobName(i)).filter(Boolean).join(', ') }),
       ];
     },
 
     Effects() {
-      const layer = Math.round(values.layer), part = (id, title, list, folded, more = list) => fold(id, title, more.map((d) => (d.nodeType ? d : slider(d))), { folded, summary: activeOf(controls, list) });
-      const finish = ['trails', 'chaos', 'vignette'].map((id) => byId[id]), lapse = [byId.time, ...(values.time > 0 ? [byId.timeAmount] : [])];
-      return [part('moves', 'Moves with the kick', group('Moves')), part('time', 'Time', lapse), part('finish', 'Finish', finish), part('frame', 'Frame', group('Frame'), true), part('lens', 'Lens', group('Lens'), true),
-        part('layer', 'Second scene', [byId.layer], true, [byId.layer, ...(layer ? [modePicker('layerMode', layer - 1), byId.layerOpacity, byId.layerBlend].filter(Boolean) : [])]), part('fade', 'Fade from black', group('Fade'), true)];
+      const layer = Math.round(values.layer), part = (id, title, list, folded, more = list) => fold(id, title, more.filter(Boolean).map((d) => (d.nodeType ? d : slider(d))), { folded, summary: activeOf(controls, list) });
+      const finish = ['trails', 'chaos', 'vignette', 'filmGrain'].map((id) => byId[id]), lapse = [byId.time, ...(values.time > 0 ? [byId.timeAmount] : [])];
+      const e = app.doc.export, over = Math.round(values.whole);
+      return [part('moves', 'Moves with the kick', group('Moves')),
+        fold('whole', 'Over the whole picture', [...wholePicker(byId.whole, 'effects3', 'Effect'), wholeSong(HOLDS.whole, 'The effect'), !over && h('p.note', {}, 'Tape, Halftone, Water Drops and more, over any scene and the logo.'), e.type === 'overlay' && FILLS.has(over - 1) && h('p.note', {}, 'This one would cover everything behind a see-through video, so that is made without it.')], { summary: () => (over > 1 ? nameOf(byId.whole, over) : '') }), part('time', 'Time', lapse), part('finish', 'Finish', finish, false, [...finish, wholeSong(HOLDS.grain, 'The film grain')]), part('frame', 'Frame', group('Frame'), true), part('lens', 'Lens', group('Lens'), true),
+        part('layer', 'Second scene', [byId.layer], true, [byId.layer, ...(layer ? [modePicker('layerMode', layer - 1), byId.layerOpacity, byId.layerBlend].filter(Boolean) : [])]), fold('transition', 'Between looks', [slider(byId.transition), h('div.links', {}, link('Show it once', actions.showTransition, { title: 'Plays it in the picture' })), h('p.note', {}, app.hello.standalone ? 'For parts of a song that begin with a fade, and for looks that change by themselves.' : 'For looks that change by themselves.')], { folded: true, summary: () => (values.transition > 0 ? nameOf(byId.transition, values.transition) : '') }), part('fade', 'Fade from black', group('Fade'), true)];
     },
 
     Logo() {
@@ -180,12 +202,18 @@ export function createPanel(root, app, actions, audio) {
 
     Text() {
       const t = app.doc.text, set = (key, name, number) => (v) => { actions.edit(name, () => { t[key] = number ? Number(v) : v; }); if (key === 'look' || key === 'font') refresh(); };
-      const input = filePicker('.ttf,.otf,.woff,.woff2', actions.useMedia), lyrics = filePicker('.lrc,.srt,.vtt,.txt', actions.useLyrics), count = h('p.note'), timing = () => { const said = parseLines(t.lines).filter((l) => l.text); return [said.filter((l) => l.t !== undefined).length, said.length]; };
-      const showCount = () => { const n = linesOf(t).length, [done, all] = timing(); count.textContent = !n ? 'Your name, a track title or lyrics, one line per row.' : done && actions.hasSong() ? `${done} of ${all} lines come with the song.` : `Showing ${t.on ? `line ${Math.min(t.on, n)}` : 'nothing'} of ${n}`; groups.lyrics?.tell(); };
+      const input = filePicker('.ttf,.otf,.woff,.woff2', actions.useMedia), lyrics = filePicker('.lrc,.srt,.vtt,.txt', actions.useLyrics), count = h('p.note'), long = h('p.note'), timing = () => { const said = parseLines(t.lines).filter((l) => l.text); return [said.filter((l) => l.t !== undefined).length, said.length]; };
+      // What a row cannot show is missing in the video, so it is said where the words are typed.
+      const showLong = () => {
+        const one = ROUND.has(t.look), cut = linesOf(t).filter((l) => tooLong(l, one || !values.textWrap ? 1 : 2)).length;
+        long.hidden = !cut;
+        long.replaceChildren(cut > 1 ? `${cut} lines are longer than what fits. ` : 'One line is longer than what fits. ', ...(one ? [`${t.look} shows its beginning.`] : values.textWrap ? [] : [link('Long lines…', () => actions.reveal('textWrap'), { title: 'Show them in several rows' })]));
+      };
+      const showCount = () => { const n = linesOf(t).length, [done, all] = timing(); count.textContent = !n ? 'Your name, a track title or lyrics, one line per row.' : done && actions.hasSong() ? `${done} of ${all} lines come with the song.` : `Showing ${values.textLine > n ? 'nothing' : values.textLine || t.on ? `line ${values.textLine || Math.min(t.on, n)}` : 'nothing'} of ${n}`; groups.lyrics?.tell(); showLong(); };
       const place = ['textSize', 'textX', 'textY', 'textRotation', 'textOpacity', 'textLine'].map((id) => byId[id]);
       showCount();
       return [input, lyrics,
-        h('textarea', { rows: 5, value: t.lines, spellcheck: false, placeholder: 'Type your words here', 'aria-label': 'Words', oninput() { looks.remember('Words', { id: 'words', with: ['extras'] }); t.lines = this.value; if (!t.on && t.lines.trim()) t.on = 1; showCount(); actions.extrasChanged(); } }), count,
+        h('textarea', { rows: 5, value: t.lines, spellcheck: false, placeholder: 'Type your words here', 'aria-label': 'Words', oninput() { looks.remember('Words', { id: 'words', with: ['extras'] }); t.lines = this.value; if (!t.on && t.lines.trim()) t.on = 1; showCount(); actions.extrasChanged(); } }), count, long,
         h('div.quick', {}, action('Previous', 'action:previousLine', () => { actions.stepLine(-1); showCount(); }), action('Next line', 'action:nextLine', () => { actions.stepLine(1); showCount(); }), button('Clear', () => { t.on = 0; actions.extrasChanged(); showCount(); })),
         fold('lyrics', 'In time with the song', [h('div.quick', {}, button('Tap along', actions.tapLyrics, { title: 'Play the song and press Space when a line begins' }), button('Open lyrics…', () => lyrics.click(), { title: 'LRC, SRT, VTT or plain text' })),
           h('p.note', {}, isTimed(t.lines) ? 'Each time stands before its line, like [01:23.45]. Drag the words in the timeline to move them.' : 'Give every line its moment, and the words come with the song, also in the finished video.'),
@@ -195,6 +223,7 @@ export function createPanel(root, app, actions, audio) {
           ['Spell', 'Stack'].includes(t.look) && field('Step on', choice('Step on', [[1, 'Every kick'], [2, 'Every 2 kicks'], [4, 'Every 4 kicks']], t.every, set('every', 'Step on', true))),
           field('Font', fontPicker(t)), h('div.links', {}, link('Use a font file…', () => input.click())),
           field('Weight', segmented('Weight', [[300, 'Light'], [500, 'Medium'], [800, 'Bold']], () => ([300, 500, 800].includes(t.weight) ? t.weight : 800), set('weight', 'Weight', true))),
+          slider(byId.textStyle, 'Letters'), slider(byId.textWrap, 'Long lines'),
           field('Colour', choice('Colour', [['light', 'White'], ...[0, 1, 2, 3, 4].map((i) => [i, `Palette ${i + 1}`])], t.colour, set('colour', 'Text colour'))),
           check('Keep clear of effects', t.clean, (v) => set('clean', 'Keep clear of effects')(v))], { summary: () => `${t.look}, ${t.own ? t.own.name : t.system || t.font}` }),
         fold('textplace', 'Place and size', [slider(byId.textSize), slider(byId.textX, 'Across'), slider(byId.textY, 'Up and down'), slider(byId.textRotation), slider(byId.textOpacity), slider(byId.textLine, 'Pin to line')], { summary: activeOf(controls, place) })];
@@ -406,7 +435,7 @@ export function createPanel(root, app, actions, audio) {
       for (const id in changed) rows[id]?.show();
       const has = (...ids) => ids.some((id) => id in changed);
       if (page) return;
-      if (((has('scene', 'picture', 'picture2') || listOf(slidersOf(values)) !== sceneList) && shownTab === 'Look') || (has('logoMaterial', 'logoMotion') && shownTab === 'Logo') || (has('time') && shownTab === 'Effects') || (has('layer') && shownTab !== 'Logo')) { if (!root.contains(document.activeElement) || !document.activeElement.matches('input, textarea, [role=slider]')) refresh(); }
+      if (((has('scene', 'picture', 'picture2') || listOf(slidersOf(values)) !== sceneList) && shownTab === 'Look') || (has('logoMaterial', 'logoMotion') && shownTab === 'Logo') || (has('filter') && shownTab === 'Look') || (has('time', 'whole') && shownTab === 'Effects') || (has('layer') && shownTab !== 'Logo')) { if (!root.contains(document.activeElement) || !document.activeElement.matches('input, textarea, [role=slider]')) refresh(); }
     },
     /** Opens the file picker for a picture beside the logo. */
     addPicture() { page = ''; app.doc.tab = 'Logo'; app.doc.panel = true; refresh(); actions.layout(); addPicture?.(); },

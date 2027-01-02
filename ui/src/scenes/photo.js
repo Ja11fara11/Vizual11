@@ -1,9 +1,17 @@
 import * as THREE from 'three';
 import { head, seeded, shaderPass } from './common.js';
+import { byId } from '../params.js';
 import { COPY, FEEDBACK, MORE, MORE_MODES, PARTICLES } from './photofx.js';
 
 /** The first is the picture as it is. The Mode parameter reaches the first 24, Picture Effect reaches all. */
 export const PHOTO_MODES = ['Plain', 'Liquid', 'Spiral', 'Hallway', 'Planet', 'Shatter', 'Prism', 'Streaks', 'Slit Scan', 'Screens', 'Poster', 'Solar', 'Halftone', 'Tape', 'ASCII', 'LED Wall', 'Thermal', 'Night Vision', 'Duotone', 'Dither', 'Neon Lines', 'Rain Glass', 'Contours', 'Blocks', ...MORE_MODES];
+/** The effects that also go over a whole picture, counted from 0. Left out are the plain one and those that live from the pictures before or draw a cloud of points. */
+export const OVERALL = new Set(PHOTO_MODES.map((_, i) => i).filter((i) => i > 0 && i < PARTICLES && !FEEDBACK.has(i)));
+/** Those that cost too much on every pixel of a large picture are drawn in half the size while it plays. A video gets all of it. */
+export const HEAVY = new Set([7, 24, 29, 30, 32, 34, 37]);
+/** Those with a ground of their own. Under a see-through video they would cover everything, so there they stay off. Measured on a black picture. */
+export const FILLS = new Set([4, 13, 14, 16, 17, 18, 21, 24, 25, 26, 29, 31, 37, 39, 40]);
+byId.whole.names = ['None', ...PHOTO_MODES.map((name, i) => (OVERALL.has(i) ? name : undefined))];
 /** Modes, counted from 1, in which a slider does nothing at all, and modes in which its movement hardly shows. Measured, from one end of the slider to the other. */
 export const PHOTO_IDLE = {
   camera: [3], shape: [1, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 33, 40, 41], detail: [1, 2, 4, 5, 7, 12, 14, 17, 18, 19, 25, 40], speed: [1, 6, 8, 10, 11, 13, 15, 17, 19, 20, 21, 24, 35, 36, 39, 44],

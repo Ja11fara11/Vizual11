@@ -89,3 +89,13 @@ test('whatever happens, a control that no curve moves is where the hand left it'
     }
   } finally { Math.random = random; }
 });
+
+test('a movement from a stranger neither stops the app nor sticks', () => {
+  const { Motion, defaults, byId } = ui, m = new Motion(), audio = { bands: new Float32Array(4), kick: 1, kickCount: 0, rms: 0.5, spectrum: new Float32Array(64).fill(0.5), heard: 255, parts: new Array(8).fill(0.5), partHits: new Array(8).fill(0) };
+  const bad = [{ source: 'range', low: 0, high: 5e8 }, { source: 'range', low: 'a', high: NaN, by: 'hits' }, { source: 'part', part: 99 }, { source: 'wave', shape: 'constructor', beats: 0 }, { source: 'kick', attack: NaN, release: NaN }, { source: 'level', attack: NaN, release: undefined }, { source: 'level', amount: 'x' }];
+  const began = performance.now();
+  for (const mod of bad) for (let i = 0; i < 20; i++) { audio.kickCount++; m.run({ bloom: { amount: 1, ...mod } }, 1 / 60, { ...defaults }, audio, []); assert.ok(m.live.bloom >= byId.bloom.min && m.live.bloom <= byId.bloom.max, JSON.stringify(mod)); }
+  assert.ok(performance.now() - began < 500);
+  for (let i = 0; i < 60; i++) m.run({ bloom: { source: 'level', amount: 1, attack: 5, release: 250 } }, 1 / 60, { ...defaults }, audio, []);
+  assert.ok(m.live.bloom > defaults.bloom, 'a good movement works again in the same place');
+});
