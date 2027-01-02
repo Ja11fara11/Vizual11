@@ -55,6 +55,7 @@ export class Tunnel {
   }
 
   render(renderer, target, { dt, time, u }) {
+    this.scene.environment = this.engine.room;                  // another one after the graphics driver was restarted
     if (this.pending) this.build();
     if (this.sides !== u.uSym.value) this.buildRings(u.uSym.value);
     const { palette, background } = this.engine, kick = u.uKick.value, punch = u.uPunch.value, cam = u.uCam.value, intensity = u.uIntensity.value;

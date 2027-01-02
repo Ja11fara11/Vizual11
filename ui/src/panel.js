@@ -23,7 +23,7 @@ const time = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart
 
 export function createPanel(root, app, actions, audio) {
   const { looks } = actions, controls = createControls(app, actions, audio), { slider, action, rows } = controls;
-  let meterBars = [], kickLight, meterNote, dock, quick, tempo, tools, seekBar = null, page = '', groups = {}, ears = [], sceneList = '', fonts = null, addPicture = null;
+  let meterBars = [], kickLight, meterNote, dock, quick, changed, tempo, tools, seekBar = null, page = '', groups = {}, ears = [], sceneList = '', fonts = null, addPicture = null;
 
   const group = (name) => defs.filter((d) => d.group === name);
   const sliders = (list) => list.map((d) => slider(d));
@@ -138,9 +138,10 @@ export function createPanel(root, app, actions, audio) {
       sceneList = listOf(sceneSliders);
       return [
         stepper({ name: app.doc.preset || 'Choose a preset', what: 'preset', open: () => actions.browse('presets'), previous: { onclick: () => actions.stepPreset(-1) }, next: { onclick: () => actions.stepPreset(1) } }),
-        (quick = h('div.quick', {})), refreshQuick(), partNote(),
-        h('div.field.keep', {}, h('span', { title: 'What Shuffle may change' }, 'Shuffles'), chips('Shuffle changes', [['scene', 'Scene'], ['colours', 'Colours'], ['logo', 'Logo'], ['effects', 'Effects']], (id) => !(library.ui.keep ?? keep)[id],
+        (quick = h('div.quick', {})),
+        h('div.field.keep', {}, h('span', {}, 'Shuffle changes'), chips('Shuffle changes', [['scene', 'Scene'], ['colours', 'Colours'], ['logo', 'Logo'], ['effects', 'Effects']], (id) => !(library.ui.keep ?? keep)[id],
           (id) => { library.ui.keep = { ...(library.ui.keep ?? keep), [id]: !(library.ui.keep ?? keep)[id] }; const now = library.ui.keep; changeLibrary((l) => { l.ui.keep = now; }).catch(() => {}); })),
+        (changed = h('div.changed', {})), refreshQuick(), partNote(),
         slider(byId.energy),
         fold('scene', 'Scene', [
           stepper({ name: SCENES[scene], what: 'scene', open: () => actions.browse('scenes'), previous: { onclick: () => actions.goScene(scene - 1), oncontextmenu: (e) => controls.targetMenu(e, 'action:previousScene') }, next: { onclick: () => actions.goScene(scene + 1), oncontextmenu: (e) => controls.targetMenu(e, 'action:nextScene') } }),
@@ -273,8 +274,9 @@ export function createPanel(root, app, actions, audio) {
     const own = library.presets.some((p) => p.name === app.doc.preset);
     quick.replaceChildren(
       action('Shuffle', 'action:shuffle', () => looks.shuffle(), { title: 'Something new (X)' }), action('Variations', 'action:variations', () => actions.browse('variations'), { title: 'Relatives of this look to choose from (J)' }),
-      button('A/B', looks.swap, { disabled: !looks.canSwap(), title: 'Compare with the look before (B)' }),
-      ...(app.edited ? [h('div.changed', {}, h('span.note', {}, app.doc.preset ? 'Changed' : 'Not saved yet'), own && link('Update', () => actions.savePreset(app.doc.preset)), link('Save as…', () => actions.saveLook()), app.doc.preset && link('Revert', actions.revert))] : []));
+      button('A/B', looks.swap, { disabled: !looks.canSwap(), title: 'Compare with the look before (B)' }));
+    changed.hidden = !app.edited;
+    changed.replaceChildren(...(app.edited ? [h('span.note', {}, app.doc.preset ? 'Changed' : 'Not saved yet'), own && link('Update', () => actions.savePreset(app.doc.preset)), link('Save as…', () => actions.saveLook()), app.doc.preset && link('Revert', actions.revert)].filter(Boolean) : []));
     return null;
   }
 
@@ -424,9 +426,11 @@ export function createPanel(root, app, actions, audio) {
       const now = performance.now();
       if (audio.peak > 0.001) lastSound = now;
       const quiet = now - lastSound > 3000 && app.exporting.state !== 'rendering';
-      if (meterNote.hidden === quiet) {
+      // A song that was opened but not started, or another input, changes what the note has to say while it stays quiet.
+      const { to, name } = app.listening, alone = app.hello.standalone, about = quiet ? [alone, to, name, app.track.name, app.track.playing].join('\n') : '';
+      if (meterNote.hidden === quiet || (quiet && meterNote.about !== about)) {
         meterNote.hidden = !quiet;
-        const { to, name } = app.listening, alone = app.hello.standalone;
+        meterNote.about = about;
         if (quiet) meterNote.replaceChildren(h('p', {}, !alone ? 'No sound yet. Press play in your DAW.' : to === 'computer' ? 'No sound yet. Play something on this computer.' : to ? `No sound from ${name || 'the input'} yet.` : app.track.name && !app.track.playing ? 'The song is paused.' : 'No sound yet.'),
           ...(alone && to !== 'computer' ? [h('div.links', {}, to ? link('Choose another input', () => this.show('Sound', 'Input')) : app.track.name ? link('Play', () => send('play')) : link('Open a song…', () => send('openTrack')),
             !to && app.hello.computerAudio && link('Listen to this computer', () => actions.listenTo('computer')), !to && link('Use a microphone', () => actions.listenTo('input')))] : []));

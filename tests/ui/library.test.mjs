@@ -29,3 +29,13 @@ test('changes of the presets file that come at the same moment are all kept', as
   await readLibrary();
   assert.deepEqual([library.presets.map((p) => p.name), library.favourites, library.slots], [['Mine'], ['Mine'], { 3: 'Mine' }]);
 });
+
+test('a look saved under a taken name comes back with the one it replaced, which can be put back', async () => {
+  const { isFactory, keepPreset, library } = ui, scene = () => library.presets.filter((p) => p.name === 'Twice').map((p) => [p.params.scene, p.folder]);
+  assert.equal(await keepPreset({ name: 'Twice', params: { scene: 1 }, folder: '' }), undefined);
+  const old = await keepPreset({ name: 'Twice', params: { scene: 2 }, folder: 'Live' });
+  assert.deepEqual([old.params.scene, scene()], [1, [[2, 'Live']]]);
+  await keepPreset(old);
+  assert.deepEqual(scene(), [[1, '']], 'also out of the folder that the other one was in');
+  assert.deepEqual([isFactory('Stained Glass'), isFactory('Twice')], [true, false]);
+});

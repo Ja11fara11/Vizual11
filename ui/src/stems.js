@@ -1,5 +1,6 @@
 import { PARTS, audio, hearPart } from './audio.js';
 import { api, uploadMedia } from './bridge.js';
+import { unusable } from './files.js';
 import { share } from './jobs.js';
 import { linesOf } from './text.js';
 import { byId, defaultMod, toUnit, values } from './params.js';
@@ -68,7 +69,7 @@ export function createStems(app, { toast, remember, changed, free }) {
         (app.doc.stems ??= {})[mine] = [...kept, ...found];
         changed();
       }
-      toast(failed.length ? `${failed.join(', ')} could not be read.` : odd.length ? `${odd.join(', ')}: not as long as the song. Stems have to begin where the song begins.` : !app.doc.instruments.on ? `${found.map((s) => PARTS[s.part]).join(', ')}: ready to move any control, under “Part”.` : found.length > 1 ? `${found.length} stems added. Each one moves something of its own now.` : `${PARTS[found[0].part]} added. It moves something of its own now.`, 8000);
+      toast(failed.length ? unusable(failed.join(', '), 'song').message : odd.length ? `${odd.join(', ')}: not as long as the song. Stems have to begin where the song begins.` : !app.doc.instruments.on ? `${found.map((s) => PARTS[s.part]).join(', ')}: ready to move any control, under “Part”.` : found.length > 1 ? `${found.length} stems added. Each one moves something of its own now.` : `${PARTS[found[0].part]} added. It moves something of its own now.`, 8000);
     },
     set(i, part) { remember('Stems'); app.doc.stems[song()] = list().map((s, n) => (n === i ? { ...s, part } : s)); changed(); },
     remove(i) { remember('Stems'); const rest = list().filter((_, n) => n !== i); if (rest.length) app.doc.stems[song()] = rest; else delete app.doc.stems[song()]; changed(); },

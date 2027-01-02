@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import DEFAULT_SVG from '../../assets/mark.svg?raw';
 import { extractPalette } from './colours.js';
+import { explain, unusable } from './files.js';
 
 export const SIZE = 2048;          // square texture; the logo is centred inside it
 const FILL = 0.86;                 // longest side, leaving a transparent margin for clamped lookups
@@ -9,7 +10,7 @@ const FILL = 0.86;                 // longest side, leaving a transparent margin
 const loadImage = (src) => new Promise((resolve, reject) => {
   const i = new Image();
   i.onload = () => resolve(i);
-  i.onerror = () => reject(new Error('This image could not be read.'));
+  i.onerror = () => reject(new Error('image'));
   i.src = src;
 });
 
@@ -22,13 +23,18 @@ const readDataUrl = (blob) => new Promise((resolve, reject) => {
   r.readAsDataURL(blob);
 });
 
-/** File -> the serialisable form kept in the project: { name, type, data }. */
-export async function fromFile(file) {
-  const svg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
-  if (svg) return { name: file.name, type: 'svg', data: cleanSvg(await readText(file)).text };
-  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Drop a PNG or SVG file.');
+const isSvg = (file) => file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
+/** File -> the serialisable form kept in the project: { name, type, data }. One that shows nothing is turned away here, before it takes the place of a good one.
+    `kind` says which formats to name then. */
+export async function fromFile(file, kind = 'logo') {
+  try { return await serialise(file, kind); } catch (e) { throw explain(e, file.name, kind); }
+}
+async function serialise(file, kind) {
+  if (isSvg(file)) { const data = cleanSvg(await readText(file)).text; shows(await loadImage(svgUrl(data)), file.name, kind); return { name: file.name, type: 'svg', data }; }
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type) && !/\.(png|jpe?g|webp)$/i.test(file.name)) throw unusable(file.name, kind);
   let data = await readDataUrl(file);
   const image = await loadImage(data);
+  shows(image, file.name, kind);
   const longest = Math.max(image.width, image.height);
   if (longest > SIZE || file.type !== 'image/png') {      // keep DAW projects small
     const k = Math.min(1, SIZE / longest), c = canvasOf(Math.round(image.width * k), Math.round(image.height * k));
@@ -40,7 +46,7 @@ export async function fromFile(file) {
 
 function cleanSvg(text) {
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml'), svg = doc.documentElement;
-  if (doc.querySelector('parsererror') || svg.nodeName !== 'svg') throw new Error('This SVG is not valid.');
+  if (doc.querySelector('parsererror') || svg.nodeName !== 'svg') throw new Error('svg');
   doc.querySelectorAll('script, foreignObject').forEach((n) => n.remove());
   let box = svg.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number);
   if (!(box?.length === 4 && box[2] > 0 && box[3] > 0)) {
@@ -65,14 +71,16 @@ function visible(image) {
   for (let y = 0, i = 3; y < probe.height; y++)
     for (let x = 0; x < probe.width; x++, i += 4)
       if (px[i] > 8) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
-  if (x1 <= x0) throw new Error('This image is completely transparent.');
+  if (x1 <= x0) return null;
   return [x0, y0, x1, y1].map((v) => v / k);
 }
+const shows = (image, name, kind) => visible(image) ?? (() => { throw unusable(name, kind, 'is completely see-through'); })();
 
 /** Any picture for beside the logo, without its empty margins. */
 export async function cutOut(file, longest) {
-  const svg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
-  const image = await loadImage(svg ? svgUrl(cleanSvg(await readText(file)).text) : await readDataUrl(file)), [x0, y0, x1, y1] = visible(image);
+  let image;
+  try { image = await loadImage(isSvg(file) ? svgUrl(cleanSvg(await readText(file)).text) : await readDataUrl(file)); } catch (e) { throw explain(e, file.name, 'picture'); }
+  const [x0, y0, x1, y1] = shows(image, file.name, 'picture');
   const k = Math.min(1, longest / Math.max(x1 - x0, y1 - y0)), canvas = canvasOf(Math.max(1, Math.round((x1 - x0) * k)), Math.max(1, Math.round((y1 - y0) * k))), g = canvas.getContext('2d');
   g.imageSmoothingQuality = 'high';
   g.drawImage(image, x0, y0, x1 - x0, y1 - y0, 0, 0, canvas.width, canvas.height);
@@ -84,11 +92,11 @@ export async function cutOut(file, longest) {
 /** Serialised logo (or null for the built-in mark) -> everything the scenes need. */
 export async function buildLogo(source, ink = 'auto') {
   const s = source ?? { name: '', type: 'svg', data: DEFAULT_SVG };
-  const svg = s.type === 'svg' ? cleanSvg(s.data) : null;
-  const image = await loadImage(svg ? svgUrl(svg.text) : s.data);
+  let svg, image;
+  try { svg = s.type === 'svg' ? cleanSvg(s.data) : null; image = await loadImage(svg ? svgUrl(svg.text) : s.data); } catch (e) { throw explain(e, s.name, 'logo'); }
 
   // Without its empty margins, Logo Scale means the same thing for every file.
-  const [x0, y0, x1, y1] = visible(image);
+  const [x0, y0, x1, y1] = shows(image, s.name, 'logo');
   const scale = (SIZE * FILL) / Math.max(x1 - x0, y1 - y0);
   const ox = SIZE / 2 - ((x0 + x1) / 2) * scale, oy = SIZE / 2 - ((y0 + y1) / 2) * scale;
   const canvas = canvasOf(SIZE, SIZE), ctx = canvas.getContext('2d', { willReadFrequently: true });        // reading it back from the graphics card would stop the picture

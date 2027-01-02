@@ -99,11 +99,10 @@ export class Effects {
     const quad = this.quad = (uniforms, code) => { const s = shaderPass(engine, uniforms, code); Object.assign(s.material, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }); return s; };
     this.logo = quad({ uShadow: v(0) }, /* glsl */`
       uniform float uShadow;
-      float glow(vec2 l) { return fieldAt(l).g * boxed(l); }
       void main() {
         float k = 0.60 * uScale * (1.0 + 0.08 * uKick); vec2 p = screen() - uPos, l = rot(uRot) * p / k, s = rot(uRot) * (p + vec2(-0.05, 0.07) * uShadow) / k;
         vec4 logo = logoAt(l) * boxed(l) * uOpacity;
-        float dark = clamp(glow(l) * 0.55 + glow(s) * 1.5 * uShadow, 0.0, 0.9) * uOpacity;      // a little shade keeps it readable on anything
+        float dark = clamp(glowAt(l) * 0.55 + glowAt(s) * 1.5 * uShadow, 0.0, 0.9) * uOpacity;      // a little shade keeps it readable on anything
         gl_FragColor = over(vec4(logo.rgb * (1.0 + 0.3 * uKick), logo.a), vec4(0.0, 0.0, 0.0, dark));
       }`);
     this.logoMix = shaderPass(engine, { tIn: v(null), uKind: v(1) }, /* glsl */`

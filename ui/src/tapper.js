@@ -1,4 +1,4 @@
-import { h, meant } from './dom.js';
+import { h, keyboard, meant } from './dom.js';
 import { button, iconButton } from './controls.js';
 import { send } from './bridge.js';
 import { clearBefore, lineAt, parseLines, setTime, untimedFrom, withoutTimes } from './lyrics.js';
@@ -7,7 +7,7 @@ const EARLY = 0.1;            // seconds: a finger is a little late, and words r
 
 /** Times lyrics by ear: the song plays, and every press of the space bar starts the next line. */
 export function createTapper(root, app, actions) {
-  let next = 0, taps = [], seen = '';
+  let next = 0, taps = [], seen = '', giveBack = null;
   const words = h('div.lines', { 'aria-live': 'off' }), count = h('span.note'), source = () => app.doc.text.lines, lines = () => parseLines(source());
   const set = (text) => { actions.edit('Lyrics', () => { app.doc.text.lines = text; }); seen = ''; };
   const skip = (n, by) => { const all = lines(); while (all[n] && !all[n].text) n += by; return n; };       // lines without words are made here, not tapped
@@ -37,7 +37,7 @@ export function createTapper(root, app, actions) {
     set(last.text); next = last.next;
     if (app.track.name && t !== undefined) send('seek', { to: Math.max(0, t - 3) });
   }
-  function close() { if (root.hidden) return; root.hidden = true; document.removeEventListener('keydown', keys, true); actions.refresh(); }
+  function close() { if (root.hidden) return; root.hidden = true; document.removeEventListener('keydown', keys, true); actions.refresh(); giveBack?.(); }
   function keys(e) {
     const run = { Space: tap, KeyC: clear, Backspace: back }[meant(e)];
     if (!run || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input, textarea')) return;
@@ -49,9 +49,10 @@ export function createTapper(root, app, actions) {
     open() {
       if (!lines().some((l) => l.text)) return actions.toast('Type or open the words first.');
       if (!actions.hasSong()) return actions.toast(app.hello.standalone ? 'Open a song first.' : 'Press play in your DAW first.');
+      if (root.hidden) giveBack = keyboard();
       root.hidden = false;
       document.addEventListener('keydown', keys, true);
-      document.activeElement?.blur?.();
+      root.querySelector('.rec').focus({ preventScroll: true });
       // Goes on where the times end, or at the playhead when every line has one.
       const all = lines(), open = all.findIndex((l) => l.text && l.t === undefined);
       if (open === 0 || (open < 0 && app.position < 1)) return start(open < 0 ? 0 : open);

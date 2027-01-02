@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractPalette } from '../../ui/src/colours.js';
+import { contrast, extractPalette, readable } from '../../ui/src/colours.js';
+import { PALETTES } from '../../ui/src/palettes.js';
 
 /** Pixels of a logo that has these colours in equal shares, and is half see-through. */
 const logo = (...colours) => Uint8ClampedArray.from({ length: 4 * 400 }, (_, i) => { const n = i >> 2, c = colours[(n >> 1) % colours.length]; return n % 2 ? 0 : i % 4 === 3 ? 255 : parseInt(c.slice(1 + 2 * (i % 4), 3 + 2 * (i % 4)), 16); });
@@ -33,4 +34,12 @@ test('one colour beside white stays the only one', () => {
   const got = extractPalette(logo('#f2f2ee', '#e03e1a')), hue = (c) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); return Math.max(r, g, b) - Math.min(r, g, b) < 26 ? null : r > g && g > b; };
   assert.equal(got.length, 5);
   assert.ok(got.every((c) => hue(c) === null || hue(c) === true));
+});
+
+test('the accent can be read on the panel, and changes no more than it has to', () => {
+  for (const c of ['#e03e1a', '#ffffff', '#000000', '#1878ff', ...PALETTES.flatMap((p) => p.colours)]) {
+    const got = readable(c, '#141413');
+    assert.ok(contrast(got, '#141413') >= 4.5, `${c} became ${got}`);
+    if (contrast(c, '#141413') >= 4.5) assert.equal(got, c); else assert.ok(contrast(got, '#141413') < 4.7, `${c} became ${got}`);
+  }
 });

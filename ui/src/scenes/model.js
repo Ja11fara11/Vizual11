@@ -1,11 +1,11 @@
 import * as THREE from 'three';
+import { explain, unusable } from '../files.js';
 import { blobOf } from '../media.js';
 
 export const MODEL_MODES = ['Solid', 'Chrome', 'Wireframe', 'Dust', 'Shatter', 'Slices'];
 
 /** One file in, plain geometry out. Loaders are only fetched when a model is used. */
-async function read(item) {
-  const blob = await blobOf(item), ext = item.name.split('.').pop().toLowerCase();
+async function parse(blob, ext) {
   if (ext === 'obj') return new (await import('three/addons/loaders/OBJLoader.js')).OBJLoader().parse(await blob.text());
   const data = await blob.arrayBuffer();
   if (ext === 'fbx') return new (await import('three/addons/loaders/FBXLoader.js')).FBXLoader().parse(data, '');
@@ -17,6 +17,14 @@ async function read(item) {
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   return (await new GLTFLoader().parseAsync(data, '')).scene;
 }
+/** The same, but only if there is something to see in it. */
+export async function read(blob, name) {
+  const object = await parse(blob, name.split('.').pop().toLowerCase());
+  let solid = false;
+  object.traverse((o) => { solid ||= o.geometry?.attributes.position?.count > 2; });
+  if (!solid) throw unusable(name, 'model', 'has no shape in it');
+  return object;
+}
 
 export class Model {
   static solid = true;
@@ -24,9 +32,9 @@ export class Model {
     this.engine = engine;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 50);
-    this.scene.environment = engine.room;
     this.lights = [0, 1, 2].map(() => new THREE.PointLight(0xffffff, 30));
     this.pivot = new THREE.Group();
+    this.scene.environment = engine.room;
     this.scene.add(this.pivot, ...this.lights);
     this.uniforms = { uBurst: { value: 0 }, uCut: { value: 0 }, uTurn: { value: 0 }, uMelt: { value: 0 }, uClock: { value: 0 } };
     this.show(new THREE.Mesh(new THREE.TorusKnotGeometry(0.62, 0.22, 260, 36), new THREE.MeshStandardMaterial({ color: 0xb8b8b8 })));
@@ -60,7 +68,6 @@ export class Model {
       const count = Math.min(1, 9000 / n);
       this.parts.push({ count, mesh, wire, dust, solid, chrome });
     });
-    if (!this.parts.length) throw new Error('There is no geometry in this file.');
   }
 
   patch(material) {
@@ -82,7 +89,7 @@ export class Model {
     if ((item?.id ?? '') === (this.item?.id ?? '')) return;
     this.item = item;
     if (!item) return this.show(new THREE.Mesh(new THREE.TorusKnotGeometry(0.62, 0.22, 260, 36), new THREE.MeshStandardMaterial({ color: 0xffffff })));
-    this.loading = read(item).then((o) => { if (this.item === item) this.show(o); }).catch((e) => this.engine.onProblem?.(`${item.name}: ${e.message}`));
+    this.loading = blobOf(item).then((b) => read(b, item.name)).then((o) => { if (this.item === item) this.show(o); }).catch((e) => this.engine.onProblem?.(explain(e, item.name, 'model').message));
   }
 
   render(renderer, target, { time, u }) {
@@ -102,6 +109,7 @@ export class Model {
       p.chrome.color.copy(palette[3]).lerp(new THREE.Color(1, 1, 1), 0.65);
     }
     this.lights.forEach((l, i) => { l.color.copy(palette[i]); const a = time * 0.4 + i * 2.1; l.position.set(3 * Math.cos(a), 1.5 - i, 3 * Math.sin(a)); l.intensity = 5 + 26 * u.uBands.value.getComponent(i) * intensity; });
+    this.scene.environment = this.engine.room;                  // another one after the graphics driver was restarted
     this.scene.environmentIntensity = 0.28 + 0.3 * kick;
     this.pivot.rotation.set(0.25 * Math.sin(time * 0.3) * cam, time * 0.35, 0);
     this.pivot.scale.setScalar(1 + 0.07 * kick * intensity);

@@ -20,6 +20,21 @@ export function changeLibrary(change) {
   return mine;
 }
 
+/** One of the person's own. */
+export const ownPreset = (name) => library.presets.find((p) => p.name === name);
+/** Comes with Vizual11, and nobody has one of their own under this name. */
+export const isFactory = (name) => PRESETS.some((p) => p.name === name) && !ownPreset(name);
+/** Puts a look of one's own under its name, exactly as it is given. Comes back with the one that had the name before, if there was one, so that it can be brought back. */
+export async function keepPreset(look) {
+  let old;
+  await changeLibrary((l) => {
+    old = l.presets.find((p) => p.name === look.name);
+    if (PRESETS.some((p) => p.name === look.name)) l.hidden = [...new Set([...l.hidden, look.name])];        // out of a backup, say: then only one of the two shows
+    l.presets = [...l.presets.filter((p) => p !== old), look].sort((a, b) => a.name.localeCompare(b.name));
+  });
+  return old;
+}
+
 const factory = PRESETS.map((p, i) => ({ ...p, factory: i, folder: 'Vizual11' }));
 export const allPresets = () => [...library.presets, ...factory.filter((p) => !library.hidden.includes(p.name))];
 export const findPreset = (name) => allPresets().find((p) => p.name === name);

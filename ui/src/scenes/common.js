@@ -25,6 +25,8 @@ export const head = /* glsl */`
   vec4 logoAt(vec2 p) { return texture2D(tLogo, p / uRoom * 0.5 + 0.5); }
   vec2 fieldAt(vec2 p) { return texture2D(tField, p / uRoom * 0.5 + 0.5).rg; }
   float boxed(vec2 p) { return step(max(abs(p.x), abs(p.y)), uRoom); }
+  // The light around the logo. It ends before the edge of its picture does, or a strong kick would show that edge as a box.
+  float glowAt(vec2 p) { vec2 e = smoothstep(vec2(1.0), vec2(0.84), abs(p) / uRoom); return fieldAt(p).g * e.x * e.y; }
   float wave(float x) { return textureLod(tAudio, vec2(x, 0.25), 0.0).r; }
   float spectrum(float x) { return textureLod(tAudio, vec2(x, 0.75), 0.0).r; }
   float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = rot(0.6) * p * 2.03 + 7.1; a *= 0.5; } return s; }

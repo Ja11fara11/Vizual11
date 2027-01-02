@@ -203,7 +203,8 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
     },
     pool,
 
-    tick(dt) {
+    /** `hold` keeps the look that is there, while somebody gives it a name. */
+    tick(dt, hold = false) {
       if (glide) {
         glide.t = Math.min(1, glide.t + (dt * 1000) / glide.ms);
         const k = glide.t * glide.t * (3 - 2 * glide.t), next = {};
@@ -211,7 +212,7 @@ export function createLooks(app, { change, document, dissolve, logo, prepare }) 
         change(next);
         if (glide.t >= 1) glide = null;
       }
-      if (cycle.every === 'off') return;
+      if (cycle.every === 'off' || hold) return;
       since += dt;
       if (audio.kickCount !== lastKick) { lastKick = audio.kickCount; kicks++; }
       const [amount, unit] = cycle.every.split(' ');

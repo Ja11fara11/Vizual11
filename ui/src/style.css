@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  --ground: #141413; --raised: #20201f; --line: #333331; --text: #f2f2ee; --dim: #9f9f99; --accent: #e03e1a;
+  --ground: #141413; --raised: #20201f; --line: #333331; --text: #f2f2ee; --dim: #9f9f99; --accent: #e5421d;
   font: 12.5px/1.4 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
 }
 * { box-sizing: border-box; margin: 0; }
@@ -14,22 +14,35 @@ body.left { flex-direction: row-reverse; }
 #screen { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #toast { position: absolute; left: 20px; bottom: 20px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; max-width: calc(100% - 40px); padding: 9px 14px; background: var(--ground); border-radius: 8px; overflow-wrap: anywhere; white-space: pre-line; animation: rise 0.16s ease-out; }
+/* Never on a window that lies on the picture: above the first steps, below the tapper, beside the code, and after the list of shortcuts. */
+#toast.high { top: 20px; bottom: auto; }
+#tapper:not([hidden]) ~ #toast { top: auto; bottom: 20px; }
+#editor:not([hidden]) ~ #toast { left: calc(min(480px, 60%) + 20px); max-width: calc(100% - min(480px, 60%) - 40px); }
+#help:not([hidden]) ~ #toast { display: none; }
 #toast .link { flex: 0 1 auto; text-align: left; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 #reveal { position: absolute; right: 16px; top: 16px; }
 
 /* ---- the first time ---- */
-#welcome { position: absolute; z-index: 3; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(760px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow-y: auto; display: flex; flex-wrap: wrap; gap: 18px 28px; padding: 20px 44px 20px 24px; background: #141413f2; border-radius: 12px; }
-#welcome > .icon-button { position: absolute; right: 8px; top: 8px; }
-#welcome > div { flex: 1 1 180px; min-width: 0; }
-#welcome h2 { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; }
+/* One slim row under the picture, no wider than what is still to do. What is done is only a tick and its name. */
+#welcome { position: absolute; z-index: 3; left: 16px; right: 16px; bottom: 16px; display: flex; justify-content: center; container-type: inline-size; pointer-events: none; animation: appear 0.2s ease-out; }
+@keyframes appear { from { opacity: 0; } }
+#welcome .row { display: flex; align-items: flex-start; gap: 10px 36px; padding: 14px 10px 14px 18px; background: #141413f2; border-radius: 12px; pointer-events: auto; }
+#welcome button { white-space: nowrap; }
+#welcome .icon-button { margin: -4px 0 0 -16px; }
+#welcome h2 { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
 #welcome h2 i { display: grid; place-items: center; width: 20px; height: 20px; border: 1px solid var(--dim); border-radius: 50%; font: 11px/1 inherit; font-style: normal; color: var(--dim); }
-#welcome h2 .icon { width: 20px; height: 20px; padding: 3px; border-radius: 50%; background: var(--accent); color: #141413; }
-#welcome p { margin: 6px 0 10px; color: var(--dim); }
-#welcome div > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-#welcome .done { color: var(--dim); }
-#welcome:not([hidden]) ~ #toast { top: 20px; bottom: auto; }
-#screen:has(> #editor:not([hidden])) > #welcome { display: none; }
+#welcome .done { display: flex; flex-direction: column; gap: 8px; color: var(--dim); white-space: nowrap; }
+#welcome .done span { display: flex; align-items: center; gap: 8px; }
+#welcome .done .icon { flex: none; width: 20px; height: 20px; padding: 3px; border-radius: 50%; background: var(--accent); color: #141413; }
+#welcome p { margin: 3px 0 8px 29px; color: var(--dim); }
+#welcome .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-left: 29px; }
+#welcome.last .row { align-items: center; gap: 10px 20px; padding-block: 9px; }
+#welcome.last .done { flex-direction: row; gap: 14px; }
+#welcome.last .step { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+#welcome.last :is(p, .ways) { margin: 0; }
+#welcome.last .icon-button { margin: 0 0 0 -10px; }
+@container (max-width: 720px) { #welcome .row { gap: 10px 22px; } #welcome p { display: none; } #welcome .ways { margin: 6px 0 0; } #welcome.last .row { gap: 10px 14px; } #welcome.last .done { gap: 6px; } #welcome.last .done span { gap: 0; font-size: 0; } }
 
 /* ---- taking hold of things on the picture ---- */
 #hold, #over { position: absolute; border: 1px solid #fff; box-shadow: 0 0 0 1px #0008, inset 0 0 0 1px #0008; pointer-events: none; }
@@ -54,7 +67,7 @@ body.left { flex-direction: row-reverse; }
 #drop strong { font-size: 22px; font-weight: 400; }
 #drop span { color: var(--dim); }
 
-#help { position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(620px, calc(100% - 40px)); max-height: calc(100% - 40px); overflow-y: auto; padding: 20px 26px 22px; background: var(--ground); border-radius: 12px; }
+#help { outline: none; position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(620px, calc(100% - 40px)); max-height: calc(100% - 40px); overflow-y: auto; padding: 20px 26px 22px; background: var(--ground); border-radius: 12px; }
 #help header { justify-content: space-between; padding: 0 0 4px; }
 .keys { columns: 2 230px; column-gap: 40px; margin-bottom: 14px; }
 .keys h3 { margin: 12px 0 4px; font-size: 12.5px; font-weight: 600; break-after: avoid; }
@@ -85,9 +98,9 @@ kbd { flex: none; font: inherit; color: var(--text); }
 .grip { position: absolute; z-index: 2; left: 0; right: 0; top: -4px; height: 10px; cursor: ns-resize; }
 .grip::after { content: ""; position: absolute; left: 50%; top: 6px; width: 36px; height: 3px; margin-left: -18px; border-radius: 2px; background: var(--line); }
 .grip:hover::after { background: var(--dim); }
-#browser header { gap: 10px; padding: 14px 14px 8px 20px; }
-#browser header :is(select, .search) { flex: 0 1000 auto; min-width: 90px; }       /* give way before the names of the galleries do */
-.kinds { flex: 1 1 auto; min-width: 0; display: flex; gap: 2px 14px; overflow-x: auto; scrollbar-width: none; }
+#browser header { gap: 10px; padding: 14px 14px 8px 20px; align-items: flex-start; }
+#browser header .search { flex: 0 1000 auto; min-width: 80px; }       /* gives way before the names of the galleries do */
+.kinds { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; }        /* every gallery is there to see, on a second row if it has to be */
 .kinds button { flex: none; padding: 5px 0; background: none; border-radius: 0; color: var(--dim); }
 .kinds button[aria-pressed=true], .kinds button:hover:not(:disabled), .kinds button[aria-pressed=true]:hover:not(:disabled) { background: none; color: var(--text); }
 .kinds button[aria-pressed=true] { box-shadow: inset 0 -2px var(--accent); }
@@ -96,6 +109,10 @@ kbd { flex: none; font: inherit; color: var(--text); }
 .search:focus-within { box-shadow: 0 0 0 1px var(--dim); }
 #find .search:focus-within { box-shadow: none; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 2px 20px 10px; color: var(--dim); }
+.bar.under { padding-top: 0; }
+.bar .more { display: flex; align-items: center; gap: 4px; }
+.bar .more::after { content: ""; width: 5px; height: 5px; margin-top: -3px; border: solid currentColor; border-width: 0 1.35px 1.35px 0; transform: rotate(45deg); }
+.bar .more[aria-expanded=true]::after { margin-top: 3px; transform: rotate(225deg); }
 .bar label { display: flex; align-items: center; gap: 8px; }
 .grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); align-content: start; gap: 14px 12px; padding: 6px 20px 24px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .item { position: relative; min-width: 0; }
@@ -239,16 +256,16 @@ optgroup, option { background: var(--raised); color: var(--text); font-weight: 4
 .stepper .title small { margin-bottom: -1px; font-size: 11px; font-weight: 400; color: var(--dim); }
 .quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
 .quick > button:not(.link) { flex: 1; padding: 5px 4px; }
-.changed { display: flex; gap: 14px; flex: 1 0 100%; align-items: center; margin-top: 2px; }
+.changed { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
 .changed .note { margin: 0 auto 0 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chips button { min-height: 26px; padding: 2px 7px; border-radius: 13px; background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--dim); }
 .chips button:hover:not(:disabled) { background: none; color: var(--text); }
 .chips button[aria-pressed=true], .chips button[aria-pressed=true]:hover:not(:disabled) { background: var(--line); color: var(--text); }
-.keep { flex-wrap: wrap; margin-bottom: 14px; gap: 2px 8px; }
+.field.keep { display: block; margin-bottom: 14px; }
 .keep > span { color: var(--dim); }
-.keep .chips { flex-wrap: nowrap; gap: 3px; }
-.keep .chips button { padding: 2px 5px; font-size: 12px; }
+.keep .chips { margin-top: 4px; }
+.keep .chips button { flex: 1 0 auto; }
 .part { margin-bottom: 12px; }
 .part b { color: var(--text); font-weight: 600; }
 .wide { width: 100%; min-height: 36px; margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

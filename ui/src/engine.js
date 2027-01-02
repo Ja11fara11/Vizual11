@@ -49,6 +49,8 @@ export class Engine {
   constructor(canvas, parent = null) {
     this.renderer = parent?.renderer ?? new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
     this.renderer.autoClear = false;
+    // After the graphics driver was restarted Three.js brings back everything but what was drawn once and kept.
+    if (!parent) canvas.addEventListener('webglcontextrestored', () => { this.roomTexture = null; });
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.parent = parent;
     this.values = parent ? { ...values } : values;
@@ -222,7 +224,7 @@ export class Engine {
     }
     return list[index];
   }
-  /** A softly lit room for solid things to reflect. Made once, for every scene that needs it. */
+  /** A softly lit room for solid things to reflect. Made once, for every scene that needs it. They ask at every frame, since it can be made anew. */
   get room() {
     if (this.parent) return this.parent.room;
     if (!this.roomTexture) { const maker = new THREE.PMREMGenerator(this.renderer); this.roomTexture = maker.fromScene(this.lamps ?? new RoomEnvironment(), 0.04).texture; maker.dispose(); }

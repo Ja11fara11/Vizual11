@@ -1,11 +1,11 @@
-import { h } from './dom.js';
+import { h, keyboard } from './dom.js';
 import { icon } from './icons.js';
 import { button, choice, iconButton, link, openMenu, segmented } from './controls.js';
 import { SCENES, values } from './params.js';
 import { PHOTO_MODES } from './scenes/photo.js';
 import { MATERIALS, MOTIONS } from './logofx.js';
 import { PALETTES } from './palettes.js';
-import { allPresets, changeLibrary, library, slotOf } from './library.js';
+import { allPresets, changeLibrary, library, ownPreset, slotOf } from './library.js';
 import { send } from './bridge.js';
 import { H as PREVIEW_H, W as PREVIEW_W } from './preview.js';
 import { H, W } from './miniature.js';
@@ -16,7 +16,7 @@ const EVERY = [['off', 'Off'], ['music', 'When the music changes'], ['5 s', '5 s
 /** Presets, variations, scenes, effects and palettes as pictures, under the big one, so that you see at once what a choice does. */
 export function createBrowser(root, app, actions, thumbs) {
   const { looks } = actions;
-  let kind = '', query = '', where = 'all', kids = null, far = 0.4, chosen = -1;
+  let kind = '', query = '', where = 'all', kids = null, far = 0.4, chosen = -1, rest = false, asking = null, giveBack = null, place = { at: 0, i: 0 };
   /** Galleries of single effects: which parameter, its names, and what is chosen now. */
   const galleries = {
     effects: [['picture', 'First effect', PHOTO_MODES, () => (Math.round(values.picture) || (values.scene === 4 ? Math.round(values.mode) : 0)) - 1], ['picture2', 'On top of it', ['None', ...PHOTO_MODES.slice(1)], () => Math.max(0, Math.round(values.picture2) - 1)]],
@@ -63,7 +63,7 @@ export function createBrowser(root, app, actions, thumbs) {
       if (!name.toLowerCase().includes(query.toLowerCase())) return null;
       const canvas = h('canvas.picture', { width: PREVIEW_W, height: PREVIEW_H });
       cards.push({ canvas, index });
-      return h('div.item', { 'data-on': index === now() }, h('button', { type: 'button', onclick: () => { actions.useEffect(target, index); draw(); }, onpointerenter: () => hover(canvas, target, index), onpointerleave: () => { hovering++; } }, canvas, h('span', {}, name)));
+      return h('div.item', { 'data-on': index === now(), 'data-name': name }, h('button', { type: 'button', onclick: () => { actions.useEffect(target, index); draw(); }, onpointerenter: () => hover(canvas, target, index), onpointerleave: () => { hovering++; } }, canvas, h('span', {}, name)));
     }).filter(Boolean);
     queueMicrotask(() => fill(cards, target));
     return items;
@@ -94,7 +94,8 @@ export function createBrowser(root, app, actions, thumbs) {
     const stand = p.thumb ? h('i.picture', { style: `background-image:url(${p.thumb})` }) : cell(p.factory ?? -1);
     const { shot, canvas } = p.thumb ? { shot: stand } : pictureOf(p, stand);
     const star = library.favourites.includes(p.name), slot = slotOf(p.name), own = p.factory === undefined;
-    const favour = () => changeLibrary((l) => { l.favourites = star ? l.favourites.filter((x) => x !== p.name) : [...l.favourites, p.name]; }).then(draw);
+    // The saved list decides, not the star as it was drawn: another window or a quick second click may have been first.
+    const favour = () => changeLibrary((l) => { const others = l.favourites.filter((x) => x !== p.name); l.favourites = others.length < l.favourites.length ? others : [...others, p.name]; }).then(draw);
     const menu = (e) => openMenu(e, [
       [star ? 'Remove from favourites' : 'Add to favourites', favour], own && ['Rename…', () => rename(p)], own && ['Move to folder…', () => ask('Folder', p.folder ?? '', (folder) => changeLibrary((l) => { const x = l.presets.find((y) => y.name === p.name); if (x) x.folder = folder; }))],
       [slot ? `Slot ${slot}…` : 'Give it a slot number…', () => ask('Slot 1 to 128, for automation and MIDI program changes', slot ?? '', (v) => { const n = Math.round(Number(v)); return changeLibrary((l) => { for (const k in l.slots) if (l.slots[k] === p.name) delete l.slots[k]; if (n >= 1 && n <= 128) l.slots[n] = p.name; }); }, true)],
@@ -105,21 +106,22 @@ export function createBrowser(root, app, actions, thumbs) {
     el.append(h('div', {}, h('small', {}, slot ? `Slot ${slot}` : ''), iconButton('star', star ? 'Remove from favourites' : 'Add to favourites', favour, { 'aria-pressed': star }), iconButton('more', `More for ${p.name}`, menu)));
     return el;
   }
-  const card = (name, on, onclick, shot, look, canvas) => { const b = button('', onclick); b.append(shot, h('span', {}, name)); return h('div.item', { 'data-on': on }, look ? lively(b, look, canvas) : b); };
+  const card = (name, on, onclick, shot, look, canvas) => { const b = button('', onclick); b.append(shot, h('span', {}, name)); return h('div.item', { 'data-on': on, 'data-name': name }, look ? lively(b, look, canvas) : b); };
 
   function remove(p) {
     const before = structuredClone({ presets: library.presets, hidden: library.hidden, favourites: library.favourites, slots: library.slots });
-    changeLibrary((l) => { if (p.factory === undefined) l.presets = l.presets.filter((x) => x.name !== p.name); else l.hidden.push(p.name); l.favourites = l.favourites.filter((x) => x !== p.name); for (const k in l.slots) if (l.slots[k] === p.name) delete l.slots[k]; }).then(draw);
+    changeLibrary((l) => { if (p.factory === undefined) l.presets = l.presets.filter((x) => x.name !== p.name); else l.hidden = [...new Set([...l.hidden, p.name])]; l.favourites = l.favourites.filter((x) => x !== p.name); for (const k in l.slots) if (l.slots[k] === p.name) delete l.slots[k]; }).then(draw);
     actions.toast(p.factory === undefined ? `Deleted “${p.name}”.` : `“${p.name}” is hidden.`, 8000, { text: 'Bring it back', run: () => changeLibrary((l) => Object.assign(l, before)).then(draw) });
   }
-  const rename = (p) => ask('New name', p.name, (name) => { if (!name || allPresets().some((x) => x.name === name)) { actions.toast('That name is taken.'); return null; } if (app.doc.preset === p.name) app.doc.preset = name;
+  const rename = (p) => ask('New name', p.name, (name) => { if (!name || allPresets().some((x) => x.name === name)) { actions.toast('That name is taken.'); return null; } if (app.doc.preset === p.name) app.doc.preset = name; place.name = name;
     return changeLibrary((l) => { const x = l.presets.find((y) => y.name === p.name); if (x) x.name = name; l.favourites = l.favourites.map((f) => (f === p.name ? name : f)); for (const k in l.slots) if (l.slots[k] === p.name) l.slots[k] = name; for (const k in l.midi) if (l.midi[k] === `preset:${p.name}`) l.midi[k] = `preset:${name}`; }); });
   /** One question, asked where the options are. */
   function ask(label, value, done, number) {
-    const input = h('input', { type: number ? 'number' : 'text', value, maxLength: 40, 'aria-label': label }), form = root.querySelector('.bar'), ok = async () => { await done(input.value.trim()); draw(); actions.refresh(); };
+    const input = h('input', { type: number ? 'number' : 'text', value, maxLength: 40, 'aria-label': label }), form = root.querySelector('.bar'), ok = async () => { await done(input.value.trim()); answered(); actions.refresh(); };
+    asking = Object.assign(form, { follow: null });
     form.hidden = false;
-    form.replaceChildren(h('label', {}, label, input), button('OK', ok), link('Cancel', () => draw()));
-    form.onkeydown = (e) => { if (e.key === 'Enter' && e.target === input) ok(); };
+    form.replaceChildren(h('label', {}, label, input), button('OK', ok), link('Cancel', answered));
+    form.onkeydown = (e) => { if (e.key === 'Enter' && e.target === input) { e.preventDefault(); ok(); } };        // or the same press would also choose the card that has the keyboard next
     input.focus(); input.select();
   }
 
@@ -135,24 +137,55 @@ export function createBrowser(root, app, actions, thumbs) {
     chosen = 0;
   }
 
+  // ------------------------------------------------------------ the keyboard
+  /** Everything is drawn anew after each choice, so the browser knows by itself which card has the keyboard, and which of its buttons. */
+  const cards = () => [...root.querySelectorAll('.item')], called = (x) => x.getAttribute('aria-label') ?? x.textContent;
+  root.addEventListener('focusin', ({ target }) => { const item = target.closest('.item'); if (item) place = { name: item.dataset.name, i: cards().indexOf(item), at: [...item.querySelectorAll('button')].indexOf(target) }; });
+  // Safari does not give a button the keyboard when it is clicked, and the arrows should go on from there.
+  root.addEventListener('click', (e) => e.target.closest('.item button')?.focus({ preventScroll: true }), true);
+  function toCard() {
+    const all = cards(), item = all.find((x) => x.dataset.name === place.name) ?? all[Math.min(place.i, all.length - 1)];
+    (item?.querySelectorAll('button')[place.at] ?? item?.querySelector('button') ?? root.querySelector('.kinds [aria-pressed=true]'))?.focus({ preventScroll: true });
+  }
+  root.addEventListener('keydown', (e) => {
+    if (!e.target.matches('input') || (e.key !== 'Escape' && !(e.key === 'ArrowDown' && e.target.closest('.search')))) return;
+    e.preventDefault(); e.stopPropagation();                       // out of a field and back to the cards. The next Escape closes.
+    if (e.key === 'Escape') answered();
+    toCard();
+  });
+
   // ------------------------------------------------------------ drawing
+  /** The same again, as it is now. Whoever had the keyboard in here keeps it. A question that is open stays, with what was typed and the caret where it was. */
   function draw(top = false) {
+    asking?.follow?.();
+    const now = document.activeElement, caret = asking?.contains(now) && [now.selectionStart, now.selectionEnd], had = root.contains(now) && { card: !!now.closest('.item'), tag: now.tagName, name: called(now) };
+    paper(top);
+    if (!had || !kind) return;
+    if (caret) { now.focus({ preventScroll: true }); if (typeof caret[0] === 'number') now.setSelectionRange(...caret); return; }
+    const same = !had.card && [...root.querySelectorAll(had.tag)].find((x) => called(x) === had.name);
+    if (same) same.focus({ preventScroll: true }); else toCard();
+  }
+  const answered = () => { asking = null; draw(); };
+  function paper(top) {
     if (!kind) return;
     hovering++;
     watcher?.disconnect();
     watcher = new IntersectionObserver((seen) => { for (const s of seen) if (s.isIntersecting) { watcher.unobserve(s.target); fetchPicture(s.target); } }, { root, rootMargin: '80px' });
     const scroll = top === true ? 0 : root.querySelector('.grid')?.scrollTop ?? 0, match = (s) => s.toLowerCase().includes(query.toLowerCase());
     const places = [['all', 'All'], ['favourites', 'Favourites'], ...actions.folders().map((f) => [`folder:${f}`, f]), ...SCENES.map((s, i) => [`scene:${i}`, s])];
-    let items = [], bar = [], empty = 'Nothing found.';
+    let items = [], bar = [], under = [], empty = 'Nothing found.';
     if (kind === 'presets') {
       const { cycle } = looks;
       items = allPresets().filter((p) => (match(p.name) || match(SCENES[p.params.scene ?? 0])) && (where === 'all' || (where === 'favourites' && library.favourites.includes(p.name)) || (where.startsWith('folder:') && p.factory === undefined && (p.folder || 'My presets') === where.slice(7)) || where === `scene:${p.params.scene ?? 0}`)).map(presetCard);
       if (where === 'favourites') empty = 'Star a preset to keep it here.';
-      bar = [h('label', {}, 'Change by itself', choice('Change by itself', EVERY, cycle.every, (v) => { looks.setCycle({ every: v }); draw(); })),
+      const every = cycle.every !== 'off' && EVERY.find(([v]) => v === cycle.every)[1];
+      bar = [h('label', {}, 'Show', choice('Show', places, where, (v) => { where = v; draw(true); })), link('Save this look…', save), link('Copy a link', () => actions.share(), { title: 'Shows this look, moving, in any browser' }),
+        link('More', () => { rest = !rest; draw(); }, { className: 'link more', 'aria-expanded': rest, 'aria-controls': 'looksmore' }), !rest && every && h('span', {}, every === EVERY[1][1] ? 'Changes with the music.' : `Changes every ${every}.`)];
+      under = rest ? [h('label', {}, 'Change by itself', choice('Change by itself', EVERY, cycle.every, (v) => { looks.setCycle({ every: v }); draw(); })),
         cycle.every !== 'off' && h('label', {}, 'from', choice('What it plays', [['presets', 'All presets'], ['scenes', 'All scenes'], ...places.filter(([k]) => k === 'favourites' || k.startsWith('folder:'))], cycle.what, (v) => looks.setCycle({ what: v }))),
         h('label', {}, 'Glide', choice('Glide between presets', [[0, 'Off'], [250, '¼ s'], [1000, '1 s'], [3000, '3 s'], [8000, '8 s']], app.doc.morph ?? 0, (v) => { app.doc.morph = Number(v); actions.save(); })),
-        link('Save this look…', save), link('Copy a link', () => actions.share(), { title: 'Shows this look, moving, in any browser' }), link('Open file…', () => send('loadPreset')), link('Save to file…', () => send('savePreset', { name: app.doc.preset || 'My preset', json: actions.presetJson() })),
-        library.hidden.length > 0 && link('Bring back hidden presets', () => changeLibrary((l) => { l.hidden = []; }).then(draw))];
+        link('Open file…', () => send('loadPreset')), link('Save to file…', actions.presetFile),
+        library.hidden.length > 0 && link('Bring back hidden presets', () => changeLibrary((l) => { l.hidden = []; }).then(draw))] : [];
     } else if (kind === 'variations') {
       items = variations();
       bar = [h('span', {}, 'Click one to use it.'), h('label', {}, 'Distance', segmented('Distance', [[0.18, 'Close'], [0.4, 'Medium'], [0.85, 'Far']], () => far, (v) => { far = v; more(); draw(true); })), button(chosen > 0 ? 'More like the chosen one' : 'Show others', () => { more(); draw(true); })];
@@ -166,10 +199,10 @@ export function createBrowser(root, app, actions, thumbs) {
     } else {
       items = [{ name: 'Logo colours', colours: actions.logoPalette(), own: true }, ...PALETTES].filter((p) => match(p.name)).map((p) => card(p.name, JSON.stringify(actions.palette()) === JSON.stringify(p.colours), () => { actions.setPalette(p.own ? null : p.colours); draw(); }, h('i.picture.strip', {}, ...p.colours.map((c) => h('b', { style: `background:${c}` })))));
     }
-    const search = h('input', { type: 'text', value: query, placeholder: 'Search', 'aria-label': 'Search', oninput() { query = this.value; draw(); const s = root.querySelector('.search input'); s.focus(); s.setSelectionRange(99, 99); } });
+    const search = h('input', { type: 'text', value: query, placeholder: 'Search', 'aria-label': 'Search', oninput() { query = this.value; asking = null; draw(); const s = root.querySelector('.search input'); s.focus(); s.setSelectionRange(99, 99); } });
     root.replaceChildren(h('i.grip', { title: 'Drag for more or less room. Double-click for all of it.' }), h('header', {}, h('div.kinds', { role: 'group', 'aria-label': 'What to browse' }, ...Object.entries(NAMES).map(([k, n]) => h('button', { type: 'button', 'aria-pressed': k === kind, onclick: () => open(k) }, n))),
-      kind === 'presets' && choice('Show', places, where, (v) => { where = v; draw(true); }), kind !== 'variations' && h('label.search', {}, icon('find'), search), iconButton('close', 'Close (Esc)', close)),
-    h('div.bar', { hidden: !bar.length }, ...bar.filter(Boolean)), h('div.grid', { onkeydown: walk }, ...(items.length ? items : [h('p.note', {}, empty)])));
+      kind !== 'variations' && h('label.search', {}, icon('find'), search), iconButton('close', 'Close (Esc)', close)),
+    asking ?? h('div.bar', { hidden: !bar.length }, ...bar.filter(Boolean)), h('div.bar.under', { id: 'looksmore', hidden: !under.length }, ...under.filter(Boolean)), h('div.grid', { onkeydown: walk }, ...(items.length ? items : [h('p.note', {}, empty)])));
     root.querySelector('.grid').scrollTop = scroll;
     grip(root.querySelector('.grip'));
   }
@@ -194,21 +227,51 @@ export function createBrowser(root, app, actions, thumbs) {
   function size() { root.style.height = `${(library.ui.sheet ?? 0.5) * 100}%`; }
 
   function save() {
+    const there = asking && root.querySelector('[aria-label="Preset name"]');
+    if (there) return there.focus();
     if (!kind) open('presets');
-    const name = h('input', { type: 'text', value: library.presets.some((p) => p.name === app.doc.preset) ? app.doc.preset : '', placeholder: 'Name', 'aria-label': 'Preset name', maxLength: 40 }), folder = h('input', { type: 'text', placeholder: 'Folder (optional)', 'aria-label': 'Folder', maxLength: 30 });
-    const keep = async () => { if (!name.value.trim()) return name.focus(); await actions.savePreset(name.value.trim(), folder.value.trim()); where = 'all'; draw(); };
+    const own = ownPreset(app.doc.preset), name = h('input', { type: 'text', value: own?.name ?? '', placeholder: 'Name', 'aria-label': 'Preset name', maxLength: 40 }), folder = h('input', { type: 'text', value: own?.folder ?? '', placeholder: 'Folder (optional)', 'aria-label': 'Folder', maxLength: 30 });
+    // The folder that a preset of this name has is there to see, and to change. What the form says is what is saved.
+    let busy = false, chose = false, typed = false, from = app.doc.preset;
+    folder.oninput = () => { chose = true; };
+    name.oninput = () => { typed = true; if (!chose) folder.value = ownPreset(name.value.trim())?.folder ?? ''; };
+    const keep = async () => {
+      if (!name.value.trim()) return name.focus();
+      if (busy) return;                                     // Enter twice would replace the preset with itself
+      busy = true;
+      if (!await actions.savePreset(name.value.trim(), folder.value.trim())) { busy = false; name.focus(); name.select(); return; }
+      where = 'all'; place = { ...place, name: name.value.trim(), at: 0 }; answered();
+    };
     const form = root.querySelector('.bar');
+    // Another preset was loaded meanwhile: a name that nobody typed has to be that one's, or this look would replace the wrong one.
+    asking = Object.assign(form, { follow() { if (typed || from === app.doc.preset) return; from = app.doc.preset; name.value = ownPreset(from)?.name ?? ''; if (!chose) folder.value = ownPreset(from)?.folder ?? ''; } });
     form.hidden = false;
-    form.replaceChildren(name, folder, button('Save', keep), link('Cancel', () => draw()));
-    form.onkeydown = (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') keep(); };
+    form.replaceChildren(name, folder, button('Save', keep), link('Cancel', answered));
+    form.onkeydown = (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); keep(); } };
     name.focus();
   }
 
   const open = (next) => {
     if (next.endsWith('2')) { next = next.slice(0, -1); parts[next] = 1; } else if (next in parts && kind !== next) parts[next] = 0;
     if (kind !== next) { query = ''; if (next === 'variations') kids = null; }
+    asking = null;
+    const outside = !root.contains(document.activeElement);
+    if (outside) giveBack = keyboard();
     kind = next; root.hidden = false; size(); draw(true);
+    if (!outside) return;
+    // The keyboard goes to what is chosen now, or to the first card.
+    const all = cards(), i = Math.max(0, all.findIndex((x) => x.dataset.on === 'true'));
+    place = { name: all[i]?.dataset.name, i, at: 0 };
+    toCard();
+    all[i]?.scrollIntoView({ block: 'nearest' });
   };
-  const close = () => { kind = ''; root.hidden = true; actions.miniature.stop(); watcher?.disconnect(); };
-  return { open, close, draw, save, get isOpen() { return !!kind; }, toggle(next) { if (kind && kind === next.replace(/2$/, '')) close(); else open(next); } };
+  function close() {
+    if (!kind) return;
+    const inside = root.contains(document.activeElement) || document.activeElement === document.body;
+    kind = ''; asking = null; root.hidden = true; actions.miniature.stop(); watcher?.disconnect();
+    if (inside) giveBack?.();                               // somebody who works in the panel meanwhile stays there
+  }
+  /** Opens the presets with everything that is there, and points at one of the things under More. */
+  function unfold(label) { rest = true; asking = null; if (kind !== 'presets') open('presets'); else draw(); [...root.querySelectorAll('.under select, .under button')].find((x) => called(x) === label)?.focus(); }
+  return { open, close, draw, save, unfold, get isOpen() { return !!kind; }, get asking() { return !!asking; }, toggle(next) { if (kind && kind === next.replace(/2$/, '')) close(); else open(next); } };
 }

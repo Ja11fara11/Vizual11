@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { uploadMedia } from './bridge.js';
+import { explain } from './files.js';
 import { cutOut } from './logo.js';
 import { blobOf } from './media.js';
 
@@ -37,7 +38,7 @@ export class Marks {
       p.aspect = image.width / image.height;
       await this.engine.build(this.pass.material);
       p.texture = Object.assign(new THREE.Texture(image), { flipY: false, colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4, needsUpdate: true });
-    }).catch((e) => { this.engine.onProblem?.(e.message); });
+    }).catch((e) => { this.engine.onProblem?.(explain(e, name, 'picture').message); });
     return p;
   }
   ready() { return Promise.all((this.engine.extras.marks ?? []).map((m) => this.picture(m).ready)); }

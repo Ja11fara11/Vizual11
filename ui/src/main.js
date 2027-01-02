@@ -29,7 +29,7 @@ import { PALETTES } from './palettes.js';
 import { emptyText, linesOf } from './text.js';
 import { EXAMPLES } from './scenes/custom.js';
 import { PRESETS } from './presets.js';
-import { allPresets, changeLibrary, findPreset, folders, library, presetInSlot, readLibrary } from './library.js';
+import { allPresets, changeLibrary, findPreset, folders, isFactory, keepPreset, library, ownPreset, presetInSlot, readLibrary } from './library.js';
 import { createLooks } from './looks.js';
 import { createMidi } from './midi.js';
 import { createTimeline } from './timeline.js';
@@ -38,7 +38,9 @@ import { createTapper } from './tapper.js';
 import { mapSong, read, regrid } from './songmap.js';
 import { fromFile as lyricsFrom, isTimed, lineAt, parseLines } from './lyrics.js';
 import { fromLink, hasLink, toLink } from './share.js';
-import { h, meant } from './dom.js';
+import { arrivals, explain, isAudio, meantAs, together, told, unusable } from './files.js';
+import { readable } from './colours.js';
+import { h, keepInside, keyboard, meant } from './dom.js';
 import THUMBS from './thumbs.jpg?inline';
 
 const $ = (id) => document.getElementById(id);
@@ -81,7 +83,7 @@ function save() {
   }, Math.max(0, savedAt + 60 - performance.now()));
 }
 
-/** What the engine draws besides parameters. */
+/** What the engine draws besides parameters. A picture that cannot be shown is said once, and not tried again at every change: only when another one comes, or the same file once more. */
 let mediaRequest = 0;
 function applyExtras() {
   engine.setExtras(app.doc);
@@ -93,7 +95,7 @@ function applyExtras() {
   new Picture().load(item).then((loaded) => {
     if (request !== mediaRequest) { loaded.stream?.getTracks().forEach((t) => t.stop()); if (item.kind === 'video') closeClip(loaded.element); return; }
     engine.photo.use(loaded);
-  }).catch((e) => { if (request === mediaRequest) { app.mediaKey = undefined; toast(e.message, 9000); if (item.kind === 'camera') { app.doc.media = null; engine.photo.dispose(); app.mediaKey = null; panel?.refresh(); } } });
+  }).catch((e) => { if (request === mediaRequest) { toast(explain(e, item.name, item.kind === 'video' ? 'clip' : 'photo').message, 9000); if (item.kind === 'camera') { app.doc.media = null; engine.photo.dispose(); app.mediaKey = null; panel?.refresh(); } } });
 }
 engine.onProblem = (m) => toast(m, 9000);
 engine.onShader = (error) => { app.shaderError = error; const out = $('shadererror'); if (out) out.textContent = error; };
@@ -134,24 +136,24 @@ async function applyLogo() {
   }
 }
 
-/** The interface borrows its one accent from the logo: the liveliest colour that is readable on dark. */
+/** The interface borrows its one accent from the logo: the liveliest colour that is readable on dark, a little lighter if it has to be. */
+const GROUND = '#141413';                               // --ground in style.css
 function applyPalette() {
   const palette = app.doc.palette ?? app.autoPalette;
   engine.setPalette(palette);
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const score = ([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b > 0.32 ? 1 : 0) + Math.max(r, g, b) - Math.min(r, g, b);
   const own = app.song?.hasParts ? app.doc.cues[app.track.name].base ?? app.autoPalette : palette;       // parts change the picture, not the interface
-  document.documentElement.style.setProperty('--accent', own.reduce((a, b) => (score(rgb(b)) > score(rgb(a)) ? b : a)));
+  document.documentElement.style.setProperty('--accent', readable(own.reduce((a, b) => (score(rgb(b)) > score(rgb(a)) ? b : a)), GROUND));
 }
 
-/** Files on their way in, by kind. The function that comes back tells whether a file is still the newest of its kind. */
-const coming = {};
-const newest = (kind) => { const turn = coming[kind] = (coming[kind] ?? 0) + 1; return () => turn === coming[kind]; };
+const newest = arrivals();
 
-async function loadLogo(file) {
-  const before = app.doc.logo;
+async function loadLogo(file, refuse = refused) {
+  const before = app.doc.logo, wanted = newest('logo');
   try {
     const logo = await fromFile(file);
+    if (!wanted()) return;                             // another one was dropped meanwhile
     looks.remember('Logo', { with: ['logo', 'look'] });
     app.doc.logo = logo;
     app.doc.palette = null;                            // a new logo brings its own colours
@@ -161,7 +163,7 @@ async function loadLogo(file) {
     save();
     if (!logoIn(values)) toast('This scene does not show the logo.', 8000, { text: 'Put it on top', run: actions.logoOnTop });
     else if (before && before.name !== logo.name) toast(`${file.name} is the logo now.`, 8000, { text: 'Keep both', run() { looks.undo(); actions.addMark(file); } });
-  } catch (e) { toast(e.message); }
+  } catch (e) { if (wanted()) refuse(explain(e, file.name, 'logo')); }
   panel?.refresh();
 }
 
@@ -186,6 +188,7 @@ const looks = createLooks(app, {
   document(quiet) { applyPalette(); applyExtras(); if (quiet) return; save(); if (!looks.byItself) timeline?.touched(); panel?.refresh(true); browser?.draw(); },
 });
 let timeline = null, browser = null, find = null, tapper = null, pictures = null, stageBox = null, welcome = null, lastSlot = 0;
+let afterHelp = null, afterEditor = null;                // give the keyboard back
 const taps = [], controlsOf = () => panel.controls;
 function loadSlot(n, quiet = false) {
   if (n === lastSlot) return;
@@ -213,9 +216,9 @@ const actions = {
   /** Changes something saved with the project that is no parameter, as one step that can be undone. */
   edit(name, change) { looks.remember(name, { id: `own:${name}`, with: ['extras'] }); change(); actions.extrasChanged(); },
   /** Another picture beside the logo. */
-  async addMark(file) {
+  async addMark(file, refuse = refused) {
     const marks = app.doc.marks ?? [];
-    if (marks.length >= MOST) return toast(`Up to ${MOST} extra pictures. Remove one first.`);
+    if (marks.length >= MOST) return refuse(told(`Up to ${MOST} extra pictures. Remove one first.`));
     try {
       const mark = await makeMark(file, marks);
       if (marks.some((m) => m.id === mark.id)) return toast('This picture is already there.');
@@ -224,7 +227,7 @@ const actions = {
       stageBox?.pick(`mark:${mark.id}`);
       panel.refresh();
       toast(`${mark.name} is on the picture. Drag it where you want it.`, 6000);
-    } catch (e) { toast(e.message); }
+    } catch (e) { refuse(explain(e, file.name, 'picture')); }
   },
   removeMark(mark) { actions.edit(mark.name, () => { app.doc.marks = app.doc.marks.filter((m) => m.id !== mark.id); }); panel.refresh(); toast(`${mark.name} removed.`, 5000, { text: 'Undo', run: actions.undo }); },
   get stageBox() { return stageBox; },
@@ -288,19 +291,24 @@ const actions = {
   loadPreset: (p) => looks.load(p),
   stepPreset(by) { const all = allPresets(), i = all.findIndex((p) => p.name === app.doc.preset); looks.load(all[i < 0 ? (by > 0 ? 0 : all.length - 1) : (i + by + all.length) % all.length]); },
   revert() { const p = findPreset(app.doc.preset); if (p) looks.load(p); },
-  /** The picture is taken from the view as it is now. */
+  /** The picture is taken from the view as it is now. Without a `folder` it stays in the one it has. Comes back with false if nothing was saved. */
   async savePreset(name, folder) {
+    if (isFactory(name)) { toast(`“${name}” comes with Vizual11. Choose another name.`); return false; }
     const small = h('canvas', { width: 256, height: 144 }), k = Math.max(256 / canvas.width, 144 / canvas.height);
     engine.present(canvas.width, canvas.height);
     small.getContext('2d').drawImage(canvas, (256 - canvas.width * k) / 2, (144 - canvas.height * k) / 2, canvas.width * k, canvas.height * k);
-    const look = looks.snapshot(), old = findPreset(name);
+    const look = looks.snapshot();
     if (!look.palette) look.palette = null;
     try {
-      await changeLibrary((l) => { l.presets = [...l.presets.filter((p) => p.name !== name), { ...look, name, folder: folder ?? old?.folder ?? '', thumb: small.toDataURL('image/jpeg', 0.8) }].sort((a, b) => a.name.localeCompare(b.name)); l.hidden = [...new Set([...l.hidden, ...PRESETS.filter((p) => p.name === name).map((p) => p.name)])]; });
-      app.doc.preset = name; app.edited = false; save(); panel.refresh(); toast(`Saved “${name}”.`);
-    } catch { toast('The preset could not be saved.'); }
+      const old = await keepPreset({ ...look, name, folder: folder ?? ownPreset(name)?.folder ?? '', thumb: small.toDataURL('image/jpeg', 0.8) });
+      app.doc.preset = name; app.edited = false; save(); panel.refresh();
+      byKeys = false;                                  // the keyboard lands on the new card, but nobody went there
+      if (old) toast(`Replaced “${name}”.`, 9000, { text: 'Bring it back', async run() { await keepPreset(old); app.edited ||= app.doc.preset === name; browser.draw(); panel.refresh(); toast(`“${name}” is back as it was.`, 4000); } });
+      else toast(`Saved “${name}”.`);
+      return true;
+    } catch { toast('The preset could not be saved.'); return false; }
   },
-  presetJson: () => JSON.stringify({ format: 'vizual11-preset', version: 2, ...looks.snapshot(), palette: app.doc.palette ?? app.autoPalette }, null, 2),
+  presetFile: () => send('savePreset', { name: app.doc.preset || 'My preset', json: JSON.stringify({ format: 'vizual11-preset', version: 2, ...looks.snapshot(), palette: app.doc.palette ?? app.autoPalette }, null, 2) }),
   /** A link to this look, or to a preset, in the clipboard. */
   async share(preset) {
     const look = preset ?? looks.compact(), link = await toLink({ ...look, palette: look.palette ?? actions.palette() });
@@ -336,20 +344,21 @@ const actions = {
     touched(); panel.refresh(); save();
   },
 
-  async useMedia(file) {
+  async useMedia(file, refuse = refused) {
     const kind = kindOf(file.name);
-    if (!kind) return toast('Drop a logo, photo, video, 3D model, font or song.');
+    if (!kind) return refuse(unusable(file.name, meantAs(file.name)));
     const wanted = newest(kind === 'image' ? 'video' : kind);
     try {
       const item = await store(file, arriving('Adding', file, wanted));
       await video.free();
       if (!wanted()) return;                                    // another one was dropped meanwhile
+      if (/image|video/.test(kind) && engine.photo.item?.id !== item.id) app.mediaKey = undefined;          // the same file once more, after it could not be shown
       looks.remember(file.name, { with: ['extras', 'look'], big: true });
       if (kind === 'font') app.doc.text.own = item;
       else if (kind === 'model') { app.doc.model = item; if (values.scene !== 13 && values.layer !== 14) change({ scene: 13, mode: 1 }); }
       else { app.doc.media = item; if (kind === 'video') await actions.startClip(item); else if (!showsPicture()) change({ scene: 4, picture: 2, logoOpacity: 0 }); }
       actions.extrasChanged(); panel.refresh(); if (kind !== 'video') toast(`${file.name} added.`);
-    } catch (e) { if (wanted()) toast(e.message); }
+    } catch (e) { if (wanted()) refuse(explain(e, file.name, { image: 'photo', video: 'clip' }[kind] ?? kind)); }
   },
   /** A dropped clip moves to the music at once: to the song that is there, or else to its own sound. */
   async startClip(item) {
@@ -384,9 +393,9 @@ const actions = {
   useCamera(on) { looks.remember('Camera', { with: ['extras', 'look'] }); app.doc.media = on ? { kind: 'camera', id: '', name: 'Camera', fit: false } : null; if (on && values.scene !== 4 && values.layer !== 5) change({ scene: 4, picture: 1, logoOpacity: 0, punch: 0.3, split: 0.2 }); actions.extrasChanged(); panel.refresh(); },
 
   /** Words with times, from a file. */
-  async useLyrics(file) {
+  async useLyrics(file, refuse = refused) {
     const lines = lyricsFrom(await file.text());
-    if (!lines) return toast('There are no words in this file.');
+    if (!lines) return refuse(unusable(file.name, 'lyrics', 'has no words in it'));
     actions.edit(file.name, () => { Object.assign(app.doc.text, { lines, on: 1 }); });
     app.doc.tab = 'Text';
     panel.refresh();
@@ -415,7 +424,9 @@ const actions = {
   toggleTimeline() { if (!app.track.name) return toast('Open a song first. The timeline belongs to it.'); app.doc.timeline = !app.doc.timeline; timeline.refresh(); save(); },
   toggleHelp() {
     const box = $('help');
-    if (!box.hidden) { box.hidden = true; return; }
+    if (!box.hidden) { box.hidden = true; afterHelp?.(); showToast(); return; }
+    afterHelp = keyboard();
+    clearTimeout(toastTimer);                          // a message waits behind it, and has all its time afterwards
     const rows = commands.list.filter((c) => Array.isArray(c) || (commands.can(c) && !c.quiet && commands.shows(c)));
     box.replaceChildren(h('header', {}, h('h2', {}, 'Keyboard shortcuts'), h('button.link', { type: 'button', onclick: actions.toggleHelp }, 'Close')), h('div.keys', {}, ...rows.flatMap((c) => (Array.isArray(c) ? [h('h3', {}, c[0])] : [h('p', {}, h('span', {}, c.name), h('kbd', {}, commands.shows(c)))])), h('p', {}, h('span', {}, 'First ten scenes'), h('kbd', {}, app.hello.standalone ? '1 to 0' : 'Shift+1 to 0'))),
       h('p.note', {}, 'On a slider: Shift moves it finely, Enter types a value, double-click puts the default back. Any action can also be put on a MIDI pad: right-click it in Find.'));
@@ -425,11 +436,13 @@ const actions = {
   toggleEditor() {
     const box = $('editor');
     box.hidden = !box.hidden;
-    if (box.hidden) return;
+    if (box.hidden) return afterEditor?.();
+    afterEditor = keyboard();
     const code = h('textarea', { value: app.doc.shader?.code ?? EXAMPLES.Ripples, spellcheck: false, 'aria-label': 'Shader code' });
     let timer = 0;
     code.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { app.doc.shader = { ...app.doc.shader, code: code.value }; actions.extrasChanged(); if (app.doc.tab === 'Look') setTimeout(() => panel.refresh(), 100); }, 500); };
-    code.onkeydown = (e) => { if (e.key === 'Tab') { e.preventDefault(); code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end'); code.oninput(); } };
+    // Tab indents here, so Escape is the way out of the code, to Close.
+    code.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); box.querySelector('header button').focus(); } if (e.key === 'Tab') { e.preventDefault(); code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end'); code.oninput(); } };
     box.replaceChildren(h('header', {}, h('span', {}, 'Shader code'), h('select', { 'aria-label': 'Examples', onchange() { code.value = EXAMPLES[this.value]; this.selectedIndex = 0; code.oninput(); } }, h('option', {}, 'Examples'), ...Object.keys(EXAMPLES).map((k) => h('option', {}, k))), h('button.link', { type: 'button', onclick: actions.toggleEditor }, 'Close')), code, h('pre', { id: 'shadererror', role: 'status' }, app.shaderError ?? ''));
     code.focus();
   },
@@ -458,7 +471,7 @@ async function listen() {
     app.raw = raw;
     app.heard = name;
     remap();
-    if (!isOutput && !app.song.hasParts && !app.playSoon) toast(`${name}: ${app.map.bpm.toFixed(app.map.bpm % 1 ? 1 : 0)} BPM.`, 10000, { text: 'Cut the video to the song', run: () => timeline.cutToSong() });
+    if (!isOutput && !app.song.hasParts && !app.playSoon) later(`${name}: ${app.map.bpm.toFixed(app.map.bpm % 1 ? 1 : 0)} BPM.`, 10000, { text: 'Cut the video to the song', run: () => timeline.cutToSong() });
   } catch { /* the app goes on without knowing what comes */ }
 }
 function remap() { if (app.raw) app.map = mapSong(app.raw, app.doc.grids?.[app.track.name]); app.moved = true; timeline?.refresh(); panel?.refreshExport(); }
@@ -577,7 +590,7 @@ function tick(now) {
     if (!clock.host && !app.tempo && (!app.map || app.live)) clock.bpm = tempoOf(kickTimes) || clock.bpm;
   }
   if (!busy()) keepUp();
-  if (!isOutput && !video.going) { midi.poll(); looks.tick(dt); }
+  if (!isOutput && !video.going) { midi.poll(); looks.tick(dt, browser?.asking); }
   if (app.doc.media?.song && !isOutput && app.exporting.state !== 'rendering' && songIsClip() && !songRests()) engine.photo.follow(app.position, app.track.playing, app.doc.media, engine.hits);
   else if (app.doc.media?.kind === 'video' && app.exporting.state !== 'rendering' && !(isOutput && app.doc.media.song && !songRests())) engine.photo.wander(app.doc.media, engine.hits);
   engine.poster = !isOutput && !busy() && !app.track.playing && !(clock.host && clock.playing) && !!timeline?.waits();
@@ -619,8 +632,8 @@ on('recovered', (m) => toast(`The last recording was cut off. It was saved as ${
 on('spout', (m) => { app.spout = m.on; layout(); });
 on('hello', (m) => { app.hello = m; app.listening = m.listening; panel?.refresh(); });
 on('listening', (m) => { app.listening = m.listening; app.moved = true; if (m.listening.problem && !isOutput) toast(m.listening.problem, 9000); panel?.refresh(true); });
-on('track', (m) => { const { name, loading, error } = app.track; app.track = m.track; if (!m.track.loading) app.songComing = false; app.moved ||= app.live || m.track.name !== name; stemsFor(m.track); listen(); timeline?.refresh(); if (isOutput) return; if (m.track.error && (loading || error !== m.track.error)) toast(app.playSoon === 'clip' ? 'This clip has no sound that can be read. Drop a song to go with it.' : m.track.error, 9000);
-  if (app.playSoon && !m.track.loading) { const why = app.playSoon; app.playSoon = false; if (!m.track.error && m.track.name) { if (why === 'clip') toast(`${m.track.name} moves to its own sound. Pick an effect, or drop another song.`, 7000); if (!m.track.playing) send('play'); } }
+on('track', (m) => { const { name, loading, error } = app.track; app.track = m.track; if (!m.track.loading) app.songComing = false; app.moved ||= app.live || m.track.name !== name; stemsFor(m.track); listen(); timeline?.refresh(); if (isOutput) return; if (m.track.error && (loading || error !== m.track.error)) later(app.playSoon === 'clip' ? 'This clip has no sound that can be read. Drop a song to go with it.' : `${m.track.error}${/(read|opened)\.$/.test(m.track.error) ? ' Use WAV, MP3 or FLAC.' : ''}`, 9000);
+  if (app.playSoon && !m.track.loading) { const why = app.playSoon; app.playSoon = false; if (!m.track.error && m.track.name) { if (why === 'clip') later(`${m.track.name} moves to its own sound. Pick an effect, or drop another song.`, 7000); if (!m.track.playing) send('play'); } }
   panel?.refreshExport(); });
 on('output', (m) => { app.outputOpen = m.open; layout(); panel?.refreshExport(); });
 on('document', () => loadDocument().catch(() => {}));
@@ -635,7 +648,7 @@ on('preset', (m) => {
     }
     if (p.format !== 'vizual11-preset') throw new Error();
     looks.load(p);
-  } catch { toast('This is not a Vizual11 preset.'); }
+  } catch { toast('This file is not a Vizual11 preset. Use a JSON file that Vizual11 saved.', 9000); }
 });
 
 // ---------------------------------------------------------------- input
@@ -648,18 +661,27 @@ stage.addEventListener('pointermove', () => {          // a way back for people 
   pointerTimer = setTimeout(() => { $('reveal').hidden = true; }, 1500);
 });
 
-let toastTimer = 0;
+let toastTimer = 0, toastTime = 0, laterTimer = 0, unread = 0;
 /** A short message. `offer` is one thing to do about it: { text, run }. */
 function toast(text, ms = 5000, offer) {
   if (isOutput) return;                                // the output window never shows UI
   const box = $('toast');
   box.replaceChildren(h('span', {}, text), ...(offer ? [h('button.link', { type: 'button', onclick() { box.hidden = true; offer.run(); } }, offer.text)] : []));
   box.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { box.hidden = true; }, ms);
+  box.classList.toggle('high', !$('welcome').hidden);   // where the first steps are not
+  toastTime = ms;
+  showToast();
 }
-
-const isAudio = (f) => /^audio\//.test(f.type) || /\.(wav|mp3|flac|aiff?|m4a|ogg)$/i.test(f.name);
+function showToast() {
+  clearTimeout(toastTimer);
+  if ($('help').hidden) toastTimer = setTimeout(() => { $('toast').hidden = true; }, toastTime);
+}
+/** A file that is of no use. What the song has to say in the seconds after that can wait until it was read. */
+function refused(...errors) { toast(together(errors), 9000); unread = performance.now() + 5000; }
+function later(...message) {
+  clearTimeout(laterTimer);
+  laterTimer = setTimeout(() => toast(...message), Math.max(0, unread - performance.now()));
+}
 
 addEventListener('dragover', (e) => { e.preventDefault(); $('drop').hidden = isOutput; });
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('drop').hidden = true; });
@@ -680,34 +702,35 @@ addEventListener('paste', (e) => {
 });
 /** Files that were dropped or pasted. They can come together, and each finds its place: a song, its words, a photo and a logo. */
 async function receive(files, target) {
+  const no = [], refuse = (e) => no.push(e);               // said together at the end, when nothing else talks over it
   if (video.going && files.length) toast(`${files.length > 1 ? 'These files come' : `${files[0].name} comes`} in as soon as the video is done.`, 6000);
   await video.free();
   const take = (test) => { const found = files.filter(test); files = files.filter((f) => !found.includes(f)); return found; };
   const marks = target.closest?.('[data-group=marks]') ? take((f) => /^image\//.test(f.type)) : [], songs = take(isAudio), [words] = take((f) => /\.(lrc|srt|vtt|txt)$/i.test(f.name));
   // A PNG or SVG is a logo. Everything else is a picture, clip, model or font.
   const photo = files.some((f) => !/\.png$/i.test(f.name) && /image|video/.test(kindOf(f.name))), logos = take((f) => /\.svg$/i.test(f.name) || (/\.png$/i.test(f.name) && (values.scene !== 4 || photo)));
-  const known = files.filter((f, i) => kindOf(f.name) && files.findIndex((x) => kindOf(x.name) === kindOf(f.name)) === i);
+  const known = files.filter((f, i) => !kindOf(f.name) || files.findIndex((x) => kindOf(x.name) === kindOf(f.name)) === i);        // useMedia says what it does not know
   if (songs.length) {
     if (!app.hello.standalone) toast('Songs can be dropped in the Standalone app. In a DAW, use Rec instead.');
     else if (songs.length > 1) useAudio(songs);
     else if (app.track.name && app.doc.tab === 'Sound' && target.closest?.('#panel')) stems.add(songs);
     else openSong(songs[0]);
   }
-  if (words) await actions.useLyrics(words);
-  if (files.length && !known.length && !logos.length && !songs.length && !words && !marks.length) actions.useMedia(files[0]);       // says what can be dropped
-  for (const file of known) await actions.useMedia(file);
-  for (const [i, file] of logos.entries()) await (i ? actions.addMark(file) : loadLogo(file));                  // after the photo, which would hide it
-  for (const file of marks) await actions.addMark(file);
+  if (words) await actions.useLyrics(words, refuse);
+  for (const file of known) await actions.useMedia(file, refuse);
+  for (const [i, file] of logos.entries()) await (i ? actions.addMark(file, refuse) : loadLogo(file, refuse));                  // after the photo, which would hide it
+  for (const file of marks) await actions.addMark(file, refuse);
+  if (no.length) refused(...no);
 }
 async function openSong(file) {
   const wanted = newest('song');
   app.songComing = true;
-  try { return await uploadSong(file, arriving('Loading', file, wanted), async () => { await video.free(); return wanted(); }); } catch { if (wanted()) { app.songComing = false; toast('This song could not be loaded.'); } return false; }
+  try { return await uploadSong(file, arriving('Loading', file, wanted), async () => { await video.free(); return wanted(); }); } catch { if (wanted()) { app.songComing = false; later(`${file.name} could not be loaded.`); } return false; }
 }
 /** Says that a file is on its way, and for large ones how far it has come, for as long as it is wanted. */
 function arriving(what, file, wanted) {
   let shown = '';
-  const say = (done = 0, now = what) => { if (!wanted()) return; const text = `${now} ${file.name}…${(file.size > 100e6 || now !== what) && done < 1 ? ` ${Math.floor(done * 100)}%` : ''}`; if (text !== shown) toast((shown = text), 600000); };
+  const say = (done = 0, now = what) => { if (!wanted() || performance.now() < unread) return; const text = `${now} ${file.name}…${(file.size > 100e6 || now !== what) && done < 1 ? ` ${Math.floor(done * 100)}%` : ''}`; if (text !== shown) toast((shown = text), 600000); };
   say();
   return say;
 }
@@ -734,26 +757,34 @@ const outputKeys = { KeyO: () => send('windowClose'), Escape: () => send('window
 function escape() {
   if (midi.cancel()) return toast('Cancelled.', 900);
   if (closeMenu()) return;
-  if (tapper.isOpen) tapper.close(); else if (find.isOpen) find.close(); else if (!$('help').hidden) $('help').hidden = true; else if (!$('editor').hidden) $('editor').hidden = true; else if (stageBox.clear()) return; else if (browser.isOpen) browser.close(); else if (panel.page) panel.goPage('');
+  if (tapper.isOpen) tapper.close(); else if (find.isOpen) find.close(); else if (!$('help').hidden) actions.toggleHelp(); else if (!$('editor').hidden) actions.toggleEditor(); else if (stageBox.clear()) return; else if (browser.isOpen) browser.close(); else if (panel.page) panel.goPage('');
 }
 
 const typing = (e) => e.target.matches?.('input[type=text], input[type=number], select, textarea');
 const usesArrows = (e) => e.target.matches?.('[role=slider]') && /^(Arrow|Page|Home|End|Enter|Delete|Backspace)/.test(e.key);
-/** The space bar presses a button or switch that visibly has the keyboard. Otherwise it is free for the song. */
-const presses = (e) => e.code === 'Space' && e.target.matches?.('button:focus-visible, input:focus-visible');
+/** The space bar presses a button or switch that somebody went to with the keyboard. After a click it is free for the song, although the button still has the keyboard for the arrows. */
+let byKeys = true;
+const presses = (e) => byKeys && e.code === 'Space' && e.target.matches?.('button:focus-visible, input:focus-visible');
+addEventListener('pointerdown', () => { byKeys = false; }, true);
+addEventListener('keydown', (e) => { if (e.key === 'Tab' || (/^(Enter|Arrow)/.test(e.key) && !typing(e))) byKeys = true; }, true);       // in a field the others belong to the text
 
 function key(e, down) {
   if (e.key === 'Escape' && e.target.matches?.('textarea, input')) e.target.blur();
-  const alone = app.hello.standalone, code = !alone && /^Digit/.test(e.code) ? e.code : meant(e), chord = (e.ctrlKey || e.metaKey) && !e.altKey;        // in a DAW it is Shift and a digit, which prints something else
+  const alone = app.hello.standalone, helping = !isOutput && !$('help').hidden, code = !alone && /^Digit/.test(e.code) ? e.code : meant(e), chord = (e.ctrlKey || e.metaKey) && !e.altKey;        // in a DAW it is Shift and a digit, which prints something else
   if (chord && !isOutput) {
     const run = { KeyK: () => find.toggle(), KeyF: () => find.toggle(), KeyS: () => browser.save(), ...(!typing(e) && { KeyZ: () => (e.shiftKey ? actions.redo() : actions.undo()), KeyY: actions.redo }) }[code];
+    if (run && helping) { e.preventDefault(); if (!down || !/Key[KF]/.test(code)) return; actions.toggleHelp(); }        // Help says what Find can do, so it makes room for it
     if (run) { e.preventDefault(); if (down && (!e.repeat || /Key[ZY]/.test(code))) (video.going ? rests : run)(); return; }
   }
+  if (e.key === 'Tab' && helping && down && !$('help').contains(document.activeElement)) { e.preventDefault(); $('help').querySelector('button').focus(); return; }
   if (e.key === 'Tab' || typing(e) || usesArrows(e) || presses(e)) return;
+  if (e.code === 'Space' && e.target.matches?.('button')) e.preventDefault();         // in every case, or the browser presses it when the key comes up
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey, printed = alone && e.altKey && ['[', ']', '/'].includes(e.key);        // some keyboards have these under AltGr
   // In a DAW bare letters play notes, so only Shift+letter is ours. The output window's Esc is always safe.
   if (plain && e.code === 'Escape') { e.preventDefault(); if (down && !e.repeat) (isOutput ? outputKeys.Escape : escape)(); return; }
   const ours = ((plain && (e.shiftKey || alone)) || printed) && (isOutput ? outputKeys[code] && { run: outputKeys[code] } : commands.forKey(code));
+  if (ours && helping && !['help', 'find'].includes(ours.id)) return;              // nothing changes behind the list of shortcuts, and the arrows scroll it
+  if (ours?.id === 'find' && helping && down) actions.toggleHelp();
   if (ours && !(ours.bare && !alone)) { e.preventDefault(); if (down && !e.repeat) (video.going && !ours.always ? rests : ours.run)(); return; }
   if (!alone && native && plain && !e.shiftKey) { e.preventDefault(); send('hostKey', { code: e.keyCode, down }); }
 }
@@ -782,7 +813,8 @@ if (!isOutput) {
   timeline = createTimeline($('timeline'), app, actions, { change, slot: loadSlot });
   tapper = createTapper($('tapper'), app, actions);
   stageBox = createStageBox(stage, app, actions, { engine, busy: () => busy() || video.going });
-  welcome = createWelcome($('welcome'), app, actions, audio);
+  for (const id of ['help', 'editor', 'tapper']) keepInside($(id));
+  welcome = createWelcome($('welcome'), app, actions, audio, { covered: () => ['browser', 'timeline', 'tapper', 'help', 'editor'].some((id) => !$(id).hidden), toast: $('toast') });
   panel = createPanel($('panel'), app, actions, audio);
   browser = createBrowser($('browser'), app, actions, { url: URL.createObjectURL(new Blob([Uint8Array.from(atob(THUMBS.split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' })), rows: Math.ceil(PRESETS.length / 6) });
   find = createFind($('find'), { items: findable, answer: setBySaying, recent: () => library.ui.recent ?? [], menu: actions.menu,

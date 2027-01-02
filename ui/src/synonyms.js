@@ -66,13 +66,15 @@ export const WORDS = {
     flashGuard: 'strobe, seizure, epilepsy, epileptic, photosensitive, safe, safety, flashing, wcag, too much flashing',
   },
   do: {
-    presets: 'preset, looks, templates, styles, themes, gallery, examples, load a preset, folders, favourites, auto change, change by itself, change every few bars, playlist, slideshow',
+    presets: 'preset, looks, templates, styles, themes, gallery, examples, load a preset, folders, favourites, hidden presets',
     variations: 'similar, more like this, alternatives, relatives, explore',
     shuffle: 'random, randomise, randomize, surprise me, dice, roll, something new, generate, inspire',
     diceScene: 'random scene, randomise the scene', diceLook: 'random colours, random effects',
     undo: 'reset, back, step back, go back, oops', redo: 'forward, again', compare: 'before and after, a/b, ab, toggle',
     revert: 'reset, start over, original, back to normal, restore the preset',
     savePreset: 'save, keep this look, store, save project, my presets',
+    cycle: 'auto change, change by itself, automatic, change every few bars, playlist, slideshow', glide: 'fade between presets, morph, blend, smooth change, crossfade',
+    openPreset: 'import a preset, load a preset file, json', writePreset: 'export the preset, preset file, json, save to file',
     share: 'send, share, link, url, send to a friend, website',
     palettes: 'colour, colours, theme, colour scheme, colour palette, background colour, change the colours, saturation',
     effects: 'filters, effect, photo effects, video effects, fx', logo: 'logo fx, logo animation, logo material, animate the logo, liquid logo',
@@ -122,7 +124,7 @@ export const WORDS = {
 /** What the panel has that is neither a control nor an action: [name, where, what it stands beside, words, when].
     `when` is what the app has to have: its own window (`alone`), or something only some computers can do. */
 export const PLACES = [
-  ['What Shuffle may change', 'Look', 'Shuffles', 'lock, keep the logo, keep the colours, shuffle only'],
+  ['What Shuffle may change', 'Look', 'Shuffle changes', 'lock, keep the logo, keep the colours, shuffle only'],
   ['Knobs', 'Look', '#knobs', 'macro, macros, one knob for many controls, map'],
   ['Pick your own colours', 'Logo', 'Palette colour 1', 'colour picker, custom colours, brand colours, hex, own palette, logo colours'],
   ['Colours of the logo', 'Logo', 'Ink', 'ink, white logo, one colour, logo colour, original colours, make the logo white, recolour'],

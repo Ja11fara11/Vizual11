@@ -1,4 +1,4 @@
-import { h } from './dom.js';
+import { h, keyboard } from './dom.js';
 import { icon } from './icons.js';
 import { FILLER } from './synonyms.js';
 
@@ -37,11 +37,11 @@ export function rank(query, items, recent = [], most = 40) {
 
 /** One field that reaches everything: presets, scenes, effects, palettes, controls, actions. "bloom 80" sets Bloom to 80%. */
 export function createFind(root, { items, answer, recent, used, menu }) {
-  let all = [], shown = [], at = 0, before = null;
+  let all = [], shown = [], at = 0, giveBack = null;
   const input = h('input', { type: 'text', placeholder: 'Find a preset, effect, control or action. Try “bloom 80”.', 'aria-label': 'Find', role: 'combobox', 'aria-expanded': true, 'aria-controls': 'found', autocomplete: 'off', spellcheck: false });
   const list = h('div', { id: 'found', role: 'listbox', 'aria-label': 'Results' });
   root.append(h('label.search', {}, icon('find'), input), list);
-  const close = () => { if (root.hidden) return; root.hidden = true; if (before) before.focus({ preventScroll: true }); else input.blur(); };
+  const close = () => { if (root.hidden) return; root.hidden = true; giveBack(); };
   const run = (x) => { if (!x) return; close(); used(x.key); x.run(); };
   function mark(next) { at = Math.max(0, Math.min(shown.length - 1, next)); [...list.children].forEach((el, i) => el.setAttribute('aria-selected', i === at)); list.children[at]?.scrollIntoView({ block: 'nearest' }); input.setAttribute('aria-activedescendant', shown.length ? `found${at}` : ''); }
   function draw() {
@@ -52,13 +52,13 @@ export function createFind(root, { items, answer, recent, used, menu }) {
   }
   input.oninput = draw;
   root.onkeydown = (e) => {
-    if (e.key === 'ArrowDown') mark(at + 1); else if (e.key === 'ArrowUp') mark(at - 1); else if (e.key === 'Enter') run(shown[at]); else if (e.key === 'Escape') close(); else { if (!e.ctrlKey && !e.metaKey) e.stopPropagation(); return; }
+    if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) mark(at + 1); else if (e.key === 'ArrowUp' || e.key === 'Tab') mark(at - 1); else if (e.key === 'Enter') run(shown[at]); else if (e.key === 'Escape') close(); else { if (!e.ctrlKey && !e.metaKey) e.stopPropagation(); return; }
     e.preventDefault(); e.stopPropagation();
   };
   addEventListener('pointerdown', (e) => { if (!root.hidden && !root.contains(e.target)) root.hidden = true; }, true);
   return {
     get isOpen() { return !root.hidden; }, close,
-    open() { before = document.querySelector(':focus-visible'); all = items(); root.hidden = false; input.value = ''; draw(); input.focus(); },
+    open() { giveBack = keyboard(); all = items(); root.hidden = false; input.value = ''; draw(); input.focus(); },
     toggle() { if (root.hidden) this.open(); else close(); },
   };
 }

@@ -14,6 +14,19 @@ function fromHsl([h, s, l]) {
 }
 const hex = (c) => `#${c.map((v) => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('')}`;
 
+/** How well one colour stands out from another, from 1 to 21, as WCAG measures it. */
+export function contrast(a, b) {
+  const light = (c) => [0.2126, 0.7152, 0.0722].reduce((sum, k, i) => { const v = parseInt(c.slice(1 + 2 * i, 3 + 2 * i), 16) / 255; return sum + k * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }, 0), [x, y] = [light(a), light(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+/** A colour that small letters on this ground can have, or that dark letters can stand on: the same one, lightened by no more than it needs. */
+export function readable(colour, ground, least = 4.5) {
+  let now = colour;
+  const [h, s, l] = toHsl([1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16)));
+  for (let k = l; contrast(now, ground) < least && k < 1; k += 0.004) now = hex(fromHsl([h, s, k]));
+  return now;
+}
+
 /** Turns a hue by up to `by` towards another one, the short way round. */
 const towards = (h, to, by) => { const d = ((to - h + 1.5) % 1) - 0.5; return (h + Math.sign(d) * Math.min(Math.abs(d), by) + 1) % 1; };
 const BLUE = 0.68, YELLOW = 0.15;

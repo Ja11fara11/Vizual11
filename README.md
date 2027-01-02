@@ -64,7 +64,7 @@ Photos, clips, 3D models (GLB, OBJ, STL, FBX, PLY), lyrics (LRC, SRT, VTT, TXT) 
 
 **Flash Guard** softens large flashes that come faster than three a second, which can trigger seizures in some people. The app also checks every finished video for them. Both follow the measure of [WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html). They are an aid, not a guarantee.
 
-**Your own looks.** In the preset browser you can save looks into folders, mark favourites, number them for MIDI program changes, or let them change by themselves every few bars. *Copy a link* makes a link that shows the look, moving, in any browser; paste it in the app to use it. Presets, favourites and MIDI assignments are shared by the app and every plugin on the computer; under Settings you can back them up to one file and restore them.
+**Your own looks.** In the preset browser you can save looks into folders, mark favourites and number them for MIDI program changes. Under *More* they change by themselves every few bars, glide into each other, or go to and from a file. *Copy a link* makes a link that shows the look, moving, in any browser; paste it in the app to use it. Presets, favourites and MIDI assignments are shared by the app and every plugin on the computer; under Settings you can back them up to one file and restore them.
 
 **Good to know.** Auto-change, preset numbers, the timeline and MIDI work while the plugin or app window is open; in a DAW you can also automate the parameters directly. The app's speakers and MIDI controllers are chosen under Settings. A clip can bring its own song: add it under Photo & Video, then choose *Play its sound*.
 
@@ -144,6 +144,7 @@ ui/src/
   browser.js, stagebox.js  Galleries of looks and effects; handles on the picture
   commands.js, find.js     Every action with its shortcut; finding anything, by other words too (synonyms.js)
   params.js, midi.js       Values and what moves them; MIDI and controllers
+  files.js                 Which files can be used, and what to say when one cannot
   ratio.js, cuts.js        Where videos go, their shapes and sizes; which stretch of the song
   video.js, capture.js     Record and render; reading the picture back as NV12
 ui/site/                   The website, with a live demo

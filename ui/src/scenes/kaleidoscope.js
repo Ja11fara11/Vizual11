@@ -50,7 +50,7 @@ export class Kaleidoscope {
         vec2 l = rot(uRot) * (p - uPos) / (0.62 * uScale * (1.0 + 0.09 * uKick));
         float inside = boxed(l);
         col *= 1.0 - 0.72 * uOpacity * smoothstep(1.25, 0.25, length(l));
-        col += uPal[0] * fieldAt(l).g * inside * uOpacity * (0.10 + 0.5 * uKick);
+        col += uPal[0] * glowAt(l) * uOpacity * (0.10 + 0.5 * uKick);
         vec4 logo = logoAt(l) * inside * uOpacity;
         gl_FragColor = vec4(logo.rgb * (1.0 + 0.35 * uKick) + col * (1.0 - logo.a), 1.0);
       }`);

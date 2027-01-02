@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { unusable } from './files.js';
 import { blobOf } from './media.js';
 import { parseLines } from './lyrics.js';
 
@@ -33,7 +34,7 @@ export class TextLayer {
     if (!loaded.has(name)) {
       loaded.add(name);
       blobOf(text.own).then((b) => b.arrayBuffer()).then((b) => new FontFace(name, b).load()).then((f) => { document.fonts.add(f); this.drawn = ''; })
-        .catch(() => this.engine.onProblem?.(`${text.own.name} could not be used as a font.`));
+        .catch(() => this.engine.onProblem?.(unusable(text.own.name, 'font', 'can’t be used as a font').message));
     }
     return `${name}, ${FONTS.Sans}`;
   }

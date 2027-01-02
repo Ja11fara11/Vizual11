@@ -29,7 +29,7 @@ export class Emblem {
 
         vec2 l = rot(uRot) * (p - uPos) / (0.44 * uScale * (1.0 + 0.10 * uKick));
         float inside = boxed(l);
-        col += uPal[0] * fieldAt(l).g * inside * uOpacity * 0.45 * uKick;
+        col += uPal[0] * glowAt(l) * uOpacity * 0.45 * uKick;
         vec4 logo = logoAt(l) * inside * uOpacity;
         gl_FragColor = vec4(logo.rgb * (1.0 + 0.2 * uKick) + col * (1.0 - logo.a), 1.0);
       }`);

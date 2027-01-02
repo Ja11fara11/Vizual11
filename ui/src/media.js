@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { convertMedia, mediaUrl, native, streamUrl, uploadMedia } from './bridge.js';
 import { ClipReader } from './clip.js';
+import { explain, meantAs, told, unusable } from './files.js';
 
 /** With FFmpeg at hand, any clip will do: what the web view cannot play is converted when it comes in. */
 const CLIPS = native ? /\.(mp4|mov|webm|m4v|mkv|avi|wmv|mpe?g|m2?ts|mxf|flv|3gp|gif)$/i : /\.(mp4|mov|webm|m4v)$/i;
@@ -11,14 +12,24 @@ export const kindOf = (name) => (CLIPS.test(name) ? 'video' : /\.(png|jpe?g|webp
 /** Puts a file into the store. `tell` hears how far it is, and what is being done if it takes longer. */
 export async function store(file, tell) {
   const kind = kindOf(file.name);
-  if (!kind) throw new Error('This file type cannot be used here.');
-  if (file.size > (kind === 'video' ? 4e9 : 400e6)) throw new Error(kind === 'video' ? 'This clip is over 4 GB. Use a shorter or smaller version.' : 'This file is over 400 MB. Use a smaller version.');
-  const item = { id: await uploadMedia(file, tell), kind, name: file.name };
+  if (!kind) throw unusable(file.name, meantAs(file.name));
+  if (file.size > (kind === 'video' ? 4e9 : 400e6)) throw told(kind === 'video' ? `${file.name} is over 4 GB. Use a shorter or smaller version.` : `${file.name} is over 400 MB. Use a smaller version.`);
+  await tried(file, kind);
+  const item = { id: await uploadMedia(file, tell).catch(() => { throw told(`${file.name} could not be stored. Is there room on the disk?`); }), kind, name: file.name };
   if (kind !== 'video') return item;
   try { closeClip(await openClip(item)); return item; } catch (e) {
     if (!e.unknown) throw e;
     try { return { ...item, id: await convertMedia(item.id, (done) => tell?.(done, 'Converting')) }; } catch { throw e; }
   }
+}
+
+/** Opens a photo, model or font once before it is stored, so that a broken one never takes the place of a good one. Clips are tried from the store, where they can be converted. */
+async function tried(file, kind) {
+  try {
+    if (kind === 'image') (await createImageBitmap(file)).close();
+    else if (kind === 'font') await new FontFace('tried', await file.arrayBuffer()).load();
+    else if (kind === 'model') await (await import('./scenes/model.js')).read(file, file.name);
+  } catch (e) { throw explain(e, file.name, { image: 'photo' }[kind] ?? kind); }
 }
 
 const blobs = new Map();
@@ -31,7 +42,7 @@ export async function blobOf(item) {
   return blobs.get(item.id);
 }
 
-const gone = (item) => new Error(`${item.name} is no longer in the media store. Add it again.`);
+const gone = (item) => told(`${item.name} is no longer in the media store. Add it again.`);
 /** A clip that has begun to load. It is played from the disk and never held in memory as a whole, unless the player here cannot do that. */
 export async function openClip(item) {
   const video = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, preload: 'auto' });
@@ -41,7 +52,7 @@ export async function openClip(item) {
   if (!file?.ok) throw gone(item);
   if (/Mac/.test(navigator.userAgent) && size < 400e6 && await from((video.kept = URL.createObjectURL(await blobOf(item))))) return video;
   closeClip(video);
-  throw Object.assign(new Error('This video format cannot be played. Export it as an H.264 MP4.'), { unknown: true });
+  throw Object.assign(unusable(item.name, 'clip', 'can’t be played'), { unknown: true });
 }
 export function closeClip(video) { video.onerror = null; video.pause(); video.removeAttribute('src'); video.load(); if (video.kept) URL.revokeObjectURL(video.kept); }
 
@@ -79,9 +90,9 @@ export class Picture {
     else if (item.kind === 'camera') {
       element = Object.assign(document.createElement('video'), { muted: true, playsInline: true });
       try { stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, ...(item.id && { deviceId: item.id }) } }); }
-      catch { throw new Error('The camera could not be opened. Check that no other app uses it and that your computer’s privacy settings allow it.'); }
+      catch { throw told('The camera could not be opened. Check that no other app uses it and that your computer’s privacy settings allow it.'); }
       element.srcObject = stream;
-      await new Promise((ok, no) => { element.onloadeddata = ok; element.onerror = () => no(new Error('The camera sends no picture.')); });
+      await new Promise((ok, no) => { element.onloadeddata = ok; element.onerror = () => no(told('The camera sends no picture.')); });
     } else element = await openClip(item);
     const wide = item.kind === 'video' && await isWide(element);
     if (item.kind !== 'image') element.play().catch(() => {});
