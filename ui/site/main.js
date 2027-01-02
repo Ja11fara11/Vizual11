@@ -2,12 +2,16 @@
 import { PRESETS } from '../src/presets.js';
 import { RATIOS, parseRatio } from '../src/ratio.js';
 import { SCENES, defs } from '../src/params.js';
+import { arrivals, explain, isAudio, meantAs } from '../src/files.js';
 import { fromLink } from '../src/share.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), canvas = $('view'), frame = $('frame');
 const FIRST = PRESETS.findIndex((p) => p.name === 'Slow Orbit'), FADERS = ['intensity', 'bloom'];
-const app = { preset: FIRST, ratio: '16:9', paused: matchMedia('(prefers-reduced-motion: reduce)').matches, visible: true, song: null };
+const app = { preset: FIRST, ratio: '16:9', paused: matchMedia('(prefers-reduced-motion: reduce)').matches, calm: true, visible: true, song: null, lost: false };
+/** Files that are fine, only not for this preview: what they are, and what the app takes. */
+const IN_THE_APP = [[/^video\/|\.(mp4|mov|webm|m4v|mkv|avi|gif)$/i, 'a clip', 'clips'], [/\.(glb|gltf|obj|stl|fbx|ply)$/i, 'a 3D model', '3D models'], [/\.(ttf|otf|woff2?)$/i, 'a font', 'fonts'], [/\.(lrc|srt|vtt|txt)$/i, 'a text', 'lyrics']];
+const newest = arrivals(), root = document.documentElement;
 
 const shapeButtons = RATIOS.map(([id, use]) => {
   const b = Object.assign(document.createElement('button'), { type: 'button', textContent: id, title: use, onclick: () => useShape(id) });
@@ -21,9 +25,19 @@ SCENES.forEach((label, scene) => {
 });
 const sceneButtons = [...document.querySelectorAll('[data-preset]')];
 sceneButtons.forEach((b) => {
-  b.onclick = () => { usePreset(Number(b.dataset.preset)); scrollTo({ top: 0 }); };
+  b.onclick = () => { usePreset(Number(b.dataset.preset)); toStage(); };
 });
-const say = (text) => { $('status').textContent = text; };
+const toStage = () => stage.scrollIntoView({ block: 'nearest' });
+/** What the demo does right now, as it is. */
+function stateOf() {
+  if (app.lost) return 'The graphics driver has stopped the picture. It goes on as soon as the driver does.';
+  if (app.paused) return app.song ? `Paused. Press Play to hear ${app.song.name}.` : app.calm ? 'A still picture, because your system asks for less movement. Press Play to see it move.' : 'Paused. Press Play to see it move.';
+  if (app.song?.beat) return 'Playing a test beat.';
+  return app.song ? `Playing ${app.song.name}. The app listens more closely than this preview does.` : 'Moving to a silent test beat. Files you open stay on this device.';
+}
+const STILL = 'This is a still picture: the live demo needs WebGL 2, which this browser doesn’t offer. The app works without the browser.';
+const LINKED = 'This link shows a look in the live demo, which needs WebGL 2. This browser doesn’t offer it. Paste the link into the app to use it.';
+const say = (text = stateOf()) => { $('status').textContent = text; };
 
 /** Fits the picture into the stage, with the logo's corner brackets around it. */
 function layout() {
@@ -35,7 +49,7 @@ function layout() {
   demo?.resize(pw, ph);
 }
 
-let demo = null;                                       // everything that needs WebGL, once it is loaded
+let demo = null, still = false, waiting = [];         // everything that needs WebGL, once it is loaded; whether it turned out that there is none
 const current = () => (app.preset === 'shared' ? app.shared : PRESETS[app.preset]);
 function usePreset(i) {
   app.preset = i === 'shared' ? i : (i + PRESETS.length) % PRESETS.length;
@@ -51,15 +65,17 @@ function useShape(ratio) {
 /** Somebody sent a link to a look. */
 async function useShared() {
   const look = await fromLink(location.hash, defs);
-  if (!look) return;
+  if (!look) { if (/[#&]look=/.test(location.hash)) note('The link to this look is damaged, perhaps cut short. Copy the whole link and open it once more.'); return; }
   let option = $('preset').querySelector('[value=shared]');
   if (!option) $('preset').prepend((option = new Option('', 'shared')));
   option.textContent = look.name ? `${look.name}, from the link` : 'A look from a link';
   app.shared = look;
   usePreset('shared');
-  $('status').textContent = 'This look came with the link. To use it in the app, copy the link and paste it there.';
-  scrollTo({ top: 0 });
+  note(still ? LINKED : 'This look came with the link. To use it in the app, copy the link and paste it there.');
+  toStage();
 }
+/** About the link. It is said again once the demo is there, which would otherwise talk over it. */
+function note(text) { app.note = text; say(text); }
 usePreset(FIRST);
 useShared();
 addEventListener('hashchange', useShared);
@@ -67,14 +83,13 @@ useShape(app.ratio);
 new ResizeObserver(layout).observe(stage);
 
 async function start() {
-  const [{ Engine }, { Quality }, { buildLogo, fromFile }, { fromMessage }, { values }, { createMock }, { Song }] = await Promise.all([
-    import('../src/engine.js'), import('../src/quality.js'), import('../src/logo.js'), import('../src/audio.js'), import('../src/params.js'), import('../src/mock.js'), import('./song.js'),
+  const [{ Engine }, { Quality }, { buildLogo, fromFile }, { fromMessage }, { values }, { createMock }, { testBeat }, { Song }] = await Promise.all([
+    import('../src/engine.js'), import('../src/quality.js'), import('../src/logo.js'), import('../src/audio.js'), import('../src/params.js'), import('../src/mock.js'), import('../src/testbeat.js'), import('./song.js'),
   ]);
   const engine = new Engine(canvas), quality = new Quality(engine.renderer, layout);
   let mods = {}, ownColours = [], colours = null;
 
-  async function useLogo(source) {
-    const logo = await buildLogo(source);
+  function useLogo(logo) {
     engine.setLogo(logo);
     ownColours = logo.palette;
     engine.setPalette(colours ?? ownColours);
@@ -104,30 +119,53 @@ async function start() {
 
   function setPaused(paused) {
     app.paused = paused;
+    app.calm = false;
     $('pause').textContent = paused ? 'Play' : 'Pause';
-    if (paused) app.song?.pause();
-    else app.song?.play().catch(() => say('Your browser stopped the song. Press Pause, then Play.'));
+    if (paused) player?.pause();
+    else if (app.song) player.play().catch(() => { setPaused(true); say(`Your browser holds ${app.song.name} back. Press Play once more.`); });
+    say();
   }
 
-  async function open(file) {
-    if (!file) return;
+  let player = null, logoSource = null;
+  async function openLogo(file) {
+    const wanted = newest('logo');
     try {
-      if (/^audio\//.test(file.type) || /\.(wav|mp3|flac|aiff?|m4a|ogg)$/i.test(file.name)) {
-        app.song ??= new Song();
-        await app.song.load(file).catch(() => { app.song.pause(); app.song = null; throw new Error('This browser can’t play that file. Try an MP3 or WAV.'); });
-        setPaused(false);
-        say(`Playing ${file.name}. The app listens more closely than this preview does.`);
-      } else {
-        await useLogo(await fromFile(file));
-        canvas.setAttribute('aria-label', 'Your logo in a moving scene made from its colours');
-        if (app.paused) settle();
-        say(`Showing ${file.name}. The scene takes its colours from it.`);
-      }
-    } catch (e) { say(e.message); }
+      const source = await fromFile(file, 'picture'), logo = await buildLogo(source);
+      if (!wanted()) return '';
+      logoSource = source;
+      useLogo(logo);
+      canvas.setAttribute('aria-label', 'Your logo in a moving scene made from its colours');
+      if (app.paused) settle();
+      return `Showing ${file.name}. The scene takes its colours from it.`;
+    } catch (e) { return wanted() ? explain(e, file.name, 'picture').message : ''; }
+  }
+  async function openSong(file, beat = false) {
+    const wanted = newest('song');
+    try {
+      player ??= new Song();
+      if (!await player.load(file, wanted)) return '';
+      app.song = { name: beat ? 'the test beat' : file.name, beat };
+      $('beat').textContent = beat ? 'Stop the beat' : 'Play a beat';
+      setPaused(player.waits);                            // a browser that wants a click first gets it with Play
+      return stateOf();
+    } catch (e) { return wanted() ? explain(e, file.name, 'song', 'can’t be played in this browser').message : ''; }
+  }
+  function silence() {
+    newest('song');                                       // one that is still on its way is not wanted any more
+    player?.stop();
+    app.song = null;
+    $('beat').textContent = 'Play a beat';
+    say();
+  }
+  /** One logo and one song at a time. Dropped together, each finds its place, and the last of each kind counts. */
+  async function take(...files) {
+    const sound = (f) => isAudio(f) || meantAs(f.name) === 'song', song = files.findLast(sound), rest = files.filter((f) => !sound(f)), elsewhere = (f) => IN_THE_APP.find(([test]) => test.test(f.name) || test.test(f.type)), logo = rest.findLast((f) => !elsewhere(f));
+    const said = await Promise.all([logo && openLogo(logo), song && openSong(song), !logo && rest.length && `${rest.at(-1).name} is ${elsewhere(rest.at(-1))[1]}. This preview takes a logo and a song. The app takes ${elsewhere(rest.at(-1))[2]} too.`]);
+    if (said.some(Boolean)) say(said.filter(Boolean).join(' '));
   }
 
   createMock((type, data) => { if (type === 'frame' && !app.song) fromMessage(data); });
-  await useLogo(null);
+  useLogo(await buildLogo(null));
   demo.preset(current());
   layout();
 
@@ -139,35 +177,70 @@ async function start() {
   $('pause').onclick = () => setPaused(!app.paused);
   for (const name of ['logo', 'song']) {
     $(name).onclick = () => $(`${name}file`).click();
-    $(`${name}file`).onchange = (e) => { open(e.target.files[0]); e.target.value = ''; };
+    $(`${name}file`).onchange = (e) => { const [file] = e.target.files; if (file) take(file); e.target.value = ''; };
   }
-  addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); $('drop').hidden = false; } });
-  addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('drop').hidden = true; });
-  addEventListener('drop', (e) => { e.preventDefault(); $('drop').hidden = true; scrollTo({ top: 0 }); open(e.dataTransfer.files[0]); });
+  $('beat').onclick = () => { if (app.song?.beat) silence(); else openSong(new File([testBeat()], 'The test beat.wav', { type: 'audio/wav' }), true).then((text) => text && say(text)); };
 
   new IntersectionObserver(([e]) => { app.visible = e.isIntersecting; }).observe(stage);
-  canvas.addEventListener('webglcontextlost', () => { app.paused = true; });
+  // Three.js sets the context up again by itself. Whatever was drawn once and kept is made anew.
+  canvas.addEventListener('webglcontextlost', () => { app.lost = true; say(); });
+  canvas.addEventListener('webglcontextrestored', async () => {
+    useLogo(await buildLogo(logoSource));
+    demo.preset(current());
+    app.lost = false;
+    say();
+  });
 
   let last = 0;
   requestAnimationFrame(function tick(now) {
     requestAnimationFrame(tick);
     const gap = (now - last) / 1000, dt = Math.min(0.1, gap);
     last = now;
-    if (app.paused || !app.visible) return;
-    app.song?.update(dt);
+    if (app.paused || app.lost || !app.visible) return;
+    if (app.song) player.update(dt);
     if (engine.waiting) draw(dt); else quality.frame(app.preset, gap * 1000, () => draw(dt));
   });
-  setPaused(app.paused);
-  $('controls').hidden = $('faders').hidden = false;
+  $('pause').textContent = app.paused ? 'Play' : 'Pause';
+  sceneButtons.forEach((b) => { b.disabled = false; });
+  root.classList.add('ready');
   layout();
-  if (import.meta.env.DEV) window.viz = { app, engine, quality, open, usePreset, useShape, values };
+  say(app.note);
+  demo.take = take;
+  if (waiting.length) take(...waiting);
+  if (import.meta.env.DEV) window.viz = { app, engine, quality, open: take, usePreset, useShape, values };
 }
+
+/** Files can be dropped anywhere on the page, also before the demo is there. */
+addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files') && !still) $('drop').hidden = false; });
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('drop').hidden = true; });
+addEventListener('drop', (e) => {
+  $('drop').hidden = true;
+  const files = [...e.dataTransfer.files];
+  if (!files.length) return;
+  toStage();
+  if (demo?.take) demo.take(...files); else if (still) say(STILL); else waiting.push(...files);
+});
 
 start().catch((e) => {                                 // no WebGL: the still picture stays
   console.warn(e);
   demo = null;
-  sceneButtons.forEach((b) => { b.disabled = true; });
+  still = true;
+  root.classList.remove('ready');
+  root.classList.add('still');
+  say(app.shared ? LINKED : app.note ?? STILL);
 });
 
-// The visitor's own system comes first.
-if (/Mac/.test(navigator.platform)) for (const row of document.querySelectorAll('.get')) row.prepend(row.querySelector('[data-os=mac]'));
+// The visitor's own system comes first. On a phone it is the way to a computer.
+for (const row of document.querySelectorAll('.get')) {
+  if (/Mac/.test(navigator.platform)) row.querySelector('[data-os=win]').before(row.querySelector('[data-os=mac]'));
+  const sent = Object.assign(document.createElement('p'), { className: 'small sent' });
+  sent.setAttribute('role', 'status');
+  row.append(sent);
+  row.querySelector('.send').onclick = async () => {
+    const url = location.origin + location.pathname;
+    try {
+      if (navigator.share) { await navigator.share({ title: document.title, url }); sent.textContent = 'Open the link on your computer to get Vizual11.'; return; }
+    } catch (e) { if (e.name === 'AbortError') return; }        // closed without sending
+    try { await navigator.clipboard.writeText(url); sent.textContent = 'Link copied. Paste it into a message to yourself.'; } catch { sent.textContent = `Open this address on your computer: ${url}`; }
+  };
+}

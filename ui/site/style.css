@@ -22,20 +22,50 @@ nav { display: flex; gap: clamp(16px, 2.4vw, 36px); font-size: 15px; }
 nav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; color: var(--dim); }
 nav a:hover { color: var(--text); }
 
-.hero { display: grid; grid-template: 'words stage faders' auto '. controls controls' auto / minmax(270px, 1fr) minmax(0, 2.6fr) auto; column-gap: clamp(28px, 4vw, 64px); padding-top: 14px; }
-.words { grid-area: words; display: flex; flex-direction: column; justify-content: space-between; gap: 28px; }
+/* Three columns that do not wait for each other: words, files and download on the left; the picture with its controls right below it; the faders, as tall as the picture.
+   Floats can do this with the elements in the order a phone needs. --s and --h are the size of the picture with its brackets. */
+main { container-type: inline-size; }
+.hero { --gap: clamp(28px, 4vw, 64px); --f: 126px; --inner: calc(min(100cqw, 1680px) - 2 * var(--gutter)); --l: max(290px, (var(--inner) - 2 * var(--gap) - var(--f)) / 3.6); --s: calc(var(--inner) - var(--l) - 2 * var(--gap) - var(--f)); --h: min((var(--s) - 28px) * 9 / 16 + 28px, 100svh - 200px);
+  position: relative; display: flow-root; padding-top: 14px; }
+/* Without a demo there are no faders, and the picture takes their place. */
+:is(html:not(.js), .still) .hero { --f: calc(-1 * var(--gap)); }
+.words, #act { float: left; clear: left; width: var(--l); }
+.words { display: grid; gap: 20px; }
 .words p { max-width: 34em; color: var(--dim); }
-.button { display: inline-flex; align-items: center; min-height: 48px; margin: 24px 0 12px; padding: 0 22px; background: var(--text); color: var(--ground); font-weight: 500; text-decoration: none; }
-.button:hover { background: #fff; }
-.get { display: flex; flex-wrap: wrap; gap: 10px; margin: 24px 0 12px; }
-.get .button { margin: 0; }
-.get .button:last-child { order: 1; background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--dim); }
-.get .button:last-child:hover { box-shadow: inset 0 0 0 1px var(--text); }
+/* What only the demo needs keeps its place while it loads. Without a script or WebGL it is not there at all. */
+html:not(.js) :is(.live, #status), .still .live { display: none !important; }
+.js:not(.ready) .live { visibility: hidden; }
 
-#stage { grid-area: stage; position: relative; aspect-ratio: 1.73; max-height: calc(100svh - 200px); width: 100%; }
-#view, #frame { position: absolute; }
+#get { padding-top: 24px; }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; margin-bottom: 8px; }
+.button, .get a:first-of-type { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; background: var(--text); color: var(--ground); font-weight: 500; text-decoration: none; }
+.button:hover, .get a:first-of-type:hover { background: #fff; color: var(--ground); }
+.get a { display: inline-flex; align-items: center; min-height: 44px; text-decoration-color: var(--dim); }
+.get a:hover { text-decoration-color: currentColor; }
+.get .send { display: none; }
+.sent { flex: 1 1 100%; padding-block: 6px; overflow-wrap: anywhere; }
+.sent:empty { display: none; }
+/* On a phone the way to the app leads through a computer, so the link goes first. */
+.phone .get .send { display: inline-flex; flex: 1 1 100%; max-width: 420px; }
+.phone .get a:first-of-type { min-height: 44px; padding: 0; background: none; color: var(--text); font-weight: 400; text-decoration: 1px underline var(--dim); }
+
+/* One's own logo comes first, the sound next to it. */
+#files { padding-top: 24px; }
+#files .live { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+#files button:not(.button) { color: var(--text); text-decoration: underline; text-decoration-color: var(--dim); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+#files button:not(.button):hover { text-decoration-color: currentColor; }
+#files .line { flex: 1 1 100%; background: none; color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+#files .line:hover { background: var(--text); color: var(--ground); }
+#status { min-height: 3.1em; padding-top: 4px; font-size: 14px; color: var(--dim); overflow-wrap: anywhere; }
+
+/* A wide picture with room for the brackets round it, which end where the text and the buttons do. */
+#stage { float: right; margin-right: calc(var(--f) + var(--gap)); position: relative; box-sizing: content-box; width: calc(var(--s) - 28px); height: calc(var(--h) - 28px); padding: 14px; container-type: size; scroll-margin: 90px; }
+/* In the middle, until the script fits other shapes. */
+#view, #frame { --w: min(100cqw, 100cqh * 16 / 9); --m: 0px; position: absolute; width: calc(var(--w) + 2 * var(--m)); height: calc(var(--w) * 9 / 16 + 2 * var(--m)); left: calc((100cqw - var(--w)) / 2 + 14px - var(--m)); top: calc((100cqh - var(--w) * 9 / 16) / 2 + 14px - var(--m)); }
+#frame { --m: 14px; }
 #view { background: url(./img/stage.webp) center / cover; }
-#frame { pointer-events: none; transition: 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); transition-property: left, top, width, height; }
+#frame { pointer-events: none; }
+.ready #frame { transition: 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); transition-property: left, top, width, height; }
 #frame i { position: absolute; width: 30px; height: 30px; border: solid var(--text); border-width: 3px 0 0 3px; }
 #frame i:nth-child(2) { right: 0; rotate: 90deg; }
 #frame i:nth-child(3) { right: 0; bottom: 0; rotate: 180deg; }
@@ -43,7 +73,7 @@ nav a:hover { color: var(--text); }
 #drop { position: absolute; inset: 0; display: grid; place-items: center; background: #141413d9; font-size: 22px; pointer-events: none; }
 
 /* The two faders of the logo, on real parameters. */
-#faders { grid-area: faders; display: flex; gap: 10px; align-items: stretch; }
+#faders { position: absolute; top: 14px; right: var(--gutter); height: var(--h); display: flex; gap: 10px; align-items: stretch; }
 #faders label { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 58px; font-size: 13px; color: var(--dim); }
 .track { position: relative; flex: 1; width: 44px; container-type: size; }
 #faders input { position: absolute; left: 50%; top: 50%; width: 100cqh; height: 44px; translate: -50% -50%; rotate: -90deg; }
@@ -53,23 +83,20 @@ input[type=range]::-moz-range-thumb { width: 11px; height: 28px; border: 0; bord
 .red input::-webkit-slider-thumb { background: var(--red); }
 .red input::-moz-range-thumb { background: var(--red); }
 
-#controls { grid-area: controls; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; padding-top: 18px; font-size: 15px; }
-button, select { font: inherit; color: var(--dim); background: none; border: 0; border-radius: 0; min-height: 44px; padding: 0; cursor: pointer; }
-button:hover, select:hover, button[aria-pressed=true] { color: var(--text); }
+#controls { float: right; clear: right; width: var(--s); margin-right: calc(var(--f) + var(--gap)); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; padding-top: 18px; font-size: 15px; }
+button:not(.button), select { font: inherit; color: var(--dim); background: none; border: 0; border-radius: 0; min-height: 44px; padding: 0; cursor: pointer; }
+.button { font: inherit; font-weight: 500; border: 0; border-radius: 0; cursor: pointer; }
+button:not(.button):hover, select:hover, button[aria-pressed=true] { color: var(--text); }
 button[aria-pressed=true] { box-shadow: inset 0 -2px var(--red); }
-button:disabled { cursor: default; color: var(--dim); }
+button:not(.button):disabled { cursor: default; color: var(--dim); }
 .stepper { display: flex; align-items: center; margin-left: -14px; }
 .stepper button { display: grid; place-items: center; width: 44px; }
 .stepper b { width: 9px; height: 9px; border: solid currentColor; border-width: 2px 0 0 2px; rotate: -45deg; }
 #next b { rotate: 135deg; }
 .stepper select { appearance: none; width: 138px; text-align: center; text-align-last: center; font-size: 16px; color: var(--text); }
 option, optgroup { background: #20201f; color: var(--text); }
-#shapes, .files { display: flex; gap: clamp(10px, 1.3vw, 20px); }
+#shapes { display: flex; gap: clamp(10px, 1.3vw, 20px); min-height: 44px; }
 #shapes button { min-width: 30px; font-variant-numeric: tabular-nums; }
-.files button { color: var(--text); text-decoration: underline; text-decoration-color: var(--line); text-decoration-thickness: 1px; text-underline-offset: 6px; }
-.files button:hover { text-decoration-color: currentColor; }
-#pause { min-width: 44px; }
-#status { flex: 1 1 100%; font-size: 14px; color: var(--dim); }
 
 main > .scenes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px clamp(14px, 1.6vw, 28px); padding-top: clamp(64px, 8vw, 120px); }
 .scenes p { grid-column: 1 / -1; color: var(--dim); }
@@ -88,30 +115,38 @@ dt { font-weight: 500; }
 dd { margin: 4px 0 0; color: var(--dim); max-width: 32em; }
 .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px clamp(20px, 3vw, 48px); }
 
+details { margin-top: clamp(28px, 3vw, 48px); border-top: 1px solid var(--line); }
+summary { width: fit-content; padding-block: 16px; color: var(--dim); cursor: pointer; }
+summary:hover, [open] > summary { color: var(--text); }
+#more details .facts { margin-top: 12px; }
+
 #download { display: grid; grid-template-columns: 1fr 2fr; gap: 40px clamp(28px, 4vw, 64px); padding-block: clamp(80px, 10vw, 160px); }
+#download .get { margin-top: 24px; }
 #download dl { display: grid; grid-template-columns: 1fr 1fr; gap: 32px clamp(20px, 3vw, 48px); }
 
 footer { flex-wrap: wrap; padding-block: 24px; font-size: 14px; color: var(--dim); }
 footer nav { flex-wrap: wrap; font-size: 14px; gap: 0 24px; }
 
 @media (max-width: 1080px) {
-  .hero { grid-template: 'stage' auto 'faders' auto 'controls' auto 'words' auto / minmax(0, 1fr); }
-  #stage { max-height: 62svh; }
-  #faders { gap: 32px; padding-top: 22px; }
+  .words, #act, #stage, #controls { float: none; width: auto; margin-right: 0; }
+  #stage { height: auto; aspect-ratio: 16 / 9; max-height: calc(62svh - 28px); margin-top: 22px; scroll-margin: 16px; }
+  #act { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--gap); }
+  #faders { position: static; height: auto; gap: 32px; padding-top: 12px; }
   #faders label { flex: 1; width: auto; flex-direction: row; }
   .track { flex: 1; height: 44px; }
   #faders input { width: 100cqw; rotate: 0deg; }
-  .words { padding-top: 44px; gap: 20px; }
+  .words { gap: 12px; }
   main > .scenes, .facts { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 680px) {
   header nav a:first-child { display: none; }
-  #controls { gap: 4px 20px; }
-  #shapes { flex: 1 1 100%; order: 1; justify-content: space-between; gap: 4px; }
-  #status { order: 2; padding-top: 6px; }
-  .files { gap: 16px; }
+  #act { display: block; }
+  #stage { margin-top: 16px; }
+  #files { padding-top: 14px; }
+  #get { padding-top: 10px; }
+  #controls { gap: 4px 20px; padding-top: 28px; }
+  #shapes { flex: 1 1 100%; justify-content: space-between; gap: 4px; }
   .stepper { flex: 1 1 100%; justify-content: space-between; margin-inline: -14px; }
-  .files { flex: 1 1 100%; justify-content: space-between; }
   #faders { gap: 4px 20px; flex-direction: column; }
   #faders label { flex-direction: row-reverse; }
   #download, #download dl, .facts { grid-template-columns: 1fr; }

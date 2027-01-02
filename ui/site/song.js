@@ -5,23 +5,34 @@ const LOW = 30, HIGH = 16000;
 
 export class Song {
   constructor() {
-    this.player = Object.assign(new Audio(), { loop: true });
     this.context = new AudioContext();
     this.node = Object.assign(this.context.createAnalyser(), { fftSize: 2048, smoothingTimeConstant: 0 });
-    this.context.createMediaElementSource(this.player).connect(this.node).connect(this.context.destination);
+    this.node.connect(this.context.destination);
+    this.now = null;                                     // { player, source, url } of what plays
     this.bins = new Uint8Array(this.node.frequencyBinCount);
     this.wave = new Uint8Array(this.node.fftSize);
     this.sub = this.quiet = 0;
   }
 
-  async load(file) {
-    if (this.url) URL.revokeObjectURL(this.url);
-    this.player.src = this.url = URL.createObjectURL(file);
-    await this.play();
+  /** Plays this file instead of the one before, which goes on until it is certain that this one can be played. `wanted` tells in the end whether nobody chose another one meanwhile.
+      Comes back with false if that happened. */
+  async load(file, wanted = () => true) {
+    const url = URL.createObjectURL(file), player = Object.assign(new Audio(), { loop: true, src: url }), next = { player, url, source: this.context.createMediaElementSource(player) };
+    this.context.resume();                               // not waited for: without a click it would never come back
+    try { await player.play(); } catch (e) { if (e.name !== 'NotAllowedError' || !wanted()) { this.drop(next); throw e; } }       // one that only waits for a click is a good file
+    if (!wanted()) { this.drop(next); return false; }
+    this.stop();
+    this.now = next;
+    player.currentTime = 0;
+    next.source.connect(this.node);
+    return true;
   }
+  drop({ player, source, url }) { player.pause(); source.disconnect(); player.removeAttribute('src'); player.load(); URL.revokeObjectURL(url); }
+  stop() { if (this.now) this.drop(this.now); this.now = null; }
 
-  async play() { await this.context.resume(); await this.player.play(); }
-  pause() { this.player.pause(); }
+  async play() { this.context.resume(); await this.now?.player.play(); }
+  pause() { this.now?.player.pause(); }
+  get waits() { return !!this.now?.player.paused; }
 
   /** Loudest bin between two frequencies, 0..1. */
   peak(from, to) {

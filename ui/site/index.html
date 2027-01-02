@@ -15,6 +15,12 @@
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon.png">
   <link rel="stylesheet" href="./style.css">
+  <script>
+    // Known before the first paint, so that nothing jumps: whether there will be a demo, and whether this is a phone or tablet, where an installer is of no use. An iPad calls itself a Mac.
+    document.documentElement.className = 'js' + (/Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1) ? ' phone' : '');
+    // A file that misses the demo, or comes before it is there, must not take the place of this page.
+    for (const type of ['dragover', 'drop']) addEventListener(type, (e) => e.preventDefault());
+  </script>
 </head>
 <body>
 <header>
@@ -23,44 +29,50 @@
 </header>
 
 <main id="top">
+  <!-- In the order a phone shows it. A wide window puts the words, the files and the download beside the picture. -->
   <section class="hero">
     <div class="words">
       <h1>Your logo, moving to your music</h1>
-      <div>
-        <p>Drop in a PNG or SVG and play a song. Vizual11 builds a scene from the logo and its colours, then saves the video with the sound.</p>
-        <div class="get"><a class="button" data-os="win" href="%INSTALLER%">Download for Windows</a><a class="button" data-os="mac" href="%MACINSTALLER%">Download for Mac</a></div>
-        <p class="small">Free and open source.</p>
-      </div>
+      <p>Vizual11 builds a moving scene from your logo and its colours, then saves it as a video with your song.</p>
     </div>
     <div id="stage" role="group" aria-label="Live demo">
-      <canvas id="view" role="img" aria-label="The Vizual11 logo in a moving scene"></canvas>
+      <canvas id="view" role="img" aria-label="The Vizual11 logo in one of its scenes"></canvas>
       <div id="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <p id="drop" hidden>Drop to load</p>
     </div>
-    <div id="faders" hidden>
-      <label><span class="track"><input id="intensity" type="range" min="0" max="1" step="0.01"></span>Intensity</label>
-      <label class="red"><span class="track"><input id="bloom" type="range" min="0" max="2" step="0.01"></span>Bloom</label>
+    <div id="act">
+      <div id="files">
+        <div class="live"><button id="logo" class="button line" type="button">Try your logo</button><button id="song" type="button">Your song</button><button id="beat" type="button">Play a beat</button><button id="pause" type="button">Pause</button></div>
+        <p id="status" role="status">The live demo is loading.</p>
+        <noscript><p class="small">This is a still picture. With JavaScript switched on, you can try your own logo here.</p></noscript>
+        <input id="logofile" type="file" accept=".png,.svg,.jpg,.jpeg,.webp" aria-label="Logo file" hidden>
+        <input id="songfile" type="file" accept="audio/*" aria-label="Song file" hidden>
+      </div>
+      <div id="get">
+        <div class="get"><button class="button send" type="button">Send the link to my computer</button><a data-os="win" href="%INSTALLER%">Download for Windows</a><a data-os="mac" href="%MACINSTALLER%">Download for Mac</a></div>
+        <p class="small">Free and open source, for Windows and Mac.</p>
+      </div>
     </div>
-    <div id="controls" hidden>
+    <div id="controls" class="live">
       <div class="stepper"><button id="prev" type="button" aria-label="Previous preset"><b></b></button><select id="preset" aria-label="Preset"></select><button id="next" type="button" aria-label="Next preset"><b></b></button></div>
       <div id="shapes" role="group" aria-label="Video shape"></div>
-      <div class="files"><button id="logo" type="button">Your logo</button><button id="song" type="button">Your song</button><button id="pause" type="button">Pause</button></div>
-      <p id="status" role="status">Moving to a silent test beat. Files you open stay on this device.</p>
-      <input id="logofile" type="file" accept=".png,.svg,.jpg,.jpeg,.webp" aria-label="Logo file" hidden>
-      <input id="songfile" type="file" accept="audio/*" aria-label="Song file" hidden>
+    </div>
+    <div id="faders" class="live">
+      <label><span class="track"><input id="intensity" type="range" min="0" max="1" step="0.01"></span>Intensity</label>
+      <label class="red"><span class="track"><input id="bloom" type="range" min="0" max="2" step="0.01"></span>Bloom</label>
     </div>
   </section>
 
   <section class="scenes" aria-label="Some of the 15 scenes">
-    <button type="button" data-preset="0" data-scene="0"><img src="./img/scene0.webp" width="800" height="600" loading="lazy" alt="">Kaleidoscope</button>
-    <button type="button" data-preset="4" data-scene="1"><img src="./img/scene1.webp" width="800" height="600" loading="lazy" alt="">Extrusion Tunnel</button>
-    <button type="button" data-preset="9" data-scene="2"><img src="./img/scene2.webp" width="800" height="600" loading="lazy" alt="">Glitch Echo</button>
-    <button type="button" data-preset="12" data-scene="3"><img src="./img/scene3.webp" width="800" height="600" loading="lazy" alt="">Minimal Emblem</button>
-    <button type="button" data-preset="21" data-scene="5"><img src="./img/scene5.webp" width="800" height="600" loading="lazy" alt="">Silk</button>
-    <button type="button" data-preset="33" data-scene="10"><img src="./img/scene10.webp" width="800" height="600" loading="lazy" alt="">Black Hole</button>
-    <button type="button" data-preset="26" data-scene="7"><img src="./img/scene7.webp" width="800" height="600" loading="lazy" alt="">Lasers</button>
-    <button type="button" data-preset="24" data-scene="6"><img src="./img/scene6.webp" width="800" height="600" loading="lazy" alt="">Swarm</button>
-    <p>Eight of the 15 scenes. Pick one to see it above.</p>
+    <button type="button" disabled data-preset="0" data-scene="0"><img src="./img/scene0.webp" width="800" height="600" loading="lazy" alt="">Kaleidoscope</button>
+    <button type="button" disabled data-preset="4" data-scene="1"><img src="./img/scene1.webp" width="800" height="600" loading="lazy" alt="">Extrusion Tunnel</button>
+    <button type="button" disabled data-preset="9" data-scene="2"><img src="./img/scene2.webp" width="800" height="600" loading="lazy" alt="">Glitch Echo</button>
+    <button type="button" disabled data-preset="12" data-scene="3"><img src="./img/scene3.webp" width="800" height="600" loading="lazy" alt="">Minimal Emblem</button>
+    <button type="button" disabled data-preset="21" data-scene="5"><img src="./img/scene5.webp" width="800" height="600" loading="lazy" alt="">Silk</button>
+    <button type="button" disabled data-preset="33" data-scene="10"><img src="./img/scene10.webp" width="800" height="600" loading="lazy" alt="">Black Hole</button>
+    <button type="button" disabled data-preset="26" data-scene="7"><img src="./img/scene7.webp" width="800" height="600" loading="lazy" alt="">Lasers</button>
+    <button type="button" disabled data-preset="24" data-scene="6"><img src="./img/scene6.webp" width="800" height="600" loading="lazy" alt="">Swarm</button>
+    <p>Eight of the 15 scenes. <span class="live">Pick one to see it above.</span></p>
   </section>
 
   <section id="app">
@@ -94,20 +106,24 @@
     <h2>In your DAW, or on its own</h2>
     <dl class="facts">
       <div><dt>Plugin and app</dt><dd>Put the VST3 or Audio Unit on any track. The sound passes through unchanged. Or open the app and drop a song on it.</dd></div>
-      <div><dt>69 presets to start from</dt><dd>Shuffle for new ideas, or pick from twelve variations of the look you have. Save your own, or send one as a link that opens in any browser.</dd></div>
       <div><dt>Your photos, clips and models</dt><dd>Drop a video and it moves to its own sound. 46 picture effects, two at a time, for photos, clips and your camera.</dd></div>
       <div><dt>Effects that change the logo itself</dt><dd>Turn it to chrome, neon or fire. Melt it, shatter it, or spin it as a solid plate, in almost every scene.</dd></div>
-      <div><dt>Take hold of the picture</dt><dd>Drag, size and turn the logo, the words and more pictures right where you see them.</dd></div>
-      <div><dt>Find anything</dt><dd>Press / and type it in your own words, such as “bigger logo” or “where are my videos”. “bloom 80” sets a slider.</dd></div>
-      <div><dt>Ready for the stage</dt><dd>Control it with MIDI or a game controller. Send a clean picture to a projector, or on Windows straight to OBS and Resolume.</dd></div>
-      <div><dt>Hears live music</dt><dd>Switch on a microphone, a DJ mixer or an instrument. On Windows the app can also follow whatever the computer plays, such as Spotify.</dd></div>
+      <div><dt>Hears live music, ready for the stage</dt><dd>Switch on a microphone, a DJ mixer or an instrument. On Windows the app can also follow whatever the computer plays, such as Spotify. Control it with MIDI or a game controller. Send a clean picture to a projector, or on Windows straight to OBS and Resolume.</dd></div>
     </dl>
+    <details>
+      <summary>Presets, dragging and Find</summary>
+      <dl class="facts">
+        <div><dt>69 presets to start from</dt><dd>Shuffle for new ideas, or pick from twelve variations of the look you have. Save your own, or send one as a link that opens in any browser.</dd></div>
+        <div><dt>Take hold of the picture</dt><dd>Drag, size and turn the logo, the words and more pictures right where you see them.</dd></div>
+        <div><dt>Find anything</dt><dd>Press / and type it in your own words, such as “bigger logo” or “where are my videos”. “bloom 80” sets a slider.</dd></div>
+      </dl>
+    </details>
   </section>
 
   <section id="download">
     <div>
       <h2>Download</h2>
-      <div class="get"><a class="button" data-os="win" href="%INSTALLER%">Download for Windows</a><a class="button" data-os="mac" href="%MACINSTALLER%">Download for Mac</a></div>
+      <div class="get"><button class="button send" type="button">Send the link to my computer</button><a data-os="win" href="%INSTALLER%">Download for Windows</a><a data-os="mac" href="%MACINSTALLER%">Download for Mac</a></div>
       <p class="small">App, plugin or both. The Mac version needs macOS 13.3 or newer, on Apple or Intel chips.</p>
     </div>
     <dl>
